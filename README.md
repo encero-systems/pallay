@@ -38,6 +38,7 @@ __research__/
 docs/
   language/
   rfcs/
+  whitepapers/
   vision.md
   architecture.md
   page-model.md
