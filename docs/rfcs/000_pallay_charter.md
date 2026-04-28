@@ -3,7 +3,7 @@
 - **Status:** Draft
 - **Created:** 2026-04-28
 - **Author(s):** Danny Meijer
-- **Related:** `encero.systems`, Pallay whitepaper
+- **Related:** Pallay whitepaper
 - **Issue:** -
 - **RFC PR:** -
 - **Written against:** Incan v0.2 direction
@@ -11,11 +11,11 @@
 
 ## Summary
 
-Pallay is the governed experience surface layer for the Encero system.
+Pallay is the governed experience surface layer for Incan-based systems.
 
-It is intended to be built like InQL: in Incan, with Incan, and for Incan. Pallay consumes canonical content, semantic definitions, system context, and governed capability, then projects them into human and programmatic interaction surfaces.
+It is intended to be built in Incan, with Incan, and for Incan. Pallay consumes canonical content, semantic definitions, system context, and governed capability, then projects them into human and programmatic interaction surfaces.
 
-This RFC establishes Pallay's initial project charter, repository surface, documentation surface, layer boundaries, and first target: rendering `encero.systems` from canonical Markdown content.
+This RFC establishes Pallay's initial project charter, repository surface, documentation surface, layer boundaries, and first implementation target: rendering canonical Markdown content into governed surface artifacts.
 
 It does not define Pallay syntax, a renderer implementation, a component model, or a full interaction language.
 
@@ -34,7 +34,7 @@ canonical content or governed capability
   -> interaction evidence
 ```
 
-For the first `encero.systems` use case, this narrows to:
+For the first static surface use case, this narrows to:
 
 ```text
 Markdown/frontmatter content
@@ -44,27 +44,27 @@ Markdown/frontmatter content
   -> static site output
 ```
 
-The first implementation target is intentionally small. The repository shape should still reflect the long-term role: Pallay is not a JavaScript website framework. It is an Encero layer that should be implemented in the same family as InQL and Incan.
+The first implementation target is intentionally small. The repository shape should still reflect the long-term role: Pallay is not a JavaScript rendered surface framework. It is an Incan-native project and should use a source-first repository shape.
 
 ## Motivation
 
-Encero needs a consumption layer that can preserve meaning when governed capability becomes an experience. Dashboards, apps, APIs, assistants, embedded workflows, approvals, and exports are not neutral presentation details. They are where people and systems make decisions.
+Incan-based systems need a consumption layer that can preserve meaning when governed capability becomes an experience. Dashboards, apps, APIs, assistants, embedded workflows, approvals, and exports are not neutral presentation details. They are where people and systems make decisions.
 
 A surface that helps a user make an unsafe decision has failed, even if the UI behaved as implemented.
 
 Pallay exists to make experience surfaces explicit, typed, inspectable, and eventually governed by the same preservation model as the rest of the system.
 
-The immediate need is simpler: render the `encero.systems` content repository into a website without turning that website into the canonical source of truth. This first target gives Pallay a concrete surface while preserving the larger design space.
+The immediate need is simpler: render canonical Markdown content into a static surface without turning the rendered output into the canonical source of truth. This first target gives Pallay a concrete surface while preserving the larger design space.
 
 ## Goals
 
 - Establish Pallay as the governed experience surface layer.
 - State that Pallay is intended to be built in Incan, with Incan, and for Incan.
-- Align Pallay's repository shape with InQL-style source-first layout.
+- Align Pallay's repository shape with a source-first Incan-native layout.
 - Define the initial surface model at the level of content, page artifacts, routes, and static output.
 - Treat the Pallay whitepaper as part of Pallay's project surface without making it the normative implementation specification.
-- Establish `encero.systems` as the first projection target.
-- Preserve the boundary between canonical content and rendered website output.
+- Establish canonical Markdown content as the first projection input.
+- Preserve the boundary between canonical content and rendered rendered output.
 - Prevent Pallay from becoming a semantic source of truth, query layer, execution engine, or governance engine.
 
 ## Non-goals
@@ -75,19 +75,19 @@ The immediate need is simpler: render the `encero.systems` content repository in
 - Select a frontend framework.
 - Define interactive dashboards, auth, agents, permissions, or runtime governance.
 - Define semantic meaning for metrics, KPIs, ontology terms, or policies.
-- Replace `encero.systems` as the canonical content repository.
-- Replace InQL, Hees.io, Encero Cloud, or Hees.ai.
+- Replace `content` as the canonical content repository.
+- Replace adjacent structure, logic, execution, system-understanding, or intelligence layers.
 
 ## Guide-level explanation
 
 ### What Pallay does first
 
-The first usable Pallay target should consume a content repository and emit a static website.
+The first usable Pallay target should consume canonical Markdown content and emit a static surface.
 
 The initial command shape is:
 
 ```bash
-pallay build ../encero.systems --out dist
+pallay build ./content --out dist
 ```
 
 The initial adapter should read Markdown files with frontmatter:
@@ -102,9 +102,9 @@ canonical_slug: string
 
 The adapter should produce typed page artifacts. A static output adapter should render those artifacts using canonical slugs.
 
-### Content is canonical; website is projection
+### Content is canonical; rendered output is projection
 
-The `encero.systems` repository owns canonical content:
+A Pallay-compatible content source owns canonical content:
 
 ```text
 content/
@@ -115,24 +115,24 @@ content/
   references/
 ```
 
-Pallay consumes that content and projects it into a site. Pallay must not become the place where the content meaning is redefined.
+Pallay consumes that content and projects it into a surface. Pallay must not become the place where the content meaning is redefined.
 
 The rule is:
 
 ```text
 content is canonical
-website is a projection
+rendered output is a projection
 ```
 
 ### The whitepaper belongs to the project surface
 
-The Pallay whitepaper explains why Pallay exists. It should be visible from the Pallay repository surface and eventually from the Pallay-rendered website surface.
+The Pallay whitepaper explains why Pallay exists. It should be visible from the Pallay repository surface and eventually from the Pallay-rendered rendered surface surface.
 
 The whitepaper is not the normative specification. RFCs define implementation-facing behavior. The whitepaper defines positioning, boundaries, and conceptual role.
 
-For now, the Pallay repo should expose a whitepaper pointer under `docs/whitepapers/`. The canonical publication source remains the `encero.systems` content repository.
+For now, the Pallay repo should expose its whitepaper under `docs/whitepapers/` as part of the project documentation surface.
 
-This avoids duplicating long-form content while still making the whitepaper part of Pallay's discoverable surface.
+This makes the whitepaper part of Pallay's discoverable surface without making it normative implementation text.
 
 ## Reference-level explanation
 
@@ -155,11 +155,11 @@ For the initial static site target, only page artifacts, routes, navigation, and
 
 Pallay does not own source structure. Models, fields, contracts, identities, and compatibility belong to Incan.
 
-Pallay does not own relational logic. Queries, joins, aggregations, and logical plans belong to InQL.
+Pallay does not own relational logic. Queries, joins, aggregations, and logical plans belong to the relational logic layer.
 
 Pallay does not own execution semantics. Pipelines, workflows, checks, materializations, runtime context, and execution evidence belong to Hees.io.
 
-Pallay does not own system understanding. Semantic relationships, lifecycle, coverage, conformance, blast radius, and durable system evidence belong to Encero Cloud.
+Pallay does not own system understanding. Semantic relationships, lifecycle, coverage, conformance, blast radius, and durable system evidence belong to the system-understanding layer.
 
 Pallay does not own intelligence workflows. Features, training, retrieval, inference, evaluation, and agent behavior belong to Hees.ai.
 
@@ -167,7 +167,7 @@ Pallay consumes governed capability and projects it into surfaces.
 
 ### 3. Repository surface
 
-The Pallay repository should follow an InQL-style layout:
+The Pallay repository should follow a source-first Incan-native layout:
 
 ```text
 __research__/
@@ -180,7 +180,7 @@ docs/
   page-model.md
   content-adapter.md
 examples/
-  encero.systems/
+  content/
 scripts/
 src/
   core/
@@ -223,26 +223,26 @@ Page
 
 Derived fields must not overwrite canonical content meaning.
 
-### 6. First target: encero.systems
+### 6. First implementation target: canonical Markdown content
 
-The first target content layout is:
+The first implementation target accepts content shaped like:
 
 ```text
-encero.systems/
-  content/
+content/
+
     system-model/
     whitepapers/
     research-notes/
     glossary/
     references/
-  website/
+  rendered surface/
     sitemap.md
     navigation.md
     page-model.md
     design-principles.md
 ```
 
-Pallay should be able to consume this layout and produce a navigable static site.
+Pallay should be able to consume this layout and produce a navigable static surface.
 
 ### 7. Whitepaper surface
 
@@ -254,7 +254,7 @@ docs/whitepapers/
   pallay.md
 ```
 
-`docs/whitepapers/pallay.md` should point to the canonical whitepaper in `encero.systems` instead of copying the full text by default.
+`docs/whitepapers/pallay.md` should point to the canonical whitepaper in `content` instead of copying the full text by default.
 
 If later tooling supports generated mirrors, the Pallay repo can include a generated or synchronized copy. Until then, the pointer avoids drift.
 
@@ -277,8 +277,8 @@ The order matters. The first implementation should prove the content-to-page-to-
 
 ## Open questions
 
-- Should Pallay eventually mirror whitepapers from `encero.systems` into local generated docs?
-- Should route derivation be driven entirely by `canonical_slug`, or should `website/sitemap.md` also be authoritative?
+- Should Pallay eventually mirror whitepapers from `content` into local generated docs?
+- Should route derivation be driven entirely by `canonical_slug`, or should `rendered surface/sitemap.md` also be authoritative?
 - What is the minimal Incan representation for a `Page` artifact?
 - How much Markdown parsing should be native versus delegated?
 - When should Pallay gain an interaction model beyond static pages?
@@ -290,6 +290,6 @@ Pallay's initial charter is accepted as:
 ```text
 Pallay is the governed experience surface layer.
 It is built in Incan, with Incan, and for Incan.
-Its first target is rendering encero.systems from canonical content.
+Its first implementation target is rendering canonical Markdown content into governed surface artifacts.
 The Pallay whitepaper is part of the project surface, but RFCs define implementation behavior.
 ```
