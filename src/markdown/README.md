@@ -1,4 +1,4 @@
-# pallay-markdown
+# src/markdown
 
 Markdown and frontmatter content adapter for Pallay.
 

@@ -1,4 +1,4 @@
-# pallay-static
+# src/static
 
 Static site output adapter for Pallay.
 

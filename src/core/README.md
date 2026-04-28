@@ -1,4 +1,4 @@
-# pallay-core
+# src/core
 
 Core Pallay data structures and models.
 

@@ -1,5 +1,21 @@
 # Architecture
 
+## Implementation posture
+
+Pallay is intended to be built like InQL: in Incan, with Incan, and for Incan.
+
+The repository should therefore use a source-first layout:
+
+```text
+src/
+  core/
+  cli/
+  markdown/
+  static/
+```
+
+rather than a generic package-workspace layout.
+
 ## Initial pipeline
 
 ```text
@@ -13,14 +29,14 @@ content repository
 
 For `encero.systems`, the content repository is the canonical source. Pallay is the projection layer.
 
-## Package boundaries
+## Source boundaries
 
-| Package | Responsibility |
+| Source area | Responsibility |
 | --- | --- |
-| `pallay-core` | Surface model, page model, route model, navigation model |
-| `pallay-cli` | Command-line entrypoint for building and inspecting surfaces |
-| `pallay-markdown` | Markdown/frontmatter content adapter |
-| `pallay-static` | Static site output adapter |
+| `src/core` | Surface model, page model, route model, navigation model |
+| `src/cli` | Command-line entrypoint for building and inspecting surfaces |
+| `src/markdown` | Markdown/frontmatter content adapter |
+| `src/static` | Static site output adapter |
 
 ## Boundary rules
 
