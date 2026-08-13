@@ -2,7 +2,7 @@
 
 ## Implementation posture
 
-Pallay is intended to be built like InQL: in Incan, with Incan, and for Incan.
+Pallay is intended to be built like IncQL: in Incan, with Incan, and for Incan.
 
 The repository should therefore use a source-first layout:
 

@@ -2,7 +2,7 @@
 
 Pallay is the governed experience surface layer for Encero.
 
-It is intended to be built like InQL: in Incan, with Incan, and for Incan. Pallay should therefore follow the same source-first repository shape rather than a generic package-workspace layout.
+It is intended to be built like IncQL: in Incan, with Incan, and for Incan. Pallay should therefore follow the same source-first repository shape rather than a generic package-workspace layout.
 
 Pallay consumes canonical content, semantic definitions, system context, and governed capability, then projects them into human and programmatic interaction surfaces.
 

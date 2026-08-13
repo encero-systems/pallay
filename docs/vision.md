@@ -14,7 +14,7 @@ Pallay shifts user-facing correctness from UI behavior to governed interaction c
 
 ```text
 Incan        -> executable structure
-InQL         -> typed relational logic
+IncQL         -> typed relational logic
 Hees.io      -> execution semantics
 Encero Cloud -> system understanding
 Hees.ai      -> intelligence workflows
