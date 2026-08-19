@@ -1,0 +1,3 @@
+# Claude Code project hooks/policy (.claude/settings.json) are committed and
+# shared; personal per-machine overrides are not.
+.claude/settings.local.json
