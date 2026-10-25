@@ -169,7 +169,7 @@ pub def compile_catalog_symbol(value: JsonValue) -> Result[CatalogSymbol, str]:
     anchor = required(value,"anchor")?
     span = required(anchor,"span")?
     documentation = optional_text(value,"docstring")?
-    mut symbol = CatalogSymbol(name=name,identity=string(anchor,"id")?,kind=kind,summary=documentation.strip().split("\n")[0],documentation=documentation,start=number(span,"start")?,end=number(span,"end")?)
+    mut symbol = CatalogSymbol(name=name,identity=string(anchor,"id")?,kind=kind,summary=documentation.strip().split("\n")[0],documentation=documentation,callable=CatalogCallable(name="",identity="",signature=""),start=number(span,"start")?,end=number(span,"end")?)
     symbol.type_parameters = generic_parameters(value)?
     sections = required(value,"docstring_sections")?
     if kind == "function":

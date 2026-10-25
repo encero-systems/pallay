@@ -123,7 +123,7 @@ pub def project_reference_contract(contract: ReferenceContract, language: str) -
         mut kind = declaration.kind
         if kind == "struct":
             kind = "model"
-        mut symbol = CatalogSymbol(name=declaration.name,identity=declaration.identity,kind=kind,summary=declaration.documentation.split("\n")[0],documentation=declaration.documentation,definition_language=declaration.definition_language)
+        mut symbol = CatalogSymbol(name=declaration.name,identity=declaration.identity,kind=kind,summary=declaration.documentation.split("\n")[0],documentation=declaration.documentation,callable=CatalogCallable(name="",identity="",signature=""),definition_language=declaration.definition_language)
         symbol.fields = [member(item,language) for item in declaration.fields]
         symbol.variants = [item.name for item in declaration.variants]
         if kind == "function":
