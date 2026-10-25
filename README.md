@@ -16,7 +16,7 @@ A woven experience can be validated and lowered to different targets without sil
 
 ## Status
 
-Pallay now has an executable Incan authoring library and static/browser lowering foundation. The package version is `0.1.0-dev.0`; the product and Roadmap refer to the intended release line as **Pallay 0.1**. The public facade supports typed Surface composition, state transitions, bindings, validation, an Incan reference reducer, target plans and development publication receipts. Independent course and Koheesio consumer packages exercise the import boundary. Existing semantic probes, architecture decisions and the broader v0.1 Roadmap remain in place. It does not yet implement the complete v0.1 target family or claim production readiness.
+Pallay now has an executable Incan authoring library and static/browser lowering foundation. The package version is `0.1.0-dev.1`; the product and Roadmap refer to the intended release line as **Pallay 0.1**. The public facade supports typed Surface composition, state transitions, bindings, validation, an Incan reference reducer, target plans and development publication receipts. Independent course and Koheesio consumer packages exercise the import boundary. Existing semantic probes, architecture decisions and the broader v0.1 Roadmap remain in place. It does not yet implement the complete v0.1 target family or claim production readiness.
 
 ## V0.1 direction
 
