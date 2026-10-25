@@ -1,0 +1,34 @@
+"""The public lexical highlighter preserves code text without interpreting it."""
+
+from std.testing import assert_eq, assert_true
+from pub::pallay import DocumentNode, highlight_code, render_tree
+
+
+def source_text(node: DocumentNode) -> str:
+    """Read nested span text independently of the highlighter implementation."""
+    return node.text + "".join([source_text(child) for child in node.children])
+
+
+def test_public_highlighter_is_lossless() -> None:
+    """Known languages may add spans but never alter source characters or spacing."""
+    # -- Arrange --
+    source = "def name():\n    return '<tag> & café'\n"
+    # -- Act --
+    nodes = highlight_code(source, "incan")
+    # -- Assert --
+    assert_eq("".join([source_text(node) for node in nodes]), source)
+    assert_true("".join([render_tree(node) for node in nodes]).contains("tok-keyword"))
+
+
+def test_unknown_language_is_plain_escaped_text() -> None:
+    """Unknown language names retain source as one text node with ordinary HTML escaping."""
+    # -- Arrange --
+    source = "<script>alert('example')</script> & text\n"
+    # -- Act --
+    nodes = highlight_code(source, "unknown-language")
+    # -- Assert --
+    assert_eq(len(nodes), 1)
+    assert_eq(nodes[0].text, source)
+    assert_eq(nodes[0].tag, "")
+    assert_eq(len(nodes[0].children), 0)
+    assert_true(render_tree(nodes[0]).startswith("&lt;script&gt;"))

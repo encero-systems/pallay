@@ -199,5 +199,6 @@ pub from document.browser import ViewField, ViewEdit, ViewGesture, RemoteView, S
 # Experimental documentation profile; parser dependencies stay behind this facade.
 pub from markdown.records import MarkdownHeading, MarkdownMetadata, MarkdownFence, MarkdownPage, DocsSource, DocsPage, DocsAsset, DocsConfig, DocsSite, DocsSearchHit
 pub from markdown.compiler import parse_markdown
+pub from markdown.highlight import highlight_code
 pub from markdown.site import load_docs, search_docs, docs_index_json, publish_docs
 pub from markdown.presentation import render_docs_page, render_docs_document, docs_navigation, render_docs_search, docs_files

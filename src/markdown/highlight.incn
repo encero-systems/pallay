@@ -3,6 +3,11 @@ from document.tree import DocumentNode, content, element
 
 
 pub def highlight_code(source: str, language: str) -> list[DocumentNode]:
+    """Return lossless lexical color spans, or plain text for an unknown language.
+
+    The nodes preserve source text exactly; render_tree escapes it as HTML.
+    Highlighting is presentation only and does not validate language semantics.
+    """
     if language not in ["incan","incn","python","rust","json","yaml","toml","bash","sh"]:
         return [content(source)]
     # Prepared compiler: string comprehension emits .iter(); see the reduced compiler draft.

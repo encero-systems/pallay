@@ -1,0 +1,166 @@
+"""Documentation publication rejects ambiguous paths before writing any output."""
+
+from std.fs import Path
+from std.tempfile import TemporaryDirectory
+from std.testing import assert_eq, assert_false, assert_true
+from pub::pallay import (
+    BuildIdentity,
+    DocsAsset,
+    DocsConfig,
+    DocsPage,
+    DocsSite,
+    DocsSource,
+    GeneratedFile,
+    digest_text,
+    publish_docs,
+)
+
+
+def reject_publication(file_paths: list[str], asset_routes: list[str]) -> Result[None, str]:
+    """Exercise the public publisher with an owned sibling sentinel and no output directory."""
+    temporary = TemporaryDirectory.try_new().map_err((error) => error.message())?
+    root = temporary.path()
+    guard = root.joinpath("guard.txt")
+    guard.write_text("untouched", "utf-8", "strict", None).map_err((error) => error.message())?
+    data = guard.read_bytes().map_err((error) => error.message())?
+    sources: list[DocsSource] = []
+    pages: list[DocsPage] = []
+    assets = [DocsAsset(source="asset.bin", route=route, data=data) for route in asset_routes]
+    site = DocsSite(config=DocsConfig(name="Safety", root=str(root), sources=sources), pages=pages, assets=assets)
+    files = [GeneratedFile(path=path, content="generated") for path in file_paths]
+    output = root.joinpath("output")
+    identity = BuildIdentity(compiler="fixture", builder="publication-safety", inputs=[])
+    result = publish_docs(site, str(output), identity, files)
+    match result:
+        Ok(_) => assert_false(true, "Unsafe publication unexpectedly succeeded")
+        Err(error) => assert_true(error.contains("publication output"), error)
+    assert_false(output.exists(), "Invalid output paths must fail before mkdir or any write")
+    assert_eq(guard.read_text("utf-8", "strict").map_err((error) => error.message())?, "untouched")
+    return Ok(None)
+
+
+def test_reserved_receipt_paths_fail_for_files_and_assets() -> Result[None, str]:
+    """Neither a generated file nor an asset may replace the publisher's receipt."""
+    # -- Arrange --
+    reserved = ["receipt.json", "receipt.json/child", "RECEIPT.JSON", "Receipt.Json/child"]
+    # -- Act & Assert --
+    for path in reserved:
+        reject_publication(["early.html", path], [])?
+        reject_publication(["early.html"], [path])?
+    return Ok(None)
+
+
+def test_invalid_paths_fail_before_writing_files_or_assets() -> Result[None, str]:
+    """Reject noncanonical relative paths in either output class without partial publication."""
+    # -- Arrange --
+    paths = ["", ".", "..", "../guard.txt", "/absolute", "nested/../page.html", "nested/./page.html", "nested//page.html", "nested/", "nested\\file", "C:out", "bad?query", "bad#fragment", "bad\nfile", "receipt.json.", "receipt.json ", "nested./page.html"]
+    # -- Act & Assert --
+    for path in paths:
+        reject_publication(["early.html", path], [])?
+        reject_publication(["early.html"], [path])?
+    return Ok(None)
+
+
+def test_duplicate_and_cross_class_outputs_fail_before_writes() -> Result[None, str]:
+    """A path has one owner across generated text and binary assets, even for equal bytes."""
+    # -- Arrange --
+    shared = "assets/shared.bin"
+    # -- Act & Assert --
+    reject_publication([shared, shared], [])?
+    reject_publication(["chapter/Page.html", "chapter/page.html"], [])?
+    reject_publication(["early.html"], [shared, shared])?
+    reject_publication(["early.html", shared], [shared])?
+    return Ok(None)
+
+
+def test_file_directory_conflicts_fail_in_either_order() -> Result[None, str]:
+    """No planned file may also be a directory required by another planned output."""
+    # -- Arrange --
+    parent = "chapter"
+    child = "chapter/index.html"
+    # -- Act & Assert --
+    reject_publication([parent, child], [])?
+    reject_publication([child, parent], [])?
+    reject_publication([parent], [child])?
+    reject_publication([child], [parent])?
+    reject_publication([], [parent, child])?
+    reject_publication([], [child, parent])?
+    return Ok(None)
+
+
+def test_valid_nested_publication_matches_its_receipt() -> Result[None, str]:
+    """Nested files and assets retain their exact bytes and individual receipt digests."""
+    # -- Arrange --
+    temporary = TemporaryDirectory.try_new().map_err((error) => error.message())?
+    root = temporary.path()
+    input = root.joinpath("asset.txt")
+    input.write_text("asset bytes", "utf-8", "strict", None).map_err((error) => error.message())?
+    data = input.read_bytes().map_err((error) => error.message())?
+    sources: list[DocsSource] = []
+    pages: list[DocsPage] = []
+    site = DocsSite(
+        config=DocsConfig(name="Safety", root=str(root), sources=sources),
+        pages=pages,
+        assets=[DocsAsset(source="asset.txt", route="assets/nested/asset.txt", data=data)],
+    )
+    files = [GeneratedFile(path="guide/nested/index.html", content="<p>Guide</p>"), GeneratedFile(
+        path="guide/receipt.json",
+        content="nested receipt name is ordinary content",
+    )]
+    identity = BuildIdentity(compiler="fixture", builder="publication-safety", inputs=[])
+    output = root.joinpath("output")
+    # -- Act --
+    publication = publish_docs(site, str(output), identity, files)?
+    receipt = output.joinpath("receipt.json").read_text("utf-8", "strict").map_err((error) => error.message())?
+    # -- Assert --
+    for file in files:
+        assert_eq(
+            output.joinpath(file.path).read_text("utf-8", "strict").map_err((error) => error.message())?,
+            file.content,
+        )
+        assert_true(receipt.contains("\"path\":\"" + file.path + "\",\"digest\":\"" + digest_text(file.content) + "\""))
+    assert_eq(output.joinpath("assets/nested/asset.txt").read_bytes().map_err((error) => error.message())?, data)
+    assert_true(
+        receipt.contains("\"path\":\"assets/nested/asset.txt\",\"digest\":\"" + digest_text("asset bytes") + "\""),
+    )
+    assert_true(receipt.startswith("{\"publication\":\"" + publication + "\","))
+    assert_false(receipt.contains("\"path\":\"receipt.json\""))
+    return Ok(None)
+
+
+def test_rejection_preserves_an_existing_output_directory() -> Result[None, str]:
+    """A refused output manifest must not replace a prior publication's files or receipt."""
+    # -- Arrange --
+    temporary = TemporaryDirectory.try_new().map_err((error) => error.message())?
+    output = temporary.path()
+    output
+        .joinpath("index.html")
+        .write_text("previous page", "utf-8", "strict", None)
+        .map_err((error) => error.message())?
+    output
+        .joinpath("receipt.json")
+        .write_text("previous receipt", "utf-8", "strict", None)
+        .map_err((error) => error.message())?
+    sources: list[DocsSource] = []
+    pages: list[DocsPage] = []
+    site = DocsSite(config=DocsConfig(name="Safety", root=str(output), sources=sources), pages=pages)
+    files = [GeneratedFile(path="index.html", content="replacement"), GeneratedFile(
+        path="receipt.json",
+        content="forged receipt",
+    )]
+    identity = BuildIdentity(compiler="fixture", builder="publication-safety", inputs=[])
+    # -- Act --
+    result = publish_docs(site, str(output), identity, files)
+    # -- Assert --
+    match result:
+        Ok(_) => assert_false(true, "Reserved receipt output unexpectedly succeeded")
+        Err(error) => assert_true(error.contains("publication output"))
+    assert_eq(
+        output.joinpath("index.html").read_text("utf-8", "strict").map_err((error) => error.message())?,
+        "previous page",
+    )
+    assert_eq(
+        output.joinpath("receipt.json").read_text("utf-8", "strict").map_err((error) => error.message())?,
+        "previous receipt",
+    )
+    return Ok(None)

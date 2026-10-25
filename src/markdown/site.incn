@@ -260,10 +260,40 @@ pub def docs_index_json(site: DocsSite) -> str:
     return '{"schema":"pallay.docs-index.v1","documents":['+",".join(entries)+']}'
 
 
+def validate_output_paths(paths: list[str]) -> Result[None, str]:
+    """Check one declared file namespace, including the publisher-owned receipt.
+
+    A file cannot also serve as a directory for another output. Compare names
+    without case so a receipt cannot be overwritten on a case-insensitive host.
+    This validates declared paths; it does not make filesystem writes atomic.
+    """
+    mut names = ["receipt.json"]
+    for path in paths:
+        if path.contains("\\") or path.contains(":") or path.contains("?") or path.contains("#"):
+            return Err("Unsafe publication output: "+path)
+        for part in path.split("/"):
+            if part in ["", ".", ".."] or part.endswith(".") or part.endswith(" "):
+                return Err("Unsafe publication output: "+path)
+        for character in path:
+            if character < " ":
+                return Err("Unsafe publication output: "+path)
+        name = path.lower()
+        for previous in names:
+            if name == previous or name.startswith(previous+"/") or previous.startswith(name+"/"):
+                return Err("Conflicting or reserved publication output: "+path)
+        names.append(name)
+    return Ok(None)
+
+
 pub def publish_docs(site: DocsSite, directory: str, identity: BuildIdentity, files: list[GeneratedFile]) -> Result[str, str]:
-    """Validate all identities/paths before writing a caller-owned output directory."""
+    """Validate inputs and the complete output namespace before writing any files.
+
+    Generated text and assets must have distinct canonical relative paths and
+    cannot replace the root receipt. IO failure can still leave partial output.
+    """
     if identity.compiler == "" or identity.builder == "":
         return Err("Documentation publication requires compiler and builder identities")
+    validate_output_paths([file.path for file in files]+[asset.route for asset in site.assets])?
     mut inputs: list[str] = []
     mut input_digests: Dict[str, str] = {}
     for page in site.pages:
@@ -283,8 +313,6 @@ pub def publish_docs(site: DocsSite, directory: str, identity: BuildIdentity, fi
     mut names: list[str] = []
     mut outputs: list[str] = []
     for file in files:
-        if file.path in names or file.path.startswith("/") or ".." in file.path.split("/") or file.path.contains("\\"):
-            return Err("Duplicate or unsafe publication output: "+file.path)
         names.append(file.path)
         outputs.append('{"path":'+quote(file.path)+',"digest":'+quote(digest_text(file.content))+'}')
     for asset in site.assets:
