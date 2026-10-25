@@ -271,9 +271,11 @@ pub def literal(value: Value) -> Expression:
     return Expression(kind=ExpressionKind.Literal, value=value)
 
 
+# The pure Value defaults below are explicit until native lowering fixes
+# https://github.com/encero-systems/incan/issues/2427; remove them after that gate passes.
 pub def state(name: str) -> Expression:
     """Read one declared experience-state field."""
-    return Expression(kind=ExpressionKind.State, name=name)
+    return Expression(kind=ExpressionKind.State, value=Value(), name=name)
 
 
 pub def payload() -> Expression:
@@ -283,27 +285,27 @@ pub def payload() -> Expression:
 
 pub def equal(left: Expression, right: Expression) -> Expression:
     """Compare values of the same scalar type."""
-    return Expression(kind=ExpressionKind.Equal, arguments=[left, right])
+    return Expression(kind=ExpressionKind.Equal, value=Value(), arguments=[left, right])
 
 
 pub def choose(condition: Expression, yes: Expression, no: Expression) -> Expression:
     """Choose lazily between expressions of the same scalar type."""
-    return Expression(kind=ExpressionKind.Choose, arguments=[condition, yes, no])
+    return Expression(kind=ExpressionKind.Choose, value=Value(), arguments=[condition, yes, no])
 
 
 pub def negate(value: Expression) -> Expression:
     """Negate a boolean expression."""
-    return Expression(kind=ExpressionKind.Not, arguments=[value])
+    return Expression(kind=ExpressionKind.Not, value=Value(), arguments=[value])
 
 
 pub def add(left: Expression, right: Expression) -> Expression:
     """Add safe portable integers; overflow rejects the whole transition."""
-    return Expression(kind=ExpressionKind.Add, arguments=[left, right])
+    return Expression(kind=ExpressionKind.Add, value=Value(), arguments=[left, right])
 
 
 pub def concat(left: Expression, right: Expression) -> Expression:
     """Join two text expressions."""
-    return Expression(kind=ExpressionKind.Concat, arguments=[left, right])
+    return Expression(kind=ExpressionKind.Concat, value=Value(), arguments=[left, right])
 
 
 pub def lookup(key: Expression, cases: Dict[str, Value], fallback: Value) -> Expression:
