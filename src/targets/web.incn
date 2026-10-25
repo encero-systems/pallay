@@ -20,6 +20,7 @@ from weave.contracts import (
 )
 from weave.compiler import validate, evaluate, initial_state, reduce
 from targets.browser_runtime import browser_runtime
+from weave.activity import validate_activities, activity_stage_name
 
 
 pub model WebOutput:
@@ -92,6 +93,26 @@ def expression_name(kind: ExpressionKind) -> str:
         ExpressionKind.Lookup => return "lookup"
 
 
+def activities_json(app: Experience) -> str:
+    """Serialize closed literal fields; no executable expression or payload is exported."""
+    mut declarations: list[str] = []
+    for declaration in app.activities:
+        stages = [quote(activity_stage_name(stage)) for stage in declaration.stages]
+        mut fields: list[str] = []
+        for field in declaration.fields:
+            fields.append(
+                "{\"name\":" + quote(field.name) + ",\"kind\":" + quote(kind_name(field.value.kind)) + ",\"value\":" + value_json(
+                    field.value,
+                ) + ",\"minimization\":\"literal\"}",
+            )
+        declarations.append(
+            "{\"id\":" + quote(declaration.id) + ",\"transition\":" + quote(declaration.transition) + ",\"projection\":" + quote(
+                declaration.projection,
+            ) + ",\"stages\":[" + ",".join(stages) + "],\"fields\":[" + ",".join(fields) + "]}",
+        )
+    return "[" + ",".join(declarations) + "]"
+
+
 pub def plan_json(app: Experience) -> str:
     """Emit a target plan with semantic trace identities and typed executable bindings."""
     mut fields: list[str] = []
@@ -131,7 +152,7 @@ pub def plan_json(app: Experience) -> str:
         app.semantics.name,
     ) + ",\"state\":[" + ",".join(fields) + "],\"transitions\":[" + ",".join(transitions) + "],\"presentations\":[" + ",".join(
         presentations,
-    ) + "],\"events\":[" + ",".join(events) + "]}"
+    ) + "],\"events\":[" + ",".join(events) + "],\"activities\":" + activities_json(app) + "}"
 
 
 def tag(kind: NodeKind) -> str:
@@ -282,6 +303,10 @@ pub def lower_web(app: Experience, interactive: bool) -> WebOutput:
                 errors.append("PLY-T004: Browser projection requires client placement")
     if not target_found:
         errors.append("PLY-T002: No declared compatible target")
+    if not interactive and len(app.activities) > 0:
+        errors.append("PLY-A007: Static target cannot emit activity observations")
+    for error in validate_activities(app):
+        errors.append(error)
     for error in validate(app):
         errors.append(error)
     for error in attribute_diagnostics(app.root):

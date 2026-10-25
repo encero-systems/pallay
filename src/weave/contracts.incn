@@ -171,6 +171,78 @@ pub model EventBinding:
     pub value: Expression
 
 
+@derive(Clone, Copy, Eq)
+pub enum ActivityStage:
+    """Local lifecycle point; an observation never grants domain authority."""
+
+    Presented
+    Intent
+    Applied
+    Rejected
+
+
+@derive(Clone)
+pub model ActivityField:
+    """
+    Explicit non-personal literal label, with no access to payload or browser state.
+
+    Choosing the literal is the minimization rule in this initial contract.
+    Authors remain responsible for excluding personal or sensitive values.
+    """
+
+    pub name: str
+    pub value: Value
+
+
+pub model ActivityDeclaration:
+    """
+    Bind a stable activity identity to declared transition or projection stages.
+
+    A presented stage requires a projection node. Other stages require a
+    transition. Fields are closed scalar literals rather than expressions.
+    """
+
+    pub id: str
+    pub transition: str = ""
+    pub projection: str = ""
+    pub stages: list[ActivityStage] = [ActivityStage.Intent, ActivityStage.Applied, ActivityStage.Rejected]
+    pub fields: list[ActivityField] = []
+
+
+pub model ActivityContext:
+    """
+    Publication context supplied after publishing, never inferred from location.
+
+    The digest identifies the exact publication, not an alias such as latest.
+    This untrusted browser claim requires independent admission by a provider.
+    """
+
+    pub site: str
+    pub route: str
+    pub publication: str
+
+
+pub model ActivityObservation:
+    """
+    Provider-neutral local observation containing only authored literal fields.
+
+    No raw input, reducer state, error text, session identity or transport
+    details are included. Applied describes a local projection transition.
+    """
+
+    pub schema: str = "pallay.activity-observation.v1"
+    pub site: str
+    pub route: str
+    pub publication: str
+    pub experience: str
+    pub semantic_contract: str
+    pub activity: str
+    pub stage: ActivityStage
+    pub transition: str
+    pub projection: str
+    pub fields: list[ActivityField]
+
+
 pub model Experience:
     """Woven authored model. Semantics remain canonical in ExperienceContractV2."""
 
@@ -183,6 +255,7 @@ pub model Experience:
     pub presentations: list[Presentation] = []
     pub events: list[EventBinding] = []
     pub stylesheet: str = ""
+    pub activities: list[ActivityDeclaration] = []
 
 
 pub model Reduction:
@@ -346,6 +419,7 @@ pub def experience(
     presentations: list[Presentation],
     events: list[EventBinding],
     stylesheet: str = "",
+    activities: list[ActivityDeclaration] = [],
 ) -> Experience:
     """
     Compose a session-local experience and derive its canonical projection contract.
@@ -364,6 +438,7 @@ pub def experience(
         presentations=presentations,
         events=events,
         stylesheet=stylesheet,
+        activities=activities,
     )
 
 

@@ -7,6 +7,8 @@ representative Pallay consumer, not a migration or replacement of the published 
 
 from pub::pallay import (
     Experience,
+    ActivityDeclaration,
+    ActivityField,
     SurfaceNode,
     NodeKind,
     StateField,
@@ -178,6 +180,12 @@ pub def application() -> Experience:
         presentations,
         [activate("previous", "previous"), activate("next", "next"), activate("notes-toggle", "notes")],
         stylesheet(),
+        activities=[ActivityDeclaration(
+            id="course.advance",
+            transition="next",
+            projection="lesson",
+            fields=[ActivityField(name="lesson", value=Value.text("query-execution"))],
+        )],
     )
 
 

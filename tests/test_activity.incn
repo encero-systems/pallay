@@ -1,0 +1,165 @@
+"""Activity records preserve projection behavior while exposing declared labels only."""
+
+from std.testing import assert_eq, assert_true, assert_false
+from weave.contracts import (
+    ActivityContext,
+    ActivityDeclaration,
+    ActivityField,
+    ActivityStage,
+    Experience,
+    Mutation,
+    StateField,
+    Transition,
+    Value,
+    ValueKind,
+    experience,
+    group,
+    payload,
+)
+from weave.activity import validate_activities, validate_activity_context, observe_activity
+from weave.compiler import initial_state, reduce
+from targets.web import lower_web, plan_json
+
+
+def sample() -> Experience:
+    """One input transition with a deliberately private runtime payload."""
+    return experience(
+        "selection",
+        "Selection",
+        group("panel", []),
+        [StateField(name="selected", kind=ValueKind.Text, initial=Value.text(""))],
+        [Transition(name="select", payload_kind=ValueKind.Text, mutations=[Mutation(state="selected", value=payload())])],
+        [],
+        [],
+        activities=[ActivityDeclaration(
+            id="selection.changed",
+            transition="select",
+            fields=[ActivityField(name="section", value=Value.text("testing"))],
+        )],
+    )
+
+
+def context() -> ActivityContext:
+    """Use an exact illustrative publication claim, with no browser URL inference."""
+    return ActivityContext(
+        site="incan.io",
+        route="/learn/testing/",
+        publication="sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    )
+
+
+def test_activity_plan_carries_only_literal_fields() -> None:
+    # -- Arrange --
+    app = sample()
+    # -- Act --
+    output = lower_web(app, true)
+    plan = plan_json(app)
+    # -- Assert --
+    assert_true(output.valid)
+    assert_true(plan.contains("\"activities\":["))
+    assert_true(plan.contains("\"minimization\":\"literal\""))
+    assert_true(plan.contains("\"stages\":[\"intent\",\"applied\",\"rejected\"]"))
+    assert_true(plan.contains("\"name\":\"section\",\"kind\":\"text\",\"value\":\"testing\""))
+    assert_false(plan.contains("publication"))
+
+
+def test_observation_does_not_read_payload_or_state() -> None:
+    # -- Arrange --
+    app = sample()
+    # -- Act --
+    outcome = reduce(app, initial_state(app), "select", Value.text("private@example.test"))
+    observed = observe_activity(app, context(), "selection.changed", ActivityStage.Applied)
+    # -- Assert --
+    assert_true(outcome.applied)
+    assert_eq(outcome.state["selected"], Value.text("private@example.test"))
+    match observed:
+        Err(error) =>
+            assert false, error
+        Ok(record) =>
+            assert_eq(record.schema, "pallay.activity-observation.v1")
+            assert_eq(record.fields[0].value, Value.text("testing"))
+            assert_eq(len(record.fields), 1)
+            assert_eq(record.publication, context().publication)
+            assert_eq(record.transition, "select")
+
+
+def test_invalid_activity_bindings_fail_lowering() -> None:
+    # -- Arrange --
+    mut app = sample()
+    app.activities = [ActivityDeclaration(id="selection.changed", transition="unknown")]
+    # -- Act --
+    diagnostics = validate_activities(app)
+    output = lower_web(app, true)
+    # -- Assert --
+    assert_true(len(diagnostics) > 0)
+    assert_false(output.valid)
+    assert_eq(len(output.files), 0)
+
+
+def test_duplicate_fields_and_nonportable_values_are_rejected() -> None:
+    # -- Arrange --
+    mut app = sample()
+    app.activities = [ActivityDeclaration(
+        id="selection.changed",
+        transition="select",
+        fields=[ActivityField(name="section", value=Value.text("testing")), ActivityField(
+            name="section",
+            value=Value.number(9007199254740992),
+        )],
+    )]
+    # -- Act --
+    diagnostics = validate_activities(app)
+    # -- Assert --
+    assert_true(len(diagnostics) >= 2)
+
+
+def test_presented_requires_a_real_projection() -> None:
+    # -- Arrange --
+    mut app = sample()
+    app.activities = [ActivityDeclaration(id="selection.presented", projection="panel", stages=[ActivityStage.Presented])]
+    # -- Act --
+    valid = validate_activities(app)
+    unsupported = lower_web(app, false)
+    app.activities = [ActivityDeclaration(
+        id="selection.presented",
+        projection="absent",
+        stages=[ActivityStage.Presented],
+    )]
+    invalid = validate_activities(app)
+    # -- Assert --
+    assert_eq(len(valid), 0)
+    assert_false(unsupported.valid)
+    assert_true(len(invalid) > 0)
+
+
+def test_context_rejects_aliases_queries_and_unknown_stages() -> None:
+    # -- Arrange --
+    mut query = context()
+    query.route = "/search/?q=private"
+    mut alias = context()
+    alias.publication = "latest"
+    # -- Act --
+    observed = observe_activity(sample(), context(), "selection.changed", ActivityStage.Presented)
+    # -- Assert --
+    assert_true(validate_activity_context(context()))
+    assert_false(validate_activity_context(query))
+    assert_false(validate_activity_context(alias))
+    match observed:
+        Err(_) => pass
+        Ok(_) =>
+            assert false, "undeclared stage accepted"
+
+
+def test_declared_text_cannot_break_json_or_html_script_boundary() -> None:
+    # -- Arrange --
+    mut app = sample()
+    app.activities = [ActivityDeclaration(
+        id="selection.changed",
+        transition="select",
+        fields=[ActivityField(name="section", value=Value.text("</script>\""))],
+    )]
+    # -- Act --
+    plan = plan_json(app)
+    # -- Assert --
+    assert_false(plan.contains("</script>"))
+    assert_true(plan.contains("\\u003c/script\\u003e"))

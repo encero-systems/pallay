@@ -15,24 +15,24 @@ def main() -> None:
             name="pallay/facade",
             path="../../src/lib.incn",
         ), BuildInput(name="pallay/contracts", path="../../src/weave/contracts.incn"), BuildInput(
-            name="pallay/compiler",
-            path="../../src/weave/compiler.incn",
-        ), BuildInput(name="pallay/web", path="../../src/targets/web.incn"), BuildInput(
-            name="pallay/runtime",
-            path="../../src/targets/browser_runtime.incn",
-        ), BuildInput(name="pallay/publication", path="../../src/targets/publication.incn"), BuildInput(
-            name="pallay/semantics",
-            path="../../src/core/semantic_model_v2.incn",
-        ), BuildInput(name="pallay/contract", path="../../src/core/experience_contract.incn"), BuildInput(
-            name="pallay/manifest",
-            path="../../incan.toml",
-        ), BuildInput(name="pallay/lock", path="../../incan.lock"), BuildInput(
-            name="pallay/src/main.incn",
-            path="../../src/main.incn",
-        ), BuildInput(name="pallay/src/core/surface.incn", path="../../src/core/surface.incn"), BuildInput(
-            name="pallay/src/lab/surface_scenarios.incn",
-            path="../../src/lab/surface_scenarios.incn",
-        ), BuildInput(
+            name="pallay/activity",
+            path="../../src/weave/activity.incn",
+        ), BuildInput(name="pallay/compiler", path="../../src/weave/compiler.incn"), BuildInput(
+            name="pallay/web",
+            path="../../src/targets/web.incn",
+        ), BuildInput(name="pallay/runtime", path="../../src/targets/browser_runtime.incn"), BuildInput(
+            name="pallay/publication",
+            path="../../src/targets/publication.incn",
+        ), BuildInput(name="pallay/semantics", path="../../src/core/semantic_model_v2.incn"), BuildInput(
+            name="pallay/contract",
+            path="../../src/core/experience_contract.incn",
+        ), BuildInput(name="pallay/manifest", path="../../incan.toml"), BuildInput(
+            name="pallay/lock",
+            path="../../incan.lock",
+        ), BuildInput(name="pallay/src/main.incn", path="../../src/main.incn"), BuildInput(
+            name="pallay/src/core/surface.incn",
+            path="../../src/core/surface.incn",
+        ), BuildInput(name="pallay/src/lab/surface_scenarios.incn", path="../../src/lab/surface_scenarios.incn"), BuildInput(
             name="pallay/src/lab/semantic_model_v2_scenarios.incn",
             path="../../src/lab/semantic_model_v2_scenarios.incn",
         )],

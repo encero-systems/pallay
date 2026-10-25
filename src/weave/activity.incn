@@ -1,0 +1,121 @@
+"""Validate provider-neutral activity bindings and construct minimized observations."""
+
+from weave.contracts import ActivityContext, ActivityObservation, ActivityStage, Experience, ValueKind
+from weave.compiler import nodes, portable
+
+
+pub def activity_stage_name(stage: ActivityStage) -> str:
+    """Return the stable lifecycle spelling used in browser plans and observations."""
+    match stage:
+        ActivityStage.Presented => return "presented"
+        ActivityStage.Intent => return "intent"
+        ActivityStage.Applied => return "applied"
+        ActivityStage.Rejected => return "rejected"
+
+
+def activity_identity(value: str) -> bool:
+    """Allow bounded ASCII identifiers, excluding URL queries and free text."""
+    if len(value) == 0 or len(value) > 128:
+        return false
+    for character in value:
+        if not "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-".contains(character):
+            return false
+    return true
+
+
+pub def validate_activity_context(context: ActivityContext) -> bool:
+    """
+    Require an explicit site, canonical path and exact SHA-256 publication claim.
+
+    Syntax validation does not authenticate the publication or determine consent.
+    Paths may contain parameters encoded as segments; callers must supply a
+    non-personal canonical route rather than a browser-derived URL.
+    """
+    if not activity_identity(context.site):
+        return false
+    if not context.route.starts_with("/") or context.route.starts_with("//") or len(context.route) > 2048:
+        return false
+    for character in context.route:
+        if "?#\\ \t\r\n".contains(character):
+            return false
+    if len(context.publication) != 71 or not context.publication.starts_with("sha256:"):
+        return false
+    for character in context.publication[7:]:
+        if not "0123456789abcdef".contains(character):
+            return false
+    return true
+
+
+pub def validate_activities(app: Experience) -> list[str]:
+    """Reject unknown bindings, duplicate identities and non-portable literal fields."""
+    mut errors: list[str] = []
+    mut identities: list[str] = []
+    transition_names = [transition.name for transition in app.transitions]
+    projection_names = [node.id for node in nodes(app.root)]
+    for declaration in app.activities:
+        if not activity_identity(declaration.id) or declaration.id in identities:
+            errors.append("PLY-A001: Activity identity must be unique and nonempty: " + declaration.id)
+        identities.append(declaration.id)
+        if declaration.transition != "" and declaration.transition not in transition_names:
+            errors.append("PLY-A002: Unknown activity transition: " + declaration.transition)
+        if declaration.projection != "" and declaration.projection not in projection_names:
+            errors.append("PLY-A003: Unknown activity projection: " + declaration.projection)
+        mut stages: list[ActivityStage] = []
+        if len(declaration.stages) == 0:
+            errors.append("PLY-A004: Activity requires a lifecycle stage")
+        for stage in declaration.stages:
+            if stage in stages:
+                errors.append("PLY-A004: Duplicate activity stage")
+            stages.append(stage)
+            if stage == ActivityStage.Presented and declaration.projection == "":
+                errors.append("PLY-A003: Presented activity requires a projection")
+            if stage != ActivityStage.Presented and declaration.transition == "":
+                errors.append("PLY-A002: Transition activity requires a transition")
+        mut fields: list[str] = []
+        if len(declaration.fields) > 16:
+            errors.append("PLY-A005: Activity allows at most 16 literal fields")
+        for field in declaration.fields:
+            if not activity_identity(field.name) or field.name in fields:
+                errors.append("PLY-A005: Activity field names must be unique identifiers")
+            fields.append(field.name)
+            if field.value.kind == ValueKind.Empty or not portable(field.value):
+                errors.append("PLY-A006: Activity fields require portable text, number or flag values")
+            if field.value.kind == ValueKind.Text and len(field.value.text_value) > 256:
+                errors.append("PLY-A006: Activity text labels are limited to 256 characters")
+    return errors
+
+
+pub def observe_activity(
+    app: Experience,
+    context: ActivityContext,
+    activity_id: str,
+    stage: ActivityStage,
+) -> Result[ActivityObservation, str]:
+    """
+    Construct one declared observation without reading input or mutable state.
+
+    Target adapters call this contract only at the declared lifecycle boundary;
+    constructing a record alone does not prove that a transition occurred.
+    """
+    if not validate_activity_context(context):
+        return Err("Invalid activity publication context")
+    diagnostics = validate_activities(app)
+    if len(diagnostics) > 0:
+        return Err(diagnostics[0])
+    for declaration in app.activities:
+        if declaration.id == activity_id and stage in declaration.stages:
+            return Ok(
+                ActivityObservation(
+                    site=context.site,
+                    route=context.route,
+                    publication=context.publication,
+                    experience=app.name,
+                    semantic_contract=app.semantics.name,
+                    activity=declaration.id,
+                    stage=stage,
+                    transition=declaration.transition,
+                    projection=declaration.projection,
+                    fields=declaration.fields.clone(),
+                ),
+            )
+    return Err("Undeclared activity or lifecycle stage")
