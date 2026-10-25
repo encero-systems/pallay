@@ -1,0 +1,259 @@
+"""Measured, containment-aware placement. Source topology remains authoritative."""
+from records import Component, Connection, Diagnostic, Diagram, index_of, larger, smaller
+from geometry import Annotation, Bounds, Box, GroupBox, Layout, overlaps
+from semantics import normalize
+from typography import advance, supported, wrap, widest
+from routing import route_graph
+from sequence import arrange_sequence
+from quality import complete
+
+
+model PlacementBlock:
+    id: str
+    boxes: list[Box]
+    bounds: Bounds
+    shift: int = 0
+
+
+pub def owner(diagram: Diagram, id: str) -> str:
+    for group in diagram.groups:
+        if id in group.members:
+            return group.id
+    return ""
+
+
+def closes_cycle(edges: list[Connection], source: str, target: str, count: int) -> bool:
+    mut reachable = [target]
+    for _ in range(count):
+        for edge in edges:
+            if edge.source in reachable and edge.target not in reachable:
+                reachable.append(edge.target)
+    return source in reachable
+
+
+pub def measure(node: Component, degree: int = 0) -> Box:
+    mut icon_space = 0
+    if node.appearance.icon != "none":
+        icon_space = 28
+    width = larger(184,smaller(288,larger(advance(node.title)+40+icon_space,advance(node.subtitle,"sub",11)+32+icon_space)))
+    names = wrap(node.title,width-32-icon_space)
+    subtitles = wrap(node.subtitle,width-32-icon_space,"sub",11)
+    height = larger(88,32+18+len(names)*20+len(subtitles)*16)
+    return Box(node=node,x=0,y=0,w=((width+3)//4)*4,h=larger(height,degree*16+32),names=names,subtitles=subtitles)
+
+
+def note_space(diagram: Diagram, box: Box) -> int:
+    for note in diagram.notes:
+        if note.target == box.node.id:
+            return 24+len(wrap(note.text,box.w,"note",14))*20
+    return 0
+
+
+pub def arrange(authored: Diagram) -> Result[Layout, str]:
+    diagram = normalize(authored)?
+    if diagram.family == "sequence":
+        return complete(arrange_sequence(diagram)?)
+    mut backbone: list[Connection] = []
+    mut returns: list[bool] = []
+    for edge in diagram.edges:
+        feedback = closes_cycle(backbone,edge.source,edge.target,len(diagram.nodes)) or diagram.nodes[index_of(diagram.nodes,edge.target)].initial
+        returns.append(feedback)
+        if not feedback:
+            backbone.append(edge)
+    for intent in diagram.intents:
+        if intent.kind == "before":
+            for i in range(len(intent.members)-1):
+                a = intent.members[i]
+                b = intent.members[i+1]
+                if closes_cycle(backbone,a,b,len(diagram.nodes)):
+                    return Err("Composition order conflicts with the forward path: "+a+" before "+b)
+                backbone.append(Connection(source=a,target=b))
+    mut ranks: Dict[str, int] = {}
+    for _ in range(len(diagram.nodes)):
+        for node in diagram.nodes:
+            if node.id in ranks:
+                continue
+            mut ready = true
+            mut rank = 0
+            for edge in backbone:
+                if edge.target == node.id:
+                    if edge.source not in ranks:
+                        ready = false
+                    else:
+                        rank = larger(rank,ranks[edge.source]+1)
+            if ready:
+                if node.column >= 0:
+                    rank = node.column
+                if rank >= 6:
+                    return Err("This experiment supports at most six columns")
+                ranks[node.id] = rank
+    if len(ranks) != len(diagram.nodes):
+        return Err("Unable to place the forward path")
+    for intent in diagram.intents:
+        if intent.kind == "before":
+            for i in range(len(intent.members)-1):
+                if ranks[intent.members[i]] >= ranks[intent.members[i+1]]:
+                    return Err("Authored columns conflict with before composition")
+    mut desired: Dict[str, int] = {}
+    for node in diagram.nodes:
+        desired[node.id] = node.row
+    for intent in diagram.intents:
+        if intent.kind == "align":
+            mut row = 0
+            mut columns: list[int] = []
+            for id in intent.members:
+                if ranks[id] in columns:
+                    return Err("Cannot align two components in the same column: "+id)
+                columns.append(ranks[id])
+                row = larger(row,desired[id])
+            for id in intent.members:
+                desired[id] = row
+    mut measurements: list[Box] = []
+    mut widths: Dict[int, int] = {}
+    mut gaps: Dict[int, int] = {}
+    mut diagnostics: list[Diagnostic] = []
+    mut columns = 1
+    for node in diagram.nodes:
+        mut incoming = 0
+        mut outgoing = 0
+        for edge in diagram.edges:
+            if edge.source == node.id:
+                outgoing += 1
+            if edge.target == node.id:
+                incoming += 1
+            label_width = smaller(200,advance(edge.label.upper(),"label",11))
+            source_rank = ranks[edge.source]
+            gaps[source_rank] = larger(gaps.get(source_rank).unwrap_or(144),label_width+96)
+        measured = measure(node,larger(incoming,outgoing))
+        measurements.append(measured)
+        rank = ranks[node.id]
+        widths[rank] = larger(widths.get(rank).unwrap_or(184),measured.w)
+        columns = larger(columns,rank+1)
+        if not supported(node.title+node.subtitle):
+            diagnostics.append(Diagnostic(code="font.unsupported-glyph",message="Bundled font metrics do not cover every character in "+node.id,objects=[node.id]))
+    # A one-column group must have enough room for its own header.
+    for group in diagram.groups:
+        mut first = 6
+        mut last = 0
+        for id in group.members:
+            first = smaller(first,ranks[id])
+            last = larger(last,ranks[id])
+        if first == last:
+            widths[first] = larger(widths[first],advance(group.title.upper(),"tag",10)+32)
+    mut xs: Dict[int, int] = {}
+    mut x = 72
+    for column in range(columns):
+        xs[column] = x
+        x += widths.get(column).unwrap_or(184)+gaps.get(column).unwrap_or(144)
+    mut unit_ids: list[str] = []
+    mut members: Dict[str, list[str]] = {}
+    for group in diagram.groups:
+        key = "group:"+group.id
+        unit_ids.append(key)
+        members[key] = group.members
+    for node in diagram.nodes:
+        if owner(diagram,node.id) == "":
+            key = "node:"+node.id
+            unit_ids.append(key)
+            members[key] = [node.id]
+    # Explicit row slots stay meaningful within a shared column/ownership context.
+    for a in diagram.nodes:
+        for b in diagram.nodes:
+            if a.id != b.id and ranks[a.id] == ranks[b.id] and a.row >= 0 and b.row >= 0 and owner(diagram,a.id) == owner(diagram,b.id):
+                if a.row < b.row+b.span and a.row+a.span > b.row:
+                    return Err("Overlapping placement for "+a.id+" and "+b.id)
+    mut units: list[PlacementBlock] = []
+    for key in unit_ids:
+        mut local: list[Box] = []
+        mut left = x
+        mut top = 100000
+        mut right = 0
+        mut bottom = 0
+        for id in members[key]:
+            old = diagram.nodes[index_of(diagram.nodes,id)]
+            measured = measurements[index_of(diagram.nodes,id)]
+            column = ranks[id]
+            mut row = desired[id]
+            if row < 0:
+                row = 0
+            height = measured.h+(old.span-1)*144
+            extra = note_space(diagram,measured)
+            for _ in range(64):
+                mut collision = false
+                for previous in local:
+                    if previous.node.column == column:
+                        a_top = row*144
+                        a_bottom = a_top+height+extra+24
+                        b_top = previous.y
+                        b_bottom = b_top+previous.h+note_space(diagram,previous)+24
+                        if a_top < b_bottom and a_bottom > b_top:
+                            collision = true
+                if not collision:
+                    break
+                if desired[id] >= 0:
+                    return Err("Authored row leaves too little room for "+id+" and its content")
+                row += 1
+            node = Component(id=old.id,kind=old.kind,title=old.title,subtitle=old.subtitle,column=column,row=row,span=old.span,accent=old.accent,appearance=old.appearance,initial=old.initial,terminal=old.terminal)
+            box = Box(node=node,x=xs[column],y=row*144,w=measured.w,h=height,names=measured.names,subtitles=measured.subtitles,unit=key)
+            local.append(box)
+            left = smaller(left,box.x)
+            top = smaller(top,box.y)
+            right = larger(right,box.x+larger(box.w,widths[column]))
+            bottom = larger(bottom,box.y+box.h+extra)
+        mut pad = 0
+        mut head = 0
+        if key.startswith("group:"):
+            pad = 24
+            head = 40
+        extent = Bounds(x=left-pad,y=top-head,w=right-left+pad*2,h=bottom-top+pad+head)
+        mut shift = 112
+        for _ in range(len(units)+1):
+            mut moved = false
+            candidate = Bounds(x=extent.x,y=extent.y+shift,w=extent.w,h=extent.h)
+            for previous in units:
+                if overlaps(candidate,previous.bounds,24):
+                    shift = larger(shift,previous.bounds.y+previous.bounds.h+24-extent.y)
+                    moved = true
+            if not moved:
+                break
+        units.append(PlacementBlock(id=key,boxes=local,bounds=Bounds(x=extent.x,y=extent.y+shift,w=extent.w,h=extent.h),shift=shift))
+    mut boxes: list[Box] = []
+    mut groups: list[GroupBox] = []
+    mut annotations: list[Annotation] = []
+    mut bottom = 0
+    mut right = 0
+    # Preserve declaration order: topology IDs and UI selection remain stable.
+    for node in diagram.nodes:
+        for unit in units:
+            for local in unit.boxes:
+                if local.node.id == node.id:
+                    box = Box(node=local.node,x=local.x,y=local.y+unit.shift,w=local.w,h=local.h,names=local.names,subtitles=local.subtitles,unit=unit.id)
+                    boxes.append(box)
+                    bottom = larger(bottom,box.y+box.h)
+                    right = larger(right,box.x+box.w)
+                    for note in diagram.notes:
+                        if note.target == node.id:
+                            lines = wrap(note.text,box.w,"note",14)
+                            note_bounds = Bounds(x=box.x,y=box.y+box.h+24,w=box.w,h=len(lines)*20)
+                            annotations.append(Annotation(target=node.id,lines=lines,bounds=note_bounds))
+                            bottom = larger(bottom,note_bounds.y+note_bounds.h)
+    for group in diagram.groups:
+        for unit in units:
+            if unit.id == "group:"+group.id:
+                header = Bounds(x=unit.bounds.x+12,y=unit.bounds.y+8,w=advance(group.title.upper(),"tag",10)+16,h=20)
+                groups.append(GroupBox(id=group.id,title=group.title,bounds=unit.bounds,header=header))
+                bottom = larger(bottom,unit.bounds.y+unit.bounds.h)
+                right = larger(right,unit.bounds.x+unit.bounds.w)
+    for intent in diagram.intents:
+        if intent.kind == "align":
+            target_y = boxes[index_of(diagram.nodes,intent.members[0])].y
+            for id in intent.members:
+                if boxes[index_of(diagram.nodes,id)].y != target_y:
+                    diagnostics.append(Diagnostic(code="composition.alignment",message="Containment takes priority over alignment for "+id,objects=intent.members))
+                    break
+    mut feedback: list[bool] = []
+    for i in range(len(diagram.edges)):
+        edge = diagram.edges[i]
+        feedback.append(returns[i] or ranks[edge.source] >= ranks[edge.target])
+    layout = Layout(diagram=diagram,boxes=boxes,groups=groups,annotations=annotations,width=larger(560,right+72),height=bottom+120,bottom=bottom,feedback=feedback,diagnostics=diagnostics)
+    return complete(route_graph(layout)?)

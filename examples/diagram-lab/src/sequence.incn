@@ -1,0 +1,51 @@
+"""Ordered message layout: actor columns, lifelines and paired activations."""
+from records import Component, Diagnostic, Diagram, index_of, larger
+from geometry import Activation, Bounds, Box, Layout, Point, Route
+from typography import advance, wrap, widest
+
+
+pub def arrange_sequence(diagram: Diagram) -> Result[Layout, str]:
+    mut boxes: list[Box] = []
+    mut x = 72
+    mut actor_height = 88
+    mut gap = 120
+    for message in diagram.messages:
+        gap = larger(gap,advance(message.label,"label",11)+48)
+    for actor in diagram.nodes:
+        width = larger(160,larger(advance(actor.title)+40,advance(actor.subtitle,"sub",11)+32))
+        names = wrap(actor.title,width-32)
+        subtitles = wrap(actor.subtitle,width-32,"sub",11)
+        height = larger(88,36+len(names)*20+len(subtitles)*16)
+        actor_height = larger(actor_height,height)
+        boxes.append(Box(node=actor,x=x,y=104,w=width,h=height,names=names,subtitles=subtitles))
+        x += width+gap
+    mut routes: list[Route] = []
+    mut y = 104+actor_height+64
+    mut message_y: Dict[str, int] = {}
+    mut activations: list[Activation] = []
+    mut diagnostics: list[Diagnostic] = []
+    for message in diagram.messages:
+        source = boxes[index_of(diagram.nodes,message.source)]
+        target = boxes[index_of(diagram.nodes,message.target)]
+        sx = source.x+source.w//2
+        tx = target.x+target.w//2
+        labels = wrap(message.label,larger(180,max([sx,tx])-min([sx,tx])-32),"label",11)
+        label_width = widest(labels,"label",11)+16
+        label_height = len(labels)*15+6
+        mut points = [Point(x=sx,y=y),Point(x=tx,y=y)]
+        mut label_x = (sx+tx-label_width)//2
+        if sx == tx:
+            loop_width = larger(96,label_width+24)
+            points = [Point(x=sx,y=y),Point(x=sx+loop_width,y=y),Point(x=sx+loop_width,y=y+32),Point(x=sx,y=y+32)]
+            label_x = sx+12
+            x = larger(x,sx+loop_width+48)
+        bounds = Bounds(x=label_x,y=y-label_height-10,w=label_width,h=label_height)
+        routes.append(Route(id=message.id,source=message.source,target=message.target,points=points,label=message.label,labels=labels,label_bounds=bounds,kind=message.kind,dashed=message.kind in ["response","event"],open_head=message.kind == "event"))
+        message_y[message.id] = y
+        if message.reply_to != "":
+            start_y = message_y[message.reply_to]
+            activations.append(Activation(actor=message.source,x=sx,y=start_y,h=y-start_y))
+        y += larger(72,label_height+48)
+        if sx == tx:
+            y += 32
+    return Ok(Layout(diagram=diagram,boxes=boxes,routes=routes,activations=activations,width=larger(560,x-gap+48),height=y+80,bottom=y,legend_y=y+28,diagnostics=diagnostics))

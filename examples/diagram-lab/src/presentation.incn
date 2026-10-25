@@ -1,0 +1,58 @@
+"""The lab page and authoring controls are Incan-authored; native forms need no JS."""
+from drawing import escape, svg
+from language import parse
+from layout import arrange
+from samples import examples
+from geometry import Layout
+
+
+def data_url(svg: str) -> str:
+    return "data:image/svg+xml;charset=utf-8," + svg.replace("%", "%25").replace("#", "%23").replace("<", "%3C").replace(">", "%3E").replace('"', "%22").replace("&", "%26").replace("\n", "%0A").replace("\r", "%0D")
+
+
+def prepared(source: str) -> Result[Layout, str]:
+    return arrange(parse(source)?)
+
+
+pub def render(source: str) -> Result[str, str]:
+    return Ok(svg(prepared(source)?))
+
+
+pub def page(source: str, example_id: str = "custom") -> str:
+    mut preview = ""
+    mut download = ""
+    mut status = ""
+    mut navigation = ""
+    mut context = '<div class="case-note"><h2>Your edited diagram</h2><p>Inspect the relationships, labels and grouping. The source is the authority; the picture should preserve its meaning.</p></div>'
+    mut layout_notes = ""
+    mut canvas_width = 560
+    mut family = "architecture"
+    mut number = 0
+    for item in examples():
+        number += 1
+        mut current = ""
+        if item.id == example_id:
+            current = ' aria-current="page"'
+            context = '<div class="case-note"><h2>'+escape(item.title)+'</h2><p>'+escape(item.focus)+'</p></div>'
+            if item.origin != "":
+                context = '<div class="case-note"><h2>'+escape(item.title)+'</h2><p>'+escape(item.focus)+'</p><p class="fidelity"><a href="'+escape(item.origin)+'" target="_blank" rel="noopener noreferrer">Published Mermaid source ↗</a> · '+escape(item.fidelity)+'</p></div>'
+        navigation += '<a href="/example?name='+item.id+'"'+current+'><span>'+str(number)+'</span> '+escape(item.title)+'</a>'
+    match prepared(source):
+        Err(error) =>
+            preview = '<div class="error" role="alert"><strong>The diagram could not be drawn.</strong><p>'+escape(error)+'</p><span>Your source is retained in the editor.</span></div>'
+            status = "Needs attention"
+        Ok(layout) =>
+            image = svg(layout)
+            family = layout.diagram.family
+            canvas_width = layout.width
+            preview = image
+            if len(layout.diagnostics) > 0:
+                layout_notes = '<details class="layout-notes"><summary>Layout notes · '+str(len(layout.diagnostics))+'</summary><ul>'
+                for diagnostic in layout.diagnostics:
+                    layout_notes += '<li data-diagnostic="'+escape(diagnostic.code)+'"><code>'+escape(diagnostic.code)+'</code> '+escape(diagnostic.message)+'</li>'
+                layout_notes += '</ul></details>'
+            download = '<a class="download" download="diagram.svg" href="'+escape(data_url(image))+'">↓ Export SVG</a>'
+            status = family+" · editorial-1 · Incan"
+    return '''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Diagram lab · Pallay</title><style>
+*{box-sizing:border-box}body{margin:0;background:#f5f4f0;color:#303640;font:14px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}a{color:inherit}header{height:76px;background:#fff;border-bottom:1px solid #d9dcdf;display:flex;align-items:center;justify-content:space-between;padding:0 30px;gap:20px}.brand{display:flex;align-items:baseline;gap:14px}.families{display:flex;gap:8px}.families a{font-size:12px;text-decoration:none;padding:8px 11px;border:1px solid #d1d9df;border-radius:4px}.brand b{font-size:21px;letter-spacing:-.7px}.badge{font:10px ui-monospace,monospace;letter-spacing:.12em;border:1px solid #d0d5da;border-radius:3px;padding:5px 7px;color:#66717d}header p{font-size:12px;color:#64707b}main{display:grid;grid-template-columns:360px minmax(0,1fr);min-height:calc(100vh - 76px)}aside{background:#fff;border-right:1px solid #d9dcdf;display:flex;flex-direction:column}.editor-head{padding:24px 22px 18px;border-bottom:1px solid #e6e8eb}h1{font-size:16px;margin:0 0 8px}.hint{font-size:12px;line-height:1.65;color:#64707b;margin:0}.samples{display:flex;gap:8px;margin-top:16px}.samples a{font-size:11px;text-decoration:none;padding:7px 10px;background:#f4f5f6;border-radius:4px;border:1px solid #e1e4e7}form{display:flex;flex:1;flex-direction:column}label[for=source]{padding:16px 22px 8px;font:10px ui-monospace,monospace;color:#64707b;letter-spacing:.13em}textarea{resize:vertical;border:0;outline-offset:-3px;min-height:450px;flex:1;padding:8px 22px 22px;width:100%;font:12px/1.8 ui-monospace,"SFMono-Regular",Consolas,monospace;tab-size:2;color:#34424e;background:#fff;white-space:pre;overflow:auto}.actions{padding:16px 22px;border-top:1px solid #e1e4e7;display:flex;align-items:center;justify-content:space-between;gap:12px}button{background:#344d60;color:white;border:1px solid #344d60;border-radius:5px;padding:10px 16px;font-family:inherit;font-size:12px;font-weight:600;cursor:pointer}.actions span{font-size:11px;color:#76818b}details{border-top:1px solid #e1e4e7;padding:16px 22px;font-size:12px;color:#56626d}summary{cursor:pointer;font-weight:600}details p{line-height:1.8}code{font-size:11px;color:#344d60}.workspace{min-width:0;display:flex;flex-direction:column}.toolbar{height:68px;padding:0 28px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #e1e0dc;gap:16px}.toolbar span{font-size:11px;color:#74808a}.download{background:#fff;border:1px solid #ccd2d8;padding:9px 12px;border-radius:5px;text-decoration:none;font-size:12px}.canvas{flex:1;display:flex;align-items:center;overflow:auto;min-height:460px;padding:24px 12px}.canvas svg{display:block;width:var(--diagram-width);min-width:var(--diagram-width);flex-shrink:0;margin:auto}.footer{padding:18px 28px;border-top:1px solid #e1e0dc;font-size:11px;color:#74808a;line-height:1.8}.error{margin:32px;padding:24px;border:1px solid #ddb0a9;background:#fff7f4;border-radius:6px;color:#813f36}.error p{font-family:ui-monospace,monospace}.error span{font-size:12px}a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid #6085a1;outline-offset:3px}@media(max-width:850px){header{padding:12px 18px;height:auto}header p{display:none}main{grid-template-columns:1fr}aside{border-right:0}textarea{min-height:300px;max-height:420px}.canvas{min-height:400px}}@media print{header,aside,.toolbar,.footer{display:none}main{display:block}.canvas{display:block;padding:0;overflow:visible}.canvas svg{min-width:0;width:100%}}
+.samples{display:grid;grid-template-columns:1fr;gap:5px;max-height:252px;overflow-y:auto;padding-right:4px}.samples a{background:transparent;padding:6px 8px}.samples a span{display:inline-block;width:18px;font:10px ui-monospace,monospace;color:#77848e}.samples a[aria-current=page]{background:#eaf0f4;border-color:#a9bdcb;color:#263f52}.layout-notes{background:#fffdf8;padding:12px 28px;border-top:0;border-bottom:1px solid #e1e0dc}.layout-notes li{line-height:1.7;margin:6px 0}.case-note{padding:20px 28px;border-bottom:1px solid #e1e0dc;background:#fcfcfa}.fidelity{margin-top:10px!important;font-size:11px!important}.fidelity a{color:#375e79}.case-note h2{font-size:15px;margin:0 0 7px}.case-note p{font-size:12px;line-height:1.7;margin:0;color:#596673;max-width:900px}</style></head><body><header><div class="brand"><b>Pallay / Diagram lab</b><span class="badge">EXPERIMENT</span></div><nav class="families" aria-label="Diagram families"><a href="/example?name=reference">Architecture</a><a href="/example?name=sequence">Sequence</a><a href="/example?name=state">States</a><a href="/stress">Stress tests</a></nav></header><main><aside><div class="editor-head"><h1>Describe the diagram.</h1><p class="hint">Components and relationships first. Add composition hints where the story needs them.</p><nav class="samples" aria-label="Example diagrams">'''+navigation+'''</nav></div><form action="/draw" method="get"><label for="source">SKETCH SOURCE</label><textarea id="source" name="source" spellcheck="false" aria-label="Diagram source">'''+escape(source)+'''</textarea><div class="actions"><button type="submit">Draw diagram →</button><span>Edit, then draw.</span></div></form><details><summary>Vocabulary at a glance</summary><p><code>family architecture | sequence | state</code></p><p><code>source | store | process | service | output</code><br>Declare an ID, quoted title and optional subtitle.</p><p><code>connect a -> b "LABEL"</code><br>Add <code>signal</code> for a dashed path or <code>accent</code> for emphasis. Add <code>data below</code> to route underneath.</p><p><code>icon id database | server | document | user</code><br><code>treatment id plain | filled | external</code><br><code>stroke a -> b dashed | solid</code></p><p><code>group id "Title" a b c</code><br><code>column a b</code> · <code>row a 2</code> · <code>span a 4</code><br><code>align a b</code> · <code>before a b</code><br><code>accent a</code> · <code>note a "Text"</code></p><p><code>actor a "Client"</code><br><code>message m a -> b "Request" request</code><br><code>message r b -> a "Result" response m</code></p><p><code>state a "Queued"</code> · <code>initial a</code><br><code>terminal b</code><br><code>transition t a -> b "Start" when "ready"</code></p><p><code>theme paper | steel | ink</code><br>IDs stay stable when labels change. Use <code>#</code> for comments.</p></details></aside><section class="workspace" aria-label="Diagram preview"><div class="toolbar"><span>'''+status+''' · native SVG · no Mermaid renderer</span>'''+download+'''</div>'''+context+layout_notes+'''<div class="canvas" tabindex="0" aria-label="Diagram canvas; scroll to explore" style="--diagram-width:'''+str(canvas_width)+'''px">'''+preview+'''</div><div class="footer">A vocabulary experiment, not proposed Incan language syntax. Parsing, layout, rendering and this page are authored in Incan.<br>Three experimental families: architecture, sequence and state. Bundled fonts, measured geometry and layout diagnostics. No arbitrary SVG or executable source is accepted.</div></section></main></body></html>'''

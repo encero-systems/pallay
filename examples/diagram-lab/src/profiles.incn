@@ -1,0 +1,57 @@
+"""Named editorial profiles and content-derived legend policy."""
+from geometry import Route
+from typography import advance
+
+
+pub model Profile:
+    pub paper: str = "#faf9f6"
+    pub ink: str = "#303640"
+    pub muted: str = "#536270"
+    pub rule: str = "#aab0b8"
+    pub surface: str = "#eeeff0"
+    pub accent: str = "#ac4b40"
+    pub tint: str = "#fbefeb"
+
+
+pub def profile(theme: str) -> Profile:
+    if theme == "steel":
+        return Profile(paper="#f7f9fc",surface="#eaf0f5",accent="#346680",tint="#e7f0f6")
+    if theme == "ink":
+        return Profile(paper="#ffffff",ink="#171717",muted="#555555",rule="#888888",surface="#f2f2f2",accent="#171717",tint="#ececec")
+    return Profile()
+
+
+pub def legend_caption(route: Route) -> str:
+    mut caption = route.kind.upper()
+    if route.kind == "accent":
+        caption = "EMPHASIZED DATA"
+    elif route.emphasis:
+        caption += " · EMPHASIS"
+    if route.dashed and route.kind not in ["signal", "event", "response"]:
+        caption += " · DASHED"
+    if not route.dashed and route.kind in ["signal", "event", "response"]:
+        caption += " · SOLID"
+    return caption
+
+
+pub def legend_routes(routes: list[Route]) -> list[Route]:
+    mut captions: list[str] = []
+    mut result: list[Route] = []
+    for route in routes:
+        caption = legend_caption(route)
+        if caption not in captions:
+            captions.append(caption)
+            result.append(route)
+    return result
+
+
+pub def legend_rows(routes: list[Route], width: int) -> int:
+    mut x = 48
+    mut rows = 1
+    for route in legend_routes(routes):
+        item_width = advance(legend_caption(route),"legend",11)+72
+        if x > 48 and x+item_width > width-48:
+            rows += 1
+            x = 48
+        x += item_width
+    return rows

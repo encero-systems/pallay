@@ -1,0 +1,134 @@
+"""Validate authored records and derive layout projections without changing meaning."""
+from records import Appearance, Component, Connection, Diagram, index_of, identifier
+
+
+pub def normalize(authored: Diagram) -> Result[Diagram, str]:
+    mut diagram = authored
+    if diagram.family not in ["architecture", "sequence", "state"]:
+        return Err("Family must be architecture, sequence or state")
+    if diagram.theme not in ["paper", "steel", "ink"]:
+        return Err("Theme must be paper, steel or ink")
+    if diagram.family == "state":
+        if len(diagram.phases) == 0:
+            return Err("A state diagram needs state declarations")
+        mut nodes: list[Component] = []
+        mut initial = 0
+        for phase in diagram.phases:
+            if phase.initial:
+                initial += 1
+            mut old = Component(id=phase.id,kind="state",title=phase.title,appearance=Appearance())
+            index = index_of(diagram.nodes,phase.id)
+            if index >= 0:
+                old = diagram.nodes[index]
+            nodes.append(Component(id=phase.id,kind="state",title=phase.title,subtitle=phase.subtitle,column=old.column,row=old.row,span=old.span,accent=old.accent,appearance=old.appearance,initial=phase.initial,terminal=phase.terminal))
+        if initial != 1:
+            return Err("A state diagram needs exactly one initial state")
+        mut edges: list[Connection] = []
+        mut ids: list[str] = []
+        for transition in diagram.transitions:
+            if not identifier(transition.id) or transition.id in ids:
+                return Err("Transition IDs must be unique: " + transition.id)
+            ids.append(transition.id)
+            mut label = transition.event
+            if transition.guard != "":
+                label += "\n["+transition.guard+"]"
+            if transition.effect != "":
+                label += "\n/ "+transition.effect
+            edges.append(Connection(source=transition.source,target=transition.target,label=label,kind="transition"))
+        if len(diagram.edges) > 0:
+            if len(diagram.edges) != len(edges):
+                return Err("State diagrams use typed transitions; graph connections cannot be discarded")
+            for i in range(len(edges)):
+                old = diagram.edges[i]
+                projected = edges[i]
+                if old.source != projected.source or old.target != projected.target or old.label != projected.label or old.kind != "transition":
+                    return Err("State connections must match their typed transition projection")
+        diagram.nodes = nodes
+        diagram.edges = edges
+    if len(diagram.nodes) == 0 or len(diagram.nodes) > 24:
+        return Err("Use between 1 and 24 components in this experiment")
+    mut ids: list[str] = []
+    for node in diagram.nodes:
+        if not identifier(node.id) or node.id in ids:
+            return Err("Component IDs must be unique: " + node.id)
+        ids.append(node.id)
+        if node.kind not in ["source", "store", "process", "service", "output", "actor", "state"]:
+            return Err("Unknown component role: "+node.kind)
+        if diagram.family != "state" and (node.kind == "state" or node.initial or node.terminal):
+            return Err("State roles belong to the state family")
+        if diagram.family != "sequence" and node.kind == "actor":
+            return Err("Actors belong to the sequence family")
+        if diagram.family == "sequence" and (node.column >= 0 or node.row >= 0 or node.span != 1):
+            return Err("Sequence actors follow declaration order; graph row/column hints are not supported")
+        if node.appearance.icon not in ["none", "database", "server", "document", "user"]:
+            return Err("Unknown icon for " + node.id)
+        if node.appearance.treatment not in ["plain", "filled", "external"]:
+            return Err("Unknown treatment for " + node.id)
+        if diagram.family == "sequence" and node.kind != "actor":
+            return Err("Sequence diagrams declare actors, not architecture components")
+        if node.span < 1 or node.span > 8 or node.row < -1 or node.row > 7 or node.column < -1 or node.column > 5:
+            return Err("Placement outside experimental bounds for " + node.id)
+    for edge in diagram.edges:
+        if edge.source not in ids or edge.target not in ids:
+            return Err("Connection has an unknown endpoint: " + edge.source + " -> " + edge.target)
+        if edge.kind not in ["data", "signal", "accent", "request", "response", "event", "dependency", "transition"]:
+            return Err("Unknown relationship kind: " + edge.kind)
+        if edge.stroke not in ["auto", "solid", "dashed"]:
+            return Err("Stroke must be auto, solid or dashed")
+        if diagram.nodes[index_of(diagram.nodes,edge.source)].terminal:
+            return Err("Terminal state has an outgoing transition: " + edge.source)
+    mut grouped: list[str] = []
+    mut group_ids: list[str] = []
+    for group in diagram.groups:
+        if not identifier(group.id) or group.id in group_ids or len(group.members) == 0:
+            return Err("Groups need unique IDs and at least one member")
+        group_ids.append(group.id)
+        for id in group.members:
+            if id not in ids or id in grouped:
+                return Err("Unknown or multiply grouped component: " + id)
+            grouped.append(id)
+    for intent in diagram.intents:
+        if intent.kind not in ["align", "before"] or len(intent.members) < 2:
+            return Err("Composition intent must be align or before with at least two components")
+        for id in intent.members:
+            if id not in ids:
+                return Err("Unknown composition component: " + id)
+    mut noted: list[str] = []
+    for note in diagram.notes:
+        if note.target not in ids or note.target in noted:
+            return Err("Unknown component or repeated note: "+note.target)
+        noted.append(note.target)
+    if diagram.family == "sequence":
+        if len(diagram.groups) > 0 or len(diagram.notes) > 0 or len(diagram.intents) > 0 or len(diagram.edges) > 0:
+            return Err("Sequence diagrams use ordered messages; groups, graph connections, notes and placement hints are not supported yet")
+        if len(diagram.messages) == 0 or len(diagram.messages) > 64:
+            return Err("A sequence needs between 1 and 64 messages")
+        mut messages: list[str] = []
+        mut replied: list[str] = []
+        for message in diagram.messages:
+            if not identifier(message.id) or message.id in messages:
+                return Err("Message IDs must be unique: " + message.id)
+            if message.source not in ids or message.target not in ids:
+                return Err("Message has an unknown actor: " + message.id)
+            if message.kind not in ["request", "response", "event"]:
+                return Err("Message kind must be request, response or event")
+            if message.reply_to != "":
+                if message.reply_to in replied:
+                    return Err("A request has more than one paired response: "+message.reply_to)
+                replied.append(message.reply_to)
+                if message.kind != "response" or message.reply_to not in messages:
+                    return Err("A response must name an earlier request: " + message.id)
+                mut found = false
+                for request in diagram.messages:
+                    if request.id == message.reply_to:
+                        found = request.kind == "request" and request.source == message.target and request.target == message.source
+                if not found:
+                    return Err("Response actors must reverse the named request: " + message.id)
+            messages.append(message.id)
+    if diagram.family != "sequence" and len(diagram.messages) > 0:
+        return Err("Messages belong to the sequence family")
+    if diagram.family != "state" and (len(diagram.phases) > 0 or len(diagram.transitions) > 0):
+        return Err("States and transitions belong to the state family")
+    if diagram.description == "":
+        diagram.description = diagram.title+": "+str(len(diagram.nodes))+" components; "+diagram.family+" diagram."
+    return Ok(diagram)

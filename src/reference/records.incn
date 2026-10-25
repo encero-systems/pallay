@@ -1,0 +1,48 @@
+"""Experimental checked-reference artifacts; compiler identities remain authoritative."""
+from std.serde import json
+
+
+@derive(json)
+pub model ReferenceMember:
+    """A checked field, parameter or enum variant; no invented default expressions."""
+    pub name: str
+    pub type_name: str = ""
+    pub description: str = ""
+    pub has_default: bool = false
+
+
+@derive(json)
+pub model ReferenceDeclaration:
+    """One supported declaration, keyed by the compiler anchor rather than its source span."""
+    pub identity: str
+    pub name: str
+    pub kind: str
+    pub documentation: str
+    pub signature: str
+    pub start: int
+    pub end: int
+    pub fields: list[ReferenceMember] = []
+    pub parameters: list[ReferenceMember] = []
+    pub variants: list[ReferenceMember] = []
+    pub return_type: str = ""
+    pub returns_description: str = ""
+
+
+@derive(json)
+pub model ApiReference:
+    """Validated leaf-module reference, including exact input for lossless inspection.
+
+    This artifact covers the explicitly supported schema-2 subset, not package/facade
+    completeness. The retained metadata preserves producer facts beyond this projection.
+    Source offsets are recorded as offsets, never misrepresented as line numbers.
+    """
+    pub metadata_schema: int
+    pub package: str
+    pub version: str
+    pub module_path: list[str]
+    pub compiler: str
+    pub source_name: str
+    pub source_digest: str
+    pub metadata_digest: str
+    pub raw_metadata: str
+    pub declarations: list[ReferenceDeclaration]

@@ -1,0 +1,32 @@
+{
+  "fonts": [
+    {
+      "name": "SourceSans3-Regular",
+      "family": "Pallay Sans",
+      "weight": 400,
+      "url": "https://raw.githubusercontent.com/adobe-fonts/source-sans/87b37a2daaed80fcb8e8ccb0085c4d72ddade12e/TTF/SourceSans3-Regular.ttf",
+      "sha256": "4644c81b86ec9caaa76b634889968ed3c4f4f52f054855933acc7c2b21e53b0f",
+      "subset_sha256": "24fe0591f0cd650ba50a91031a2536918db11966078fd55cb73f0a90f45e2c8b"
+    },
+    {
+      "name": "SourceSans3-Semibold",
+      "family": "Pallay Sans",
+      "weight": 600,
+      "url": "https://raw.githubusercontent.com/adobe-fonts/source-sans/87b37a2daaed80fcb8e8ccb0085c4d72ddade12e/TTF/SourceSans3-Semibold.ttf",
+      "sha256": "a3f4f8dcf343a8f24dc61951de93f3ba1558b15cd250ba24af8a40e957081b7d",
+      "subset_sha256": "ed3bca93c023048ff5ee4a1c340e1530d1487a6f4089cbd1d310f8f7f5507d2b"
+    },
+    {
+      "name": "SourceCodePro-Regular",
+      "family": "Pallay Mono",
+      "weight": 400,
+      "url": "https://raw.githubusercontent.com/adobe-fonts/source-code-pro/803b7e23ec97ae58b6232ea76519a76d428ba268/TTF/SourceCodePro-Regular.ttf",
+      "sha256": "74bd80d3e42a08517cd7e1108ba3d86f2da29ac0f3065be95e0357956ab9db37",
+      "subset_sha256": "16d3402671bbda3a51d1aa21d94cc4c5a459f09b9b53ad5648091ee87c7cf0b8"
+    }
+  ],
+  "revisions": {
+    "source-sans": "87b37a2daaed80fcb8e8ccb0085c4d72ddade12e",
+    "source-code-pro": "803b7e23ec97ae58b6232ea76519a76d428ba268"
+  }
+}

@@ -1,0 +1,36 @@
+"""Export Incan-authored probes for independent runtime QA without hiding failures."""
+from std.environ import get_or
+from std.fs import Path
+from std.testing import assert_eq, assert_false, assert_true
+from stress_examples import stress_examples
+from language import parse
+from layout import arrange
+
+
+def test_export_stress_corpus_and_validate_expected_rejections() -> None:
+    # -- Arrange --
+    cases = stress_examples()
+    output = get_or("DIAGRAM_STRESS_OUTPUT", "/tmp/pallay-diagram-stress")
+    mut manifest = ""
+    mut ids: list[str] = []
+    # -- Act --
+    for item in cases:
+        # -- Assert --
+        assert_false(item.id in ids, "Repeated stress ID: "+item.id)
+        ids.append(item.id)
+        match Path(output+"/"+item.id+".diagram").write_text(item.source,"utf-8","strict",None):
+            Err(error) => assert_false(true,"Could not export stress source: "+error.message())
+            Ok(_) => assert_true(true)
+        manifest += item.id+"\t"+item.expectation+"\t"+item.title+"\t"+item.focus+"\n"
+        if item.expectation.startswith("reject:"):
+            expected = item.expectation[7:]
+            match parse(item.source):
+                Err(error) => assert_true(error.contains(expected), "Unexpected rejection: "+error)
+                Ok(diagram) =>
+                    match arrange(diagram):
+                        Err(error) => assert_true(error.contains(expected), "Unexpected rejection: "+error)
+                        Ok(_) => assert_false(true,"Invalid probe was accepted: "+item.id)
+    match Path(output+"/manifest.tsv").write_text(manifest,"utf-8","strict",None):
+        Err(error) => assert_false(true,"Could not export manifest: "+error.message())
+        Ok(_) => assert_true(true)
+    assert_eq(len(cases),30)

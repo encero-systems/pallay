@@ -1,0 +1,207 @@
+"""Experimental, self-contained package usage evidence for a Loaf publication.
+
+The sidecar format is deliberately separate from Oven's archive contract. Rustdoc
+supplies source facts, inspection supplies interop facts, and an actual execution
+supplies evidence for the included Incan example. None implies complete support.
+"""
+from std.json import JsonValue
+from std.serde import json
+from reference.metadata import required, string, array, number, flag, optional_text
+from reference.contract_records import ContractType, ContractMember
+from reference.rustdoc import rustdoc_type
+from targets.publication import digest_text
+
+
+@derive(json)
+pub model UsageMethod:
+    pub owner: str
+    pub name: str
+    pub identity: str
+    pub documentation: str
+    pub parameters: list[ContractMember]
+    pub returns: ContractType
+    pub source: str
+    pub line: int
+    pub inspected: bool = false
+    pub inspected_return: str = ""
+
+
+@derive(json)
+pub model LoafUsageReference:
+    pub name: str
+    pub version: str
+    pub description: str
+    pub license: str
+    pub package_identity: str
+    pub target: str
+    pub compiler: str
+    pub receipt_identity: str
+    pub build_unit_identity: str
+    pub bundle_digest: str
+    pub features: list[str]
+    pub example: str
+    pub output: str
+    pub methods: list[UsageMethod]
+    pub gaps: list[str]
+
+
+pub def usage_bundle_files(source: str) -> Result[Dict[str, str], str]:
+    """Reject altered bytes, duplicate names, traversal, and unknown sidecar versions."""
+    bundle = JsonValue.parse(source).map_err((error) => error.message())?
+    if number(bundle,"schema_version")? != 1 or string(bundle,"kind")? != "pallay-loaf-usage-spike":
+        return Err("Unsupported Loaf usage sidecar")
+    mut files: Dict[str, str] = {}
+    for item in array(bundle,"files")?:
+        path = string(item,"path")?
+        if path == "" or path.startswith("/") or ".." in path.split("/") or path.contains("\\") or path in files:
+            return Err("Invalid or duplicate usage sidecar path: "+path)
+        value = string(item,"content")?
+        if digest_text(value) != string(item,"digest")?:
+            return Err("Usage sidecar digest mismatch: "+path)
+        files[path] = value
+    for path in ["usage/main.incn","usage/loaf.toml","usage/oven.lock","usage/receipt.json","usage/inspection.json","usage/result.json","producer/rustdoc.json","producer/rust-inspect.json","producer/cargo-metadata.json"]:
+        if path not in files:
+            return Err("Missing usage sidecar member: "+path)
+    return Ok(files)
+
+
+def exported_item(index: JsonValue, identifier: str, name: str, seen: list[str]) -> Result[str, str]:
+    """Resolve public explicit and glob reexports through this exact Rustdoc snapshot."""
+    if identifier in seen:
+        return Ok("")
+    mut visited = seen
+    visited.append(identifier)
+    module = required(required(required(index,identifier)?,"inner")?,"module")?
+    mut found = ""
+    for child in array(module,"items")?:
+        child_id = str(child.expect_int().map_err((error) => error.message())?)
+        item = required(index,child_id)?
+        if string(item,"visibility")? != "public":
+            continue
+        inner = required(item,"inner")?
+        mut candidate = ""
+        if "use" in inner.keys():
+            use = required(inner,"use")?
+            target = required(use,"id")?
+            if target.is_null():
+                continue
+            target_id = str(target.expect_int().map_err((error) => error.message())?)
+            if flag(use,"is_glob")?:
+                candidate = exported_item(index,target_id,name,visited)?
+            elif string(use,"name")? == name:
+                candidate = target_id
+        elif optional_text(item,"name")? == name:
+            candidate = child_id
+        if candidate != "":
+            if found != "" and found != candidate:
+                return Err("Ambiguous public export: "+name)
+            found = candidate
+    return Ok(found)
+
+
+def usage_method(root: JsonValue, cache: JsonValue, owner: str, name: str, files: Dict[str, str]) -> Result[UsageMethod, str]:
+    index = required(root,"index")?
+    empty_seen: list[str] = []
+    owner_id = exported_item(index,str(number(root,"root")?),owner,empty_seen)?
+    if owner_id == "":
+        return Err("Missing public type export: "+owner)
+    body = required(required(required(index,owner_id)?,"inner")?,"struct")?
+    mut method_id = ""
+    for impl_id in array(body,"impls")?:
+        implementation = required(required(required(index,str(impl_id.expect_int().map_err((error) => error.message())?))?,"inner")?,"impl")?
+        if not required(implementation,"trait")?.is_null():
+            continue
+        for child in array(implementation,"items")?:
+            child_id = str(child.expect_int().map_err((error) => error.message())?)
+            item = required(index,child_id)?
+            if optional_text(item,"name")? == name and string(item,"visibility")? == "public":
+                if method_id != "" and method_id != child_id:
+                    return Err("Ambiguous inherent method: "+owner+"."+name)
+                method_id = child_id
+    if method_id == "":
+        return Err("Missing inherent method: "+owner+"."+name)
+    item = required(index,method_id)?
+    function = required(required(item,"inner")?,"function")?
+    signature = required(function,"sig")?
+    paths = required(root,"paths")?
+    mut parameters: list[ContractMember] = []
+    for input in array(signature,"inputs")?:
+        pair = input.expect_array().map_err((error) => error.message())?
+        if len(pair) != 2:
+            return Err("Malformed method parameter")
+        parameters.append(ContractMember(name=pair[0].expect_str().map_err((error) => error.message())?,shape=rustdoc_type(pair[1],paths)?))
+    span = required(item,"span")?
+    filename = string(span,"filename")?
+    mut source_name = ""
+    for path in files.keys():
+        if path.startswith("package/src/") and filename.endswith("/"+path[len("package/"):]):
+            if source_name != "":
+                return Err("Ambiguous method source: "+filename)
+            source_name = path
+    if source_name == "":
+        return Err("Method source was not captured: "+filename)
+    # Identity is version-qualified and scoped to a proven public reexport, not
+    # a Rustdoc-local integer or a coincidentally equal method name.
+    mut result = UsageMethod(owner=owner,name=name,identity="regex@1.12.3::"+owner+"::"+name,documentation=optional_text(item,"docs")?,parameters=parameters,returns=rustdoc_type(required(signature,"output")?,paths)?,source=source_name,line=array(span,"begin")?[0].expect_int().map_err((error) => error.message())?)
+    items = required(cache,"items")?
+    match items.get("regex::"+owner):
+        None => pass
+        Some(inspected) =>
+            shape = required(required(inspected,"kind")?,"Type")?
+            for method in array(shape,"methods")?:
+                if string(method,"name")? == name:
+                    result.inspected = true
+                    result.inspected_return = string(required(method,"signature")?,"return_type")?
+    return Ok(result)
+
+
+pub def compile_loaf_usage(source: str) -> Result[LoafUsageReference, str]:
+    """Interpret only bundle contents; rendering needs no compiler or source checkout."""
+    files = usage_bundle_files(source)?
+    report = JsonValue.parse(files["usage/result.json"]).map_err((error) => error.message())?
+    if number(report,"schema_version")? != 1 or number(report,"exit_code")? != 0:
+        return Err("Usage example has no successful execution evidence")
+    for pair in [["source_digest","usage/main.incn"],["lock_digest","usage/oven.lock"],["receipt_digest","usage/receipt.json"]]:
+        if string(report,pair[0])? != digest_text(files[pair[1]]):
+            return Err("Usage evidence does not match "+pair[1])
+    expected = "Match text: passed\nRead the first match: passed\nHandle an invalid pattern: passed\n"
+    if string(report,"stdout")? != expected:
+        return Err("Usage execution did not report all three scenarios")
+    metadata = JsonValue.parse(files["producer/cargo-metadata.json"]).map_err((error) => error.message())?
+    mut package_id = ""
+    mut description = ""
+    mut license = ""
+    for package in array(metadata,"packages")?:
+        if string(package,"name")? == "regex" and string(package,"version")? == "1.12.3":
+            if package_id != "":
+                return Err("Ambiguous package selection")
+            package_id = string(package,"id")?
+            description = string(package,"description")?.strip()
+            license = string(package,"license")?
+    if package_id == "":
+        return Err("The pinned regex package is missing")
+    mut features: list[str] = []
+    for node in array(required(metadata,"resolve")?,"nodes")?:
+        if string(node,"id")? == package_id:
+            for feature in array(node,"features")?:
+                features.append(feature.expect_str().map_err((error) => error.message())?)
+    receipt = JsonValue.parse(files["usage/receipt.json"]).map_err((error) => error.message())?
+    inspection = JsonValue.parse(files["usage/inspection.json"]).map_err((error) => error.message())?
+    if string(receipt,"identity")? != string(inspection,"receipt_identity")? or string(receipt,"build_unit_identity")? != string(inspection,"build_unit_identity")?:
+        return Err("Oven selection does not match the example receipt")
+    if string(required(inspection,"selection")?,"state")? != "hit":
+        return Err("The example has no reusable Oven plan")
+    rustdoc = JsonValue.parse(files["producer/rustdoc.json"]).map_err((error) => error.message())?
+    if number(rustdoc,"format_version")? != 61:
+        return Err("Unsupported Rustdoc producer format")
+    cache = JsonValue.parse(files["producer/rust-inspect.json"]).map_err((error) => error.message())?
+    mut methods: list[UsageMethod] = []
+    for pair in [["Regex","new"],["Regex","is_match"],["Regex","find"],["Match","start"],["Match","end"],["Match","as_str"]]:
+        methods.append(usage_method(rustdoc,cache,pair[0],pair[1],files)?)
+    mut gaps = ["This documentation payload is a development sidecar. Oven does not yet embed or export it as a published Loaf member.","Successful examples prove the included calling forms, not arbitrary Incan signatures or complete crate compatibility.","There is no exported compiler-owned recipe for Incan imports, call syntax, or argument adaptation; those forms currently come from the checked example.","The package needs a source identity, feature/target configuration, and documentation producer binding that survives registry publication."]
+    for method in methods:
+        if method.inspected_return.contains("?"):
+            gaps.append(method.owner+"."+method.name+": the inspector loses a type or lifetime argument ("+method.inspected_return+"). Rustdoc retains the original structure.")
+        if not method.inspected:
+            gaps.append(method.owner+"."+method.name+": the usage ran successfully, but this type is absent from the captured inspector cache. A cache is not a complete public API export.")
+    return Ok(LoafUsageReference(name="regex",version="1.12.3",description=description,license=license,package_identity=package_id,target=string(required(receipt,"intent")?,"target")?,compiler=string(report,"compiler")?,receipt_identity=string(receipt,"identity")?,build_unit_identity=string(receipt,"build_unit_identity")?,bundle_digest=digest_text(source),features=features,example=files["usage/main.incn"],output=string(report,"stdout")?,methods=methods,gaps=gaps))

@@ -1,0 +1,67 @@
+"""Actual-product document target contracts, independent of a particular workflow engine."""
+from std.testing import assert_true, assert_eq
+from document.tree import element, content
+from document.browser import (
+    DocumentPage, RemoteView, ViewField, ViewGesture, ViewEdit, GraphView,
+    CommandInput, ViewCommand, SplitPane, validate_document, lower_document,
+)
+
+
+def test_declared_remote_surface_is_emitted_with_product_markup() -> None:
+    # -- Arrange --
+    page = DocumentPage(title="Actual product", body=element("main", {"id": "workspace"}, [element("h1", {}, [content("Orders")])]), views=[RemoteView(id="history", selector="#workspace", endpoint="/api/history", fields=[ViewField(name="task")], parameters=["task"], gestures=[ViewGesture(selector="[data-task]", edits=[ViewEdit(field="task", source="attribute", value="data-task", toggle=true)])])])
+    # -- Act --
+    output = lower_document(page)
+    # -- Assert --
+    match output:
+        Err(error) => assert_true(false, error)
+        Ok(html) =>
+            assert_true(html.contains('<main id="workspace"><h1>Orders</h1></main>'))
+            assert_true(html.contains('pallay.document-plan.v1'))
+            assert_true(html.contains('/api/history'))
+            assert_true(not html.contains('React'))
+
+
+def test_component_requires_ports_fields_and_declared_state_sources() -> None:
+    # -- Arrange --
+    page = DocumentPage(title="Broken", body=content(""), views=[RemoteView(id="view", selector="main", endpoint="https://external.test/api", parameters=["missing"], gestures=[ViewGesture(selector="button", edits=[ViewEdit(field="unknown", source="script", value="alert(1)")])])], graphs=[GraphView(data_id="absent", status="/api/status", selection_event="", inspect_event="")])
+    # -- Act --
+    errors = validate_document(page)
+    # -- Assert --
+    assert_true(len(errors) >= 4)
+    match lower_document(page):
+        Ok(_) => assert_true(false, "Invalid contracts must not emit a partial UI")
+        Err(_) => assert_true(true)
+
+
+def test_json_resources_cannot_terminate_their_script_element() -> None:
+    # -- Arrange --
+    page = DocumentPage(title="Escaping", body=content("<script>"), data={"facts": '{"text":"</script><img src=x>"}'})
+    # -- Act --
+    output = lower_document(page)
+    # -- Assert --
+    match output:
+        Err(error) => assert_true(false, error)
+        Ok(html) =>
+            assert_true(html.contains('\\u003c/script>'))
+            assert_true(html.contains('&lt;script&gt;'))
+            assert_true(not html.contains('<img src=x>'))
+
+
+def test_read_only_view_cannot_supply_a_mutating_endpoint_or_host_script() -> None:
+    # -- Arrange --
+    page = DocumentPage(title="Readonly", body=element("section", {"onclick": "run()"}, []), views=[RemoteView(id="view", selector="section", endpoint="//other.test/api")], panes=[SplitPane(view="missing", selector="main", separator="hr", collapse_attribute="data-collapse", first="a", second="b")], commands=[ViewCommand(selector="button", endpoint="/api/run", inputs=[CommandInput(name="run", source="view", value="missing.run")])])
+    # -- Act --
+    errors = validate_document(page)
+    # -- Assert --
+    assert_eq(len(errors), 4)
+
+
+def test_command_cannot_read_an_undeclared_projection_field() -> None:
+    # -- Arrange --
+    page = DocumentPage(title="Ports", body=content(""), views=[RemoteView(id="selection", selector="main", endpoint="/api/history", fields=[ViewField(name="run")])], commands=[ViewCommand(selector="button", endpoint="/api/run", inputs=[CommandInput(name="run", source="view", value="selection.typo")])])
+    # -- Act --
+    errors = validate_document(page)
+    # -- Assert --
+    assert_eq(len(errors), 1)
+    assert_true(errors[0].contains("undeclared field"))

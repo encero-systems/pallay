@@ -1,256 +1,64 @@
-# Pallay RFC 003: Interaction and Action Syntax
+# Pallay RFC 003: Effects, Flows and Executable Projection Transitions
 
 - **Status:** Draft
-- **Created:** 2026-04-28
+- **Created:** 2026-10-20
 - **Author(s):** Danny Meijer
-- **Related:** Pallay RFC 000, Pallay RFC 001
+- **Related:** Pallay RFC 000, RFC 001, RFC 002, RFC 014, RFC 015, RFC 016
 - **Issue:** -
 - **RFC PR:** -
-- **Written against:** Incan v0.2 direction
+- **Parent issue:** -
+- **Written against:** Incan 0.5.1; semantic model v2
 - **Shipped in:** -
 
 ## Summary
 
-This RFC defines the proposed syntax shape for interactions and actions in Pallay.
+An interaction has one primary effect; a gesture-level flow composes interactions. Projection mutates experience-owned state. Observation obtains domain-owned artifact revisions. Candidate production does not grant admission. A decision crosses an authority boundary and produces an outcome. Operations, delivery attempts and outcomes remain distinct identities.
 
-Pallay should eventually describe not only what is rendered, but what a user or system can do from a surface. Those actions should be typed, inspectable, and bound to explicit interaction boundaries before they are executed or delegated.
-
-This RFC is intentionally directional. It should not block the initial static content work described in RFCs 001 and 002.
-
-## Core model
-
-Interaction syntax extends a surface from rendered content to governed action:
-
-```text
-surface
-  -> page
-  -> region
-  -> interaction
-  -> action
-  -> evidence
-```
-
-A rendered surface that permits an action should expose what action is possible, under which context, with which inputs, and what evidence should be emitted.
-
-## Motivation
-
-Experience surfaces are not only read paths. They are decision and action paths.
-
-Examples:
-
-- submit a form
-- approve a change
-- export data
-- run a workflow
-- call an API
-- trigger an agent task
-- acknowledge a warning
-- request access
-
-If these actions are implemented as renderer callbacks or framework glue, they become hard to inspect before interaction. Pallay should make actions part of the surface model.
-
-## Goals
-
-- Define a syntax shape for user and system actions.
-- Make interaction boundaries explicit.
-- Define typed inputs for actions.
-- Separate rendered affordances from action semantics.
-- Preserve evidence at the point of interaction.
-- Keep action syntax independent of any frontend framework.
-
-## Non-goals
-
-- Define runtime authorization.
-- Define workflow execution.
-- Define agent planning.
-- Define API transport.
-- Define form rendering details.
-- Define all possible action kinds.
-- Implement action execution in the first static-site target.
+This draft specifies executable local projection transitions while preserving the broader consequence model as a requirement for v0.1.
 
 ## Guide-level explanation
 
-### Action declaration
+Selecting a task, changing a run perspective or collapsing a pane changes experience-owned state. Rerunning a workflow asks an engine to perform a domain action. Both may begin with a button, but their ownership and recovery contracts differ. A target must not implement the latter by merely changing a local field to “running.”
 
-An action describes something a surface can initiate.
-
-Illustrative syntax:
-
-```incan
-action RequestAccess {
-    input reason: str
-    input scope: str
-
-    emits AccessRequest
-}
-```
-
-The action declaration defines shape, not implementation.
-
-### Interaction declaration
-
-An interaction binds a rendered affordance to an action.
-
-Illustrative syntax:
-
-```incan
-page DatasetPage {
-    route = "/datasets/{dataset_id}"
-    layout = DetailLayout
-
-    region actions {
-        interaction RequestDatasetAccess {
-            label = "Request access"
-            action = RequestAccess
-
-            input scope = route.dataset_id
-        }
-    }
-}
-```
-
-The rendered button, form, API affordance, or assistant command is a projection of this interaction boundary.
-
-### Form-shaped interaction
-
-Form-like interactions should be typed before rendering.
-
-Illustrative syntax:
-
-```incan
-interaction ContactForm {
-    action = SubmitContactRequest
-
-    field name: str
-    field email: str
-    field message: str
-
-    evidence {
-        capture source_page
-        capture submitted_at
-    }
-}
-```
-
-The final renderer may display a form, modal, assistant prompt, or API endpoint. The interaction artifact remains the same.
-
-### Evidence declaration
-
-An action-capable interaction should describe what evidence is required.
-
-Illustrative syntax:
-
-```incan
-interaction ExportReport {
-    action = ExportCurrentReport
-
-    evidence {
-        capture user
-        capture route
-        capture filters
-        capture timestamp
-    }
-}
-```
-
-Evidence is part of the interaction model, not an afterthought.
+Authors express local assignments through `Transition` and `Mutation` in Incan. The target may lower the checked plan to a JavaScript reducer. An Incan reference reducer defines the portable behavior and supplies deterministic traces for target conformance.
 
 ## Reference-level explanation
 
-### 1. Action
+### Local projection
 
-An `action` declaration should define:
+- Each transition declares its payload scalar type, including the empty payload type.
+- The current state must exactly satisfy the declared fields and types.
+- Every right-hand side reads the same pre-transition state. Assignments are simultaneous, not sequential writes visible to subsequent assignments.
+- Duplicate assignments to the same field are invalid.
+- All assignments must evaluate successfully before commit. Unknown transitions, invalid payloads, invalid state and evaluation errors must preserve the entire previous state.
+- Integers are limited to `-9007199254740991` through `9007199254740991` so browser and native reference evaluation remain exact. Arithmetic overflow rejects the transition.
+- Conditional evaluation is lazy, although both branches must type-check.
+- Target conformance must compare generated behavior against Incan results, including rejection and rollback. A generated output snapshot alone is insufficient.
 
-```text
-name
-inputs
-output or event
-capability target
-evidence requirements
-```
+### Broader effects and recovery
 
-The action declaration should not define transport or runtime execution.
+Observation, candidate and decision effects retain their existing semantic model v2 boundaries. A target implementation must preserve required capabilities, ports, artifact identity, authority placement, revision basis, provenance and temporal meaning. An unknown decision outcome must remain unknown until a permitted reconciliation observes its result. Retrying delivery must not manufacture a new semantic operation. Coordination requirements belong to the relevant decision transition, not to the whole application by default.
 
-### 2. Interaction
+The initial executable projection runtime does not implement these broader effects. It must reject their use rather than silently substituting a local flag. Existing scenario tests are semantic oracles, not evidence that real persistence, transport or authority integration has shipped.
 
-An `interaction` declaration should define:
+### Target placement
 
-```text
-name
-label
-action
-input bindings
-rendering hints
-evidence requirements
-```
+Pallay owns the transition meaning and lowering policy. A target supplies execution and input/render mechanisms. Omerus is the designated companion for reusable interactive runtime mechanics and native delivery. The bootstrap browser interpreter is replaceable mechanism beneath a versioned Pallay plan; it does not establish Omerus/native support.
 
-Interaction declarations live inside pages, regions, or reusable surface fragments.
+## Compatibility and migration
 
-### 3. Input binding
+Existing v1 and v2 scenario oracles remain intact. These rules do not confer learner progress authority on a course activity, scheduler authority on a Koheesio pane, or persistence authority on a native renderer.
 
-Inputs may come from:
+## Diagnostics and validation
 
-- route parameters
-- content metadata
-- user-provided fields
-- selected rows or items
-- ambient surface context
-- explicit constants
-
-Input binding should be typed and validated before rendering.
-
-### 4. Evidence
-
-Evidence requirements should be declared as part of an interaction boundary.
-
-Potential evidence fields:
-
-```text
-surface
-page
-route
-user or actor
-input values
-context
-decision
-timestamp
-result
-```
-
-The initial implementation may only model evidence structurally.
-
-## Validation rules
-
-Pallay should reject or warn on:
-
-- interaction references unknown action
-- action input missing
-- input type mismatch
-- duplicate interaction name in a scope
-- route parameter referenced outside route scope
-- evidence field references unknown value
-
-Runtime authorization and policy evaluation are out of scope for this RFC.
+Pre-lowering diagnostics explain missing semantic flows, unsupported effects, type errors and target loss. Runtime rejection returns `applied=false`, an error and unchanged state. Initial presentation evaluation must also succeed before output is produced.
 
 ## Open questions
 
-- Should actions be declared globally or scoped to surfaces?
-- Should interactions be reusable across pages?
-- Should rendering hints be standardized or renderer-specific?
-- Should evidence be required for all actions or only selected action kinds?
-- How should action results flow back into surfaces?
-- When should action syntax become implementation scope?
+- Executable async effect adapters, cancellation, partial outcomes and reconciliation.
+- Durable state recovery and operation/attempt binding.
+- Broader cross-target conformance and Omerus integration.
 
 ## Decision
 
-Pallay should eventually support interaction and action syntax centered on:
-
-```text
-action
-interaction
-typed inputs
-input binding
-evidence requirements
-```
-
-This should remain behind static content and page artifact work. The initial implementation should not require action execution.
+Acceptance would establish atomic projection semantics within the full effects/flows model, without declaring the unimplemented effect families delivered.

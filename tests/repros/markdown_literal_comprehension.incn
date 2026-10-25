@@ -1,0 +1,11 @@
+"""Prepared 0.6.0-dev.6 regression candidate, related to Incan issue #1490.
+
+The generated comprehension collects Vec<&str>; str_join expects &[String].
+Keep the source repro without patching generated Rust. The Markdown query-limit
+test uses an explicit Incan loop instead. Verify against current main before
+publishing a new issue; the prepared compiler is older than main.
+"""
+
+
+def main() -> None:
+    println("".join(["x" for index in range(201)]))

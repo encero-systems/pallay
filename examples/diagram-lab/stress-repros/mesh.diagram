@@ -1,0 +1,19 @@
+diagram "All-to-all service boundary"
+family architecture
+theme paper
+
+service n0 "Service 0" ""
+service n1 "Service 1" ""
+service n2 "Service 2" ""
+service n3 "Service 3" ""
+service n4 "Service 4" ""
+service n5 "Service 5" ""
+service n6 "Service 6" ""
+service n7 "Service 7" ""
+
+connect n1 -> n6 "Route 1 / 6" data
+connect n1 -> n7 "Route 1 / 7" data
+connect n2 -> n6 "Route 2 / 6" data
+connect n3 -> n4 "Route 3 / 4" data
+connect n3 -> n5 "Route 3 / 5" data
+connect n3 -> n6 "Route 3 / 6" data

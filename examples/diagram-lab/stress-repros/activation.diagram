@@ -1,0 +1,8 @@
+diagram "Nested activation minimal repro"
+family sequence
+actor client "Client"
+actor api "API"
+message outer client -> api "Fetch order" request
+message self api -> api "Check permission" request
+message self_done api -> api "Allowed" response self
+message done api -> client "200 OK" response outer

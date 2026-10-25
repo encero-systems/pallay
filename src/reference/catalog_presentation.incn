@@ -1,0 +1,817 @@
+"""Rich module and declaration references, composed as structured Incan documents."""
+from document.tree import DocumentNode, content, element, validate_tree
+from markdown.records import MarkdownPage, MarkdownMetadata, MarkdownHeading
+from markdown.compiler import plain, parse_markdown
+from markdown.highlight import highlight_nodes
+from reference.catalog_records import ReferenceCatalog, CatalogGuide, CatalogSymbol, CatalogMember, CatalogCallable
+
+
+def text(tag: str, value: str, class_name: str = "") -> DocumentNode:
+    return element(tag,{"class":class_name},[content(value)])
+
+
+def link(label: str, route: str, class_name: str = "") -> DocumentNode:
+    return element("a",{"href":route,"class":class_name},[content(label)])
+
+
+def code(value: str) -> DocumentNode:
+    return text("code",value)
+
+
+def clean_prose(value: str) -> str:
+    # Compiler metadata retains source indentation. Remove the docstring margin,
+    # preserving relative indentation inside lists and fenced or indented examples.
+    lines = value.replace("\t","    ").split("\n")
+    mut margin = len(value)
+    for line in lines[1:]:
+        if line.strip() != "":
+            mut width = 0
+            for ch in line:
+                if ch != " ":
+                    break
+                width += 1
+            if width < margin:
+                margin = width
+    mut cleaned = [lines[0].strip()]
+    for line in lines[1:]:
+        cleaned.append(line[margin:])
+    return "\n".join(cleaned).strip()
+
+
+def prose(value: str) -> list[DocumentNode]:
+    match parse_markdown(clean_prose(value),"API prose"):
+        Ok(page) => return page.root.children
+        Err(_) => return [text("p",value)]
+
+
+def example(value: str, language: str = "incan") -> DocumentNode:
+    return element("figure",{"class":"ref-code"},[text("figcaption",{"incan":"Incan","rust":"Rust"}[language]),element("pre",{},[text("code",value,"language-"+language)])])
+
+
+def type_nodes(value: str, catalog: ReferenceCatalog, guide: CatalogGuide) -> list[DocumentNode]:
+    mut result: list[DocumentNode] = []
+    mut word = ""
+    # Preserve the exact displayed shape, linking individual known nominal names.
+    for ch in value+" ":
+        if ch in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789":
+            word += ch
+            continue
+        if word != "":
+            mut target = guide.type_links.get(word).unwrap_or("")
+            for symbol in catalog.symbols:
+                if symbol.name == word:
+                    target = guide.symbol_links.get(symbol.name).unwrap_or(guide.route+symbol.name+"/")
+            if target == "":
+                if word in guide.external_types:
+                    result.append(element("span",{"title":"External type: "+guide.external_types[word],"class":"ref-external-type"},[content(word)]))
+                elif word in ["str","int","float","bool","None"]:
+                    result.append(text("span",word,"ref-primitive"))
+                else:
+                    result.append(content(word))
+            else:
+                result.append(link(word,target,"ref-type"))
+            word = ""
+        result.append(content(ch))
+    return result[:-1]
+
+
+def type_link(value: str, catalog: ReferenceCatalog, guide: CatalogGuide) -> DocumentNode:
+    return element("code",{"class":"ref-type-shape"},type_nodes(value,catalog,guide))
+
+
+def default_label(member: CatalogMember) -> str:
+    if not member.has_default:
+        return "Required"
+    if member.default_known:
+        return member.default_text
+    return "Declared*"
+
+
+def matches(query: str, value: str) -> bool:
+    haystack = value.lower().replace("_"," ")
+    for token in query.lower().replace("_"," ").split(" "):
+        if token != "" and not haystack.contains(token):
+            return false
+    return true
+
+
+def source_link(guide: CatalogGuide) -> DocumentNode:
+    mut route = guide.source_route
+    if route == "":
+        route = guide.route+"source/"
+    return link("View source",route,"ref-source-link")
+
+
+def capability(guide: CatalogGuide) -> DocumentNode:
+    entry = guide.capability
+    if entry.name == "":
+        return content("")
+    return element("section",{"class":"ref-capability"},[
+        text("h3","Related capability"),text("p",entry.name),
+        text("p","Capability since "+entry.since+" · "+entry.stability+" · "+entry.rfc,"ref-caption"),
+        text("p","Feature catalog context; these are not per-symbol or per-field version annotations.","ref-caption"),
+        element("details",{},[text("summary","Inspect capability metadata"),text("p","Checked subject: "+entry.subject,"ref-caption"),element("pre",{},[code(entry.raw)])]),
+    ])
+
+
+def provenance(catalog: ReferenceCatalog, guide: CatalogGuide) -> DocumentNode:
+    mut route = guide.metadata_route
+    if route == "":
+        route = guide.route+"metadata/"
+    return element("details",{"class":"ref-provenance"},[
+        text("summary","Metadata and source"),
+        text("p",catalog.package+" "+catalog.version),
+        source_link(guide),link("Reference metadata",route),
+        text("pre",catalog.producer+"\n"+catalog.source_name+"\n"+catalog.source_digest+"\n"+catalog.metadata_digest),
+    ])
+
+
+def overview_rail(guide: CatalogGuide) -> DocumentNode:
+    mut tasks = [text("h2","Where to start")]
+    for task in guide.tasks:
+        parts = task.route.split("#")
+        mut label = parts[0].split("/")[-2]
+        if len(parts) > 1:
+            label += "."+parts[1]
+        tasks.append(element("p",{},[text("span",task.label,"ref-task-label"),link(label,task.route)]))
+    if guide.guidance != "":
+        tasks.append(text("h3","How the pieces fit"))
+        tasks.append(text("p",guide.guidance))
+    if guide.related_title == "Public namespaces":
+        tasks.append(text("h3","Browse namespaces"))
+        tasks.append(element("details",{},[
+            text("summary","Choose a namespace · "+str(len(guide.guides))),
+            element("nav",{"aria-label":"Public namespaces"},[element("p",{},[link(item.label,item.route)]) for item in guide.guides]),
+        ]))
+    tasks.append(capability(guide))
+    return element("aside",{"class":"ref-rail","aria-label":"Module guidance"},tasks)
+
+
+def symbol_owner(symbol: CatalogSymbol) -> str:
+    return "::".join(symbol.identity.split("::")[:-1])
+
+
+def parameter_list(method: CatalogCallable, catalog: ReferenceCatalog, guide: CatalogGuide) -> DocumentNode:
+    mut rows: list[DocumentNode] = []
+    for parameter in method.parameters:
+        mut parts = [text("span",parameter.name,"ref-call-name"),content(": ")]+type_nodes(parameter.type_name,catalog,guide)
+        if parameter.mutability_known and parameter.mutable:
+            parts = [text("span","mut ","ref-primitive")]+parts
+        if parameter.has_default:
+            parts += [content(" = "),text("span",default_label(parameter),"ref-primitive")]
+        mut row = [element("code",{"class":"ref-parameter"},parts)]
+        if parameter.borrowing != "":
+            row.append(text("small",parameter.borrowing,"ref-param-description"))
+        if parameter.description != "":
+            row.append(text("small",parameter.description,"ref-param-description"))
+        rows.append(element("li",{},row))
+    if len(rows) == 0:
+        return text("span","No parameters","ref-caption")
+    return element("ul",{"class":"ref-parameter-list"},rows)
+
+
+def catalog_row(symbol: CatalogSymbol, catalog: ReferenceCatalog, guide: CatalogGuide, grouping: str) -> DocumentNode:
+    mut display_name = symbol.name
+    if len(symbol.type_parameters) > 0:
+        display_name += "["+", ".join(symbol.type_parameters)+"]"
+    mut names = [link(display_name,guide.symbol_links.get(symbol.name).unwrap_or(guide.route+symbol.name+"/"),"ref-symbol-link"),text("small",symbol.kind,"ref-member-kind")]
+    if guide.show_origins and grouping == "kind":
+        names.append(text("small",symbol_owner(symbol).replace("::","."),"ref-member-origin"))
+    mut parameters = text("span","—","ref-caption")
+    mut returns = text("span","—","ref-caption")
+    if symbol.kind == "function":
+        parameters = parameter_list(symbol.callable,catalog,guide)
+        mut result = [type_link(symbol.callable.return_type,catalog,guide)]
+        if symbol.callable.returns_description != "":
+            result.append(text("small",symbol.callable.returns_description,"ref-param-description"))
+        returns = element("div",{},result)
+    elif len(symbol.fields) > 0:
+        mut facts = str(len(symbol.fields))+" fields"
+        if len(symbol.methods) > 0:
+            facts += " · "+str(len(symbol.methods))+" methods"
+        names.append(text("small",facts,"ref-member-facts"))
+    elif symbol.kind == "enum":
+        names.append(text("small"," · ".join(symbol.variants),"ref-member-facts"))
+    elif symbol.kind == "newtype":
+        returns = type_link(symbol.underlying,catalog,guide)
+    return element("tr",{},[
+        element("th",{"scope":"row"},names),element("td",{},[parameters]),element("td",{},[returns]),text("td",symbol.summary),
+    ])
+
+
+def module_content(catalog: ReferenceCatalog, guide: CatalogGuide, query: str, kind: str, grouping: str, owner: str) -> DocumentNode:
+    mut main: list[DocumentNode] = []
+    if guide.example != "":
+        main.extend([text("h2",guide.example_title),example(guide.example)])
+    main.append(element("div",{"class":"ref-section-title"},[text("h2","Public API"),element("input",{"type":"search","aria-label":"Find a symbol","placeholder":"Find a symbol…","value":query,"data-ref-query":"symbols"},[])]))
+    mut owners: list[str] = []
+    for symbol in catalog.symbols:
+        name = symbol_owner(symbol)
+        if name not in owners:
+            owners.append(name)
+    mut owner_options = [element("option",{"value":""},[content("All modules")])]
+    for name in sorted(owners):
+        mut attrs = {"value":name}
+        if name == owner:
+            attrs["selected"] = ""
+        owner_options.append(element("option",attrs,[content(name.replace("::","."))]))
+    mut grouping_options: list[DocumentNode] = []
+    for value in ["module","kind"]:
+        mut attrs = {"value":value}
+        if value == grouping:
+            attrs["selected"] = ""
+        grouping_options.append(element("option",attrs,[content({"module":"Module","kind":"Declaration kind"}[value])]))
+    main.append(element("div",{"class":"ref-catalog-controls"},[
+        element("label",{},[content("Module "),element("select",{"aria-label":"Filter by module","data-ref-owner":""},owner_options)]),
+        element("label",{},[content("Group by "),element("select",{"aria-label":"Group declarations","data-ref-grouping":""},grouping_options)]),
+    ]))
+    scoped = [item for item in catalog.symbols if owner == "" or symbol_owner(item) == owner]
+    mut filters: list[DocumentNode] = []
+    for group in ["all","function","model","class","enum","newtype"]:
+        mut count = len(scoped)
+        if group != "all":
+            count = len([item for item in scoped if item.kind == group])
+        if count == 0 and group != "all":
+            continue
+        mut label = {"all":"All","function":"Functions","model":"Models","class":"Classes","enum":"Enums","newtype":"Newtypes"}[group]
+        if group == "model" and catalog.perspective == "rust":
+            label = "Structs"
+        filters.append(element("button",{"type":"button","data-ref-kind":group,"aria-pressed":str(group == kind).lower(),"class":"ref-filter"},[content(label+" "),text("small",str(count))]))
+    main.append(element("div",{"class":"ref-filters","role":"group","aria-label":"Declaration kind"},filters))
+    visible = [item for item in scoped if kind in ["all",item.kind] and matches(query,item.name+" "+item.summary+" "+item.identity)]
+    mut buckets = sorted(owners)
+    if grouping == "kind":
+        buckets = ["function","model","class","enum","newtype"]
+    mut rows: list[DocumentNode] = []
+    for bucket in buckets:
+        mut selected = [item for item in visible if symbol_owner(item) == bucket]
+        mut label = bucket.replace("::",".")
+        if grouping == "kind":
+            selected = [item for item in visible if item.kind == bucket]
+            label = {"function":"Functions","model":"Models","class":"Classes","enum":"Enums","newtype":"Newtypes"}[bucket]
+            if bucket == "model" and catalog.perspective == "rust":
+                label = "Structs"
+        if len(selected) == 0:
+            continue
+        rows.append(element("tr",{"class":"ref-group"},[element("th",{"colspan":"4","scope":"colgroup"},[content(label+" "),text("small",str(len(selected)))])]))
+        for symbol in selected:
+            rows.append(catalog_row(symbol,catalog,guide,grouping))
+    mut count_label = " matching declarations"
+    if len(visible) == 1:
+        count_label = " matching declaration"
+    main.append(text("p",str(len(visible))+count_label,"ref-caption ref-result-count"))
+    if len(visible) > 0:
+        main.append(element("div",{"class":"ref-table-scroll"},[element("table",{"class":"ref-symbol-table"},[
+            element("thead",{},[element("tr",{},[text("th","Name"),text("th","Parameters"),text("th","Returns"),text("th","Purpose")])]),element("tbody",{},rows),
+        ])]))
+    else:
+        main.append(text("p","No declarations match. Clear the search or reset the module and kind filters.","ref-empty"))
+    if len(guide.guides) > 0:
+        main.append(text("h2",guide.related_title))
+        for item in guide.guides:
+            main.append(element("p",{},[link(item.label,item.route)]))
+    main.append(provenance(catalog,guide))
+    return element("div",{"class":"ref-columns"},[element("div",{"class":"ref-primary"},main),overview_rail(guide)])
+
+
+def field_rail(field: CatalogMember, catalog: ReferenceCatalog, guide: CatalogGuide) -> DocumentNode:
+    mut nodes = [text("p","Selected field","ref-caption"),text("h2",field.name),text("p",field.description)]
+    mut facts: list[DocumentNode] = []
+    for label in ["Field name","Wire alias","Type","Default"]:
+        mut value = field.name
+        if label == "Wire alias":
+            value = field.alias
+            if value == "":
+                value = "Same as field name"
+        elif label == "Type":
+            value = field.type_name
+        elif label == "Default":
+            value = default_label(field)
+        facts.extend([text("dt",label),element("dd",{},[type_link(value,catalog,guide)])])
+    if field.borrowing != "":
+        facts += [text("dt","Value contract"),text("dd",field.borrowing)]
+    nodes.append(element("dl",{},facts))
+    if field.has_default:
+        if catalog.perspective == "rust":
+            nodes.append(text("p","The source contract declares this default. A Rust struct literal still needs this field unless an appropriate constructor or struct update supplies it.","ref-caption"))
+        else:
+            nodes.append(text("p","May be omitted: a default is supplied.","ref-caption"))
+    else:
+        nodes.append(text("p","Required when constructing this value.","ref-caption"))
+    if field.type_name.startswith("Option["):
+        nodes.append(text("p","May be None: the type permits it.","ref-caption"))
+    if field.has_default and not field.default_known:
+        nodes.append(text("p","The exported metadata confirms a default but does not include its expression.","ref-caption"))
+    nodes.extend([source_link(guide),provenance(catalog,guide)])
+    return element("aside",{"class":"ref-rail","aria-label":"Selected field details","aria-live":"polite"},nodes)
+
+
+model CallableProse:
+    overview: str = ""
+    examples: str = ""
+
+
+def prefix_width(value: str, marker: str) -> int:
+    mut width = 0
+    for character in value:
+        if character != marker:
+            break
+        width += 1
+    return width
+
+
+def section_body(lines: list[str]) -> str:
+    # Google-style sections indent their whole body; Markdown/NumPy sections do not.
+    mut margin = len("\n".join(lines))
+    for line in lines:
+        if line.strip() != "":
+            width = prefix_width(line," ")
+            if width < margin:
+                margin = width
+    return "\n".join([line[margin:] for line in lines]).strip()
+
+
+def callable_prose(documentation: str) -> CallableProse:
+    """Recognize source-authored example sections without interpreting code as headings."""
+    lines = clean_prose(documentation).split("\n")
+    mut overview: list[str] = []
+    mut examples: list[str] = []
+    mut body: list[str] = []
+    mut section = "overview"
+    mut example_level = 0
+    mut facts_block = false
+    mut fence = ""
+    mut fence_width = 0
+    mut index = 0
+    while index < len(lines):
+        line = lines[index]
+        stripped = line.strip()
+        mut marker = ""
+        if stripped.startswith("```"):
+            marker = "`"
+        elif stripped.startswith("~~~"):
+            marker = "~"
+        if marker != "":
+            width = prefix_width(stripped,marker)
+            if fence == "":
+                fence = marker
+                fence_width = width
+            elif marker == fence and width >= fence_width and stripped[width:].strip() == "":
+                fence = ""
+            body.append(line)
+            index += 1
+            continue
+        if fence != "" or line.startswith(" "):
+            body.append(line)
+            index += 1
+            continue
+        mut level = prefix_width(line,"#")
+        mut label = line
+        if level > 0 and line[level:].startswith(" "):
+            label = line[level:].strip()
+        else:
+            level = 0
+        mut underlined = false
+        if index+1 < len(lines) and stripped != "":
+            underline = lines[index+1]
+            underlined = len(underline) >= 3 and (underline.replace("-","") == "" or underline.replace("=","") == "")
+        mut normalized = label
+        if label.endswith(":"):
+            normalized = label[:-1].strip()
+        is_example = normalized in ["Example","Examples"]
+        is_facts = normalized in ["Args","Arguments","Parameters","Returns"] and (level > 0 or underlined or line.endswith(":"))
+        is_heading = level > 0 or underlined or stripped in ["Notes:","Note:","Warnings:","Warning:","Raises:","See Also:","References:","Attributes:","Fields:","Yields:","Deprecated:"]
+        boundary = is_example or is_facts or (is_heading and (section != "examples" or example_level == 0 or level <= example_level))
+        if boundary:
+            if section == "examples":
+                examples.append(section_body(body))
+            elif section == "overview":
+                overview += body
+            body = []
+            section = "overview"
+            if is_example:
+                section = "examples"
+                example_level = level
+            elif is_facts:
+                section = "facts"
+                facts_block = level > 0 or underlined
+            else:
+                body.append(line)
+            if underlined:
+                if not is_example and not is_facts:
+                    body.append(lines[index+1])
+                index += 1
+        else:
+            if section == "facts" and not facts_block and stripped != "":
+                # Google-style facts are indented; Markdown/NumPy fact sections
+                # continue until their next heading and may contain plain lists.
+                body = []
+                section = "overview"
+            body.append(line)
+        index += 1
+    if section == "examples":
+        examples.append(section_body(body))
+    elif section == "overview":
+        overview += body
+    return CallableProse(overview="\n".join(overview).strip(),examples="\n\n".join(examples).strip())
+
+
+def callable_overview(documentation: str, include_examples: bool = true) -> list[DocumentNode]:
+    authored = callable_prose(documentation)
+    mut nodes = prose(authored.overview)
+    if include_examples and authored.examples != "":
+        nodes += [text("h4","Examples")]+prose(authored.examples)
+    return nodes
+
+
+def parameter_default(parameter: CatalogMember, catalog: ReferenceCatalog, guide: CatalogGuide) -> DocumentNode:
+    if not parameter.has_default:
+        return text("span","Required","ref-caption")
+    return element("code",{"class":"ref-default"},type_nodes(default_label(parameter),catalog,guide))
+
+
+def function_signature(method: CatalogCallable, catalog: ReferenceCatalog, guide: CatalogGuide) -> DocumentNode:
+    mut nodes = [text("span","def ","tok-keyword"),text("span",method.name,"ref-call-name")]
+    if catalog.perspective == "rust":
+        nodes = [text("span","pub fn ","tok-keyword"),text("span",method.name,"ref-call-name")]
+        if method.is_unsafe:
+            nodes = [text("span","pub unsafe fn ","tok-keyword"),text("span",method.name,"ref-call-name")]
+    if method.signature.startswith("async "):
+        nodes = [text("span","async ","tok-keyword")]+nodes
+    if len(method.type_parameters) > 0:
+        nodes += type_nodes("["+", ".join(method.type_parameters)+"]",catalog,guide)
+    nodes.append(content("("))
+    if len(method.parameters) > 0:
+        nodes.append(content("\n"))
+        for parameter in method.parameters:
+            nodes.append(content("    "))
+            if parameter.mutability_known and parameter.mutable:
+                nodes.append(text("span","mut ","tok-keyword"))
+            nodes += [text("span",parameter.name,"ref-call-name"),content(": ")]+type_nodes(parameter.type_name,catalog,guide)
+            if parameter.has_default:
+                nodes += [content(" = "),element("span",{"class":"ref-default"},type_nodes(default_label(parameter),catalog,guide))]
+            nodes.append(content(",\n"))
+    nodes += [content(") -> ")]+type_nodes(method.return_type,catalog,guide)
+    return element("section",{"id":"signature","class":"ref-function-signature"},[
+        text("h2","Signature"),element("div",{"class":"ref-signature-code"},[element("code",{},nodes)]),
+    ])
+
+
+def ownership_detail(method: CatalogCallable, catalog: ReferenceCatalog, guide: CatalogGuide) -> DocumentNode:
+    mut notes: list[DocumentNode] = []
+    for parameter in method.parameters:
+        if parameter.borrowing != "":
+            notes.append(element("p",{},[code(parameter.name),content(": "+parameter.borrowing+".")]))
+        if parameter.type_name.startswith("Ref["):
+            notes.append(element("p",{},[code(parameter.name),content(" uses an explicit reference type: "),type_link(parameter.type_name,catalog,guide)]))
+        if parameter.mutability_known:
+            mut label = " has no mutable binding modifier."
+            if parameter.mutable:
+                label = " has a mutable binding modifier."
+            notes.append(element("p",{},[code(parameter.name),content(label)]))
+    if method.return_borrowing != "":
+        notes.append(text("p","Return: "+method.return_borrowing+"."))
+    if method.is_unsafe:
+        notes.append(text("p","Calling this API requires its unsafe contract to be upheld in either language."))
+    if len([parameter for parameter in method.parameters if not parameter.mutability_known and parameter.borrowing == ""]) > 0:
+        notes.append(text("p","Parameter mutability is not supplied by this metadata producer. Explicit reference types are shown as exported.","ref-caption"))
+    if len(notes) == 0:
+        notes.append(text("p","This function has no parameters.","ref-caption"))
+    return element("details",{"class":"ref-ownership"},[text("summary","Ownership and borrowing")]+notes)
+
+
+def member_button(name: str, category: str) -> DocumentNode:
+    return element("button",{"type":"button","class":"ref-member-button","aria-label":"Inspect "+category+" "+name,"aria-pressed":"false","aria-controls":"ref-inspect-"+name},[content(name)])
+
+
+def inspector_panel(rail: DocumentNode, key: str, visible: bool) -> DocumentNode:
+    mut attrs = {"class":"ref-inspection-panel","data-ref-panel":key,"id":"ref-inspect-"+key,"tabindex":"-1"}
+    if not visible:
+        attrs["hidden"] = ""
+    return element("div",attrs,rail.children)
+
+
+def parameter_rail(parameter: CatalogMember, catalog: ReferenceCatalog, guide: CatalogGuide) -> DocumentNode:
+    mut nodes = [element("div",{"class":"ref-inspector-header"},[text("p","Parameter details","ref-caption"),element("button",{"type":"button","data-ref-clear":"","class":"ref-inspector-clear"},[content("Back to function")])]),text("h2",parameter.name)]
+    nodes += prose(parameter.description)
+    nodes.append(element("dl",{},[
+        text("dt","Type"),element("dd",{},[type_link(parameter.type_name,catalog,guide)]),
+        text("dt","Default"),element("dd",{},[parameter_default(parameter,catalog,guide)]),
+    ]))
+    if parameter.has_default:
+        nodes.append(text("p","May be omitted; the declared default is used.","ref-caption"))
+    else:
+        nodes.append(text("p","Required when calling this function.","ref-caption"))
+    if parameter.type_name.startswith("Option["):
+        nodes.append(text("p","May be None: the type permits it.","ref-caption"))
+    if parameter.type_name.startswith("Ref["):
+        nodes.append(text("p","Uses an explicit reference type as exported by the compiler.","ref-caption"))
+    if parameter.borrowing != "":
+        nodes += [text("h3","Passing contract"),text("p",parameter.borrowing+". This fact is unchanged by the authoring perspective.")]
+    elif not parameter.mutability_known:
+        nodes.append(text("p","Parameter mutability is not supplied by this metadata producer.","ref-caption"))
+    elif parameter.mutable:
+        nodes.append(text("p","Declared mutable.","ref-caption"))
+    else:
+        nodes.append(text("p","Declared immutable.","ref-caption"))
+    nodes.append(text("p","Hover to preview · click a row to keep its details.","ref-caption"))
+    return element("div",{},nodes)
+
+
+def callable_detail(method: CatalogCallable, catalog: ReferenceCatalog, guide: CatalogGuide, standalone: bool = false) -> DocumentNode:
+    mut body: list[DocumentNode] = []
+    mut heading = "h4"
+    if standalone:
+        heading = "h2"
+    else:
+        body += callable_overview(method.documentation)
+    mut parameter_heading = {"class":"ref-parameters-heading"}
+    mut return_heading = {"class":"ref-returns-heading"}
+    if standalone:
+        parameter_heading["id"] = "parameters"
+        return_heading["id"] = "returns"
+    body.append(element(heading,parameter_heading,[content("Parameters")]))
+    if len(method.parameters) > 0:
+        mut rows: list[DocumentNode] = []
+        show_passing = len([item for item in method.parameters if item.borrowing != ""]) > 0
+        for parameter in method.parameters:
+            mut description = prose(parameter.description)
+            if parameter.description == "":
+                description = [text("span","No description supplied.","ref-caption")]
+            mut attrs: Dict[str,str] = {}
+            mut name = text("code",parameter.name,"ref-call-name")
+            if standalone:
+                attrs = {"data-ref-inspect":parameter.name,"id":"parameter="+parameter.name}
+                name = member_button(parameter.name,"parameter")
+            mut cells = [
+                element("th",{"scope":"row"},[name]),
+                element("td",{},[type_link(parameter.type_name,catalog,guide)]),
+            ]
+            if show_passing:
+                cells.append(text("td",parameter.borrowing,"ref-caption"))
+            cells += [element("td",{},[parameter_default(parameter,catalog,guide)]),element("td",{},description)]
+            rows.append(element("tr",attrs,cells))
+        mut headers = [text("th","Parameter"),text("th","Type")]
+        mut table_class = "ref-parameter-table"
+        if show_passing:
+            headers.append(text("th","Passing"))
+            table_class += " ref-contract-parameters"
+        headers += [text("th","Default"),text("th","Description")]
+        body.append(element("div",{"class":"ref-table-scroll"},[element("table",{"class":table_class},[
+            element("thead",{},[element("tr",{},headers)]),element("tbody",{},rows),
+        ])]))
+        if len([parameter for parameter in method.parameters if parameter.has_default and not parameter.default_known]) > 0:
+            body.append(text("p","* A default is declared; its expression is not present in the exported metadata.","ref-caption"))
+    else:
+        body.append(text("p","No parameters.","ref-caption"))
+    body += [element(heading,return_heading,[content("Returns")]),element("div",{"class":"ref-return-type"},[type_link(method.return_type,catalog,guide)])]
+    if method.return_borrowing != "":
+        body.append(text("p",method.return_borrowing,"ref-caption"))
+    if method.returns_description != "":
+        body += prose(method.returns_description)
+    elif method.return_type == "None":
+        body.append(text("p","This function does not return a value."))
+    if method.receiver != "":
+        mut receiver = "self"
+        if method.receiver == "Mutable":
+            receiver = "mut self"
+        body.append(element("p",{"class":"ref-caption"},[content("Receiver: "),code(receiver)]))
+    if not standalone:
+        body.append(ownership_detail(method,catalog,guide))
+    mut class_name = "ref-method-body"
+    if standalone:
+        class_name = "ref-callable-body"
+    return element("div",{"class":class_name},body)
+
+
+def function_rail(method: CatalogCallable, catalog: ReferenceCatalog, guide: CatalogGuide, route: str) -> DocumentNode:
+    required = len([parameter for parameter in method.parameters if not parameter.has_default])
+    mut links = [link("Signature",route+"#signature"),link("Parameters · "+str(len(method.parameters)),route+"#parameters"),link("Returns",route+"#returns")]
+    if callable_prose(method.documentation).examples != "" or method.identity in guide.function_examples:
+        links.append(link("Examples",route+"#examples"))
+    mut nodes = [text("p","Function contract","ref-caption"),element("dl",{},[
+        text("dt","Parameters"),text("dd",str(len(method.parameters))+" total · "+str(required)+" required"),
+        text("dt","Returns"),element("dd",{},[type_link(method.return_type,catalog,guide)]),
+    ]),text("h3","On this page"),element("nav",{"aria-label":"Function sections","class":"ref-function-nav"},links),ownership_detail(method,catalog,guide)]
+    if len(guide.guides) > 0:
+        nodes.append(text("h3","Related guides"))
+        for item in guide.guides:
+            nodes.append(element("p",{},[link(item.label,item.route)]))
+    nodes.append(provenance(catalog,guide))
+    return element("aside",{"class":"ref-rail","aria-label":"Function details"},nodes)
+
+
+def symbol_content(symbol: CatalogSymbol, catalog: ReferenceCatalog, guide: CatalogGuide, query: str, selected_field: str) -> DocumentNode:
+    mut main: list[DocumentNode] = []
+    mut fields: list[CatalogMember] = []
+    for field in symbol.fields:
+        if matches(query,field.name+" "+field.alias+" "+field.type_name+" "+field.description):
+            fields.append(field)
+    mut selected = CatalogMember(name="",type_name="")
+    if len(symbol.fields) > 0:
+        selected = symbol.fields[0]
+        for field in symbol.fields:
+            if field.name == selected_field:
+                selected = field
+    if len(symbol.fields) > 0:
+        required_count = len([field for field in symbol.fields if not field.has_default])
+        main.append(element("div",{"class":"ref-section-title","id":"fields"},[
+            element("h2",{},[content("Fields "),text("small",str(len(symbol.fields))+" fields · "+str(required_count)+" required")]),
+            element("input",{"type":"search","aria-label":"Find a field or wire alias","placeholder":"Find a field or wire alias…","data-ref-query":"fields","value":query},[]),
+        ]))
+        mut rows: list[DocumentNode] = []
+        for field in fields:
+            mut names = [member_button(field.name,"field")]
+            if field.alias != "":
+                names.append(text("small","wire: "+field.alias,"ref-wire"))
+            mut class_name = ""
+            if field.name == selected.name:
+                class_name = "ref-selected"
+            rows.append(element("tr",{"class":class_name,"data-ref-inspect":field.name,"id":"field="+field.name},[
+                element("th",{"scope":"row"},names),element("td",{},[type_link(field.type_name,catalog,guide)]),
+                text("td",default_label(field)),text("td",field.description),
+            ]))
+        main.append(text("p",str(len(fields))+" matching fields","ref-caption ref-result-count"))
+        if len(fields) == 0:
+            main.append(text("p","No fields match. Search includes descriptions and wire aliases.","ref-empty"))
+        else:
+            main.append(element("div",{"class":"ref-table-scroll"},[element("table",{"class":"ref-field-table"},[
+                element("thead",{},[element("tr",{},[text("th","Field"),text("th","Type"),text("th","Default"),text("th","Description")])]),element("tbody",{},rows),
+            ])]))
+        if len([field for field in symbol.fields if field.has_default and not field.default_known]) > 0:
+            main.append(text("p","* A default is declared; its expression is not present in the exported metadata.","ref-caption"))
+    if symbol.underlying != "":
+        main.append(element("p",{},[content("Underlying type "),type_link(symbol.underlying,catalog,guide)]))
+    if len(symbol.variants) > 0:
+        main.append(text("h2","Variants"))
+        main.append(element("ul",{"class":"ref-variants"},[element("li",{},[code(value)]) for value in symbol.variants]))
+        if len(symbol.variant_aliases) > 0:
+            main.extend([text("h3","Aliases"),element("ul",{},[text("li",value) for value in symbol.variant_aliases])])
+    if symbol.kind == "function":
+        main.append(function_signature(symbol.callable,catalog,guide))
+        main.append(callable_detail(symbol.callable,catalog,guide,true))
+        authored = callable_prose(symbol.callable.documentation)
+        if authored.examples != "" or symbol.identity in guide.function_examples:
+            main.append(element("h2",{"id":"examples"},[content("Examples")]))
+        if authored.examples != "":
+            main += prose(authored.examples)
+        if symbol.identity in guide.function_examples:
+            usage = guide.function_examples[symbol.identity]
+            main.append(text("h3",usage.title))
+            main += prose(usage.description)
+            main.append(example(usage.code,catalog.perspective))
+            main.append(text("p","Documentation-owned example; API types, defaults, and parameter descriptions above come from producer metadata.","ref-caption"))
+    if len(symbol.methods) > 0:
+        main.append(element("h2",{"id":"methods","class":"ref-method-heading"},[content("Methods")]))
+        for method in symbol.methods:
+            mut attrs = {"id":method.name,"class":"ref-method"}
+            if method.name == "render":
+                attrs["open"] = ""
+            main.append(element("details",attrs,[
+                element("summary",{},[element("code",{"class":"ref-signature"},[text("span",method.name,"ref-call-name")]+type_nodes(method.signature[len(method.name):],catalog,guide))]),callable_detail(method,catalog,guide),
+            ]))
+    if guide.capability.name != "":
+        main.append(capability(guide))
+    main.append(provenance(catalog,guide))
+    mut rail = overview_rail(guide)
+    if symbol.kind == "function":
+        rail = function_rail(symbol.callable,catalog,guide,guide.symbol_links.get(symbol.name).unwrap_or(guide.route+symbol.name+"/"))
+    if selected.name != "":
+        rail = field_rail(selected,catalog,guide)
+    mut panels: list[DocumentNode] = []
+    if symbol.kind == "function" and len(symbol.callable.parameters) > 0:
+        panels.append(inspector_panel(rail,"",true))
+        for parameter in symbol.callable.parameters:
+            panels.append(inspector_panel(parameter_rail(parameter,catalog,guide),parameter.name,false))
+    elif len(symbol.fields) > 0:
+        for field in symbol.fields:
+            panels.append(inspector_panel(field_rail(field,catalog,guide),field.name,field.name == selected.name))
+    if len(panels) > 0:
+        rail = element("aside",{"class":"ref-rail","aria-label":"Reference details"},panels)
+    return element("div",{"class":"ref-columns"},[element("div",{"class":"ref-primary"},main),rail])
+
+
+pub def catalog_fragment(catalog: ReferenceCatalog, guide: CatalogGuide, symbol_name: str = "", query: str = "", kind: str = "all", selected_field: str = "", grouping: str = "module", owner: str = "") -> Result[DocumentNode, str]:
+    """Render a read-only server projection. Filtering and selection semantics stay in Incan."""
+    if kind not in ["all","function","model","class","enum","newtype"]:
+        return Err("Unsupported declaration filter")
+    if grouping not in ["module","kind"]:
+        return Err("Unsupported catalog grouping")
+    if owner != "" and len([item for item in catalog.symbols if symbol_owner(item) == owner]) == 0:
+        return Err("Unknown declaration module: "+owner)
+    if symbol_name == "":
+        return Ok(highlight_nodes(module_content(catalog,guide,query,kind,grouping,owner)))
+    for symbol in catalog.symbols:
+        if symbol.name == symbol_name:
+            return Ok(highlight_nodes(symbol_content(symbol,catalog,guide,query,selected_field)))
+    return Err("Unknown public declaration: "+symbol_name)
+
+
+pub def catalog_page(catalog: ReferenceCatalog, guide: CatalogGuide, origin: str, symbol_name: str = "") -> Result[MarkdownPage, str]:
+    """Build a source-bound module or symbol page for the shared docs publication pipeline."""
+    mut title = guide.title
+    mut description = guide.summary
+    mut kind = "module"
+    mut traits: list[str] = []
+    mut selected = ""
+    mut documentation = ""
+    mut selected_identity = ""
+    for symbol in catalog.symbols:
+        if symbol.name == symbol_name:
+            title = symbol.name
+            selected_identity = symbol.identity
+            description = symbol.summary
+            documentation = symbol.documentation
+            kind = symbol.kind
+            traits = symbol.traits
+            if len(symbol.type_parameters) > 0:
+                title += "["+", ".join(symbol.type_parameters)+"]"
+            if len(symbol.fields) > 0:
+                selected = symbol.fields[0].name
+                for field in symbol.fields:
+                    if field.name == "observed_timestamp":
+                        selected = field.name
+    mut kind_label = kind
+    if kind == "model" and catalog.perspective == "rust":
+        kind_label = "struct"
+    mut heading = [text("h1",title),text("span",kind_label,"ref-kind")]
+    for symbol in catalog.symbols:
+        if symbol.name == symbol_name and symbol.definition_language != "":
+            heading.append(text("span","Defined in "+{"incan":"Incan","rust":"Rust"}[symbol.definition_language],"ref-caption"))
+    if len(traits) > 0:
+        heading.append(text("span","with "+", ".join(traits),"ref-traits"))
+    heading.append(source_link(guide))
+    mut intro = [element("nav",{"class":"ref-breadcrumb","aria-label":"Breadcrumb"},[
+        link("API",guide.api_root),content(" / "),link(guide.title,guide.route),content(" / "+symbol_name),
+    ]),element("div",{"class":"ref-heading"},heading)]
+    if len(guide.perspective_routes) > 0:
+        mut choices = [text("span","Authoring perspective","ref-caption")]
+        for language in ["incan","rust"]:
+            mut attributes = {"href":guide.perspective_routes[language],"class":"ref-perspective-option"}
+            if catalog.perspective == language:
+                attributes["aria-current"] = "page"
+            choices.append(element("a",attributes,[content({"incan":"Incan","rust":"Rust"}[language])]))
+        intro.append(element("nav",{"class":"ref-perspectives","aria-label":"Authoring perspective"},choices))
+    if symbol_name != "":
+        mut import_path = guide.title
+        if guide.import_path != "":
+            import_path = guide.import_path
+        mut import_example = "from "+import_path+" import "+symbol_name
+        if selected_identity in guide.symbol_imports:
+            import_example = guide.symbol_imports[selected_identity]
+        intro.append(example(import_example,catalog.perspective))
+        if kind == "function":
+            intro.extend(callable_overview(documentation,false))
+        else:
+            intro.extend(prose(documentation))
+    else:
+        intro.append(text("p",description,"ref-lead"))
+    mut jumps = [link("Module overview",guide.route)]
+    for symbol in catalog.symbols:
+        if symbol.name == symbol_name:
+            if symbol.kind == "function":
+                function_route = guide.symbol_links.get(symbol.name).unwrap_or(guide.route+symbol_name+"/")
+                jumps += [link("Signature",function_route+"#signature"),link("Parameters · "+str(len(symbol.callable.parameters)),function_route+"#parameters"),link("Returns",function_route+"#returns")]
+                if callable_prose(symbol.callable.documentation).examples != "" or symbol.identity in guide.function_examples:
+                    jumps.append(link("Examples",function_route+"#examples"))
+            if len(symbol.fields) > 0:
+                jumps.append(link("Fields · "+str(len(symbol.fields)),guide.route+symbol_name+"/#fields"))
+            if len(symbol.methods) > 0:
+                jumps.append(link("Methods · "+str(len(symbol.methods)),guide.route+symbol_name+"/#methods"))
+    mut source_route = guide.source_route
+    if source_route == "":
+        source_route = guide.route+"source/"
+    jumps.append(link("Source",source_route))
+    intro.append(element("nav",{"class":"ref-jumps","aria-label":"Reference sections"},jumps))
+    fragment = catalog_fragment(catalog,guide,symbol_name,"","all",selected)?
+    mut root_class = "reference-catalog"
+    if symbol_name == "":
+        root_class += " ref-module-page"
+    elif kind == "function":
+        root_class += " ref-function-page"
+    mut inspector_hash = "field"
+    if kind == "function":
+        inspector_hash = "parameter"
+    root = element("article",{"class":root_class,"data-module":catalog.module,"data-symbol":symbol_name,"data-field":selected,"data-inspector-hash":inspector_hash,"data-endpoint":guide.view_endpoint,"data-api-root":guide.api_root},[
+        highlight_nodes(element("header",{"class":"ref-intro"},intro)),element("div",{"class":"ref-workspace"},[fragment]),
+    ])
+    errors = validate_tree(root,origin)
+    if len(errors) > 0:
+        return Err("\n".join(errors))
+    return Ok(MarkdownPage(origin=origin,root=root,metadata=MarkdownMetadata(title=title,description=description),headings=[MarkdownHeading(id="",title=title,level=1)],text=plain(root)))
+
+
+pub def catalog_inspection_page(catalog: ReferenceCatalog, guide: CatalogGuide, origin: str, source: str, metadata: bool = false) -> MarkdownPage:
+    """Publish exact source or raw metadata as readable, non-executable inspection content."""
+    mut title = guide.title+" · Source"
+    mut language = "incan"
+    mut value = source
+    if metadata:
+        title = guide.title+" · Metadata"
+        language = "json"
+        value = catalog.raw_metadata
+    root = highlight_nodes(element("article",{"class":"reference-inspection","data-api-root":guide.api_root},[
+        link("Back to "+guide.title,guide.route),text("h1",title),
+        text("p",catalog.source_name,"ref-caption"),element("pre",{},[text("code",value,"language-"+language)]),
+    ]))
+    return MarkdownPage(origin=origin,root=root,metadata=MarkdownMetadata(title=title,description="Exact checked reference input"),text=plain(root))

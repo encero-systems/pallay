@@ -1,0 +1,58 @@
+"""Language-independent reference facts, separate from source spelling and presentation.
+
+Following the compiler's checked-type/IR boundary, a type's identity and borrow
+shape survive a change of authoring perspective. Rustdoc item numbers are local
+to a producer snapshot; they are never used as cross-build declaration identities.
+"""
+from std.serde import json
+
+
+@derive(json)
+pub model ContractType:
+    pub kind: str
+    pub name: str = ""
+    pub identity: str = ""
+    pub arguments: list[ContractType] = []
+    pub lifetime: str = ""
+    pub mutable: bool = false
+
+
+@derive(json)
+pub model ContractMember:
+    pub name: str
+    pub shape: ContractType
+    pub description: str = ""
+    pub alias: str = ""
+    pub has_default: bool = false
+    pub default_known: bool = false
+    pub default_text: str = ""
+
+
+@derive(json)
+pub model ContractDeclaration:
+    pub identity: str
+    pub name: str
+    pub module: str
+    pub kind: str
+    pub definition_language: str
+    pub documentation: str = ""
+    pub parameters: list[ContractMember] = []
+    pub fields: list[ContractMember] = []
+    pub variants: list[ContractMember] = []
+    pub returns: ContractType = ContractType(kind="unit")
+    pub returns_description: str = ""
+    pub source: str = ""
+    pub source_line: int = 0
+    pub source_digest: str = ""
+    pub producer: str = ""
+    pub metadata_digest: str = ""
+    pub is_async: bool = false
+    pub is_unsafe: bool = false
+
+
+@derive(json)
+pub model ReferenceContract:
+    pub schema_version: int = 1
+    pub name: str
+    pub declarations: list[ContractDeclaration] = []
+    pub scope: str = "Selected declarations; not a complete package reference."

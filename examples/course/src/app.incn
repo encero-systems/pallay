@@ -1,0 +1,185 @@
+"""
+Course authoring pressure: content, code, progression and accessible disclosure.
+
+The teaching sequence follows the existing course's query execution material; this is a
+representative Pallay consumer, not a migration or replacement of the published course.
+"""
+
+from pub::pallay import (
+    Experience,
+    SurfaceNode,
+    NodeKind,
+    StateField,
+    Value,
+    ValueKind,
+    Transition,
+    Mutation,
+    Presentation,
+    PresentationKind,
+    EventBinding,
+    EventKind,
+    literal,
+    state,
+    payload,
+    equal,
+    choose,
+    negate,
+    add,
+    lookup,
+    group,
+    button,
+    text_node,
+    experience,
+    activate,
+)
+
+
+def heading(id: str, text: str) -> SurfaceNode:
+    return SurfaceNode(id=id, kind=NodeKind.Heading, content=text)
+
+
+def paragraph(id: str, text: str) -> SurfaceNode:
+    return SurfaceNode(id=id, kind=NodeKind.Paragraph, content=text)
+
+
+pub def application() -> Experience:
+    fields = [StateField(name="step", kind=ValueKind.Number, initial=Value.number(0)), StateField(
+        name="notes",
+        kind=ValueKind.Flag,
+        initial=Value.flag(false),
+    )]
+    transitions = [Transition(
+        name="next",
+        mutations=[Mutation(
+            state="step",
+            value=choose(
+                equal(state("step"), literal(Value.number(2))),
+                state("step"),
+                add(state("step"), literal(Value.number(1))),
+            ),
+        )],
+    ), Transition(
+        name="previous",
+        mutations=[Mutation(
+            state="step",
+            value=choose(
+                equal(state("step"), literal(Value.number(0))),
+                state("step"),
+                add(state("step"), literal(Value.number(-1))),
+            ),
+        )],
+    ), Transition(name="notes", mutations=[Mutation(state="notes", value=negate(state("notes")))])]
+    sections = [group(
+        "logical",
+        [heading("logical-heading", "1. Describe the result"), paragraph(
+            "logical-body",
+            "A DataFrame describes a computation. Selecting columns and filtering rows builds a logical plan; it does not immediately scan every record.",
+        ), SurfaceNode(
+            id="logical-code",
+            kind=NodeKind.Code,
+            content="paid = orders.filter(orders.status == \"paid\")\nsummary = paid.groupBy(\"country\").sum(\"amount\")",
+        )],
+    ), group(
+        "physical",
+        [heading("physical-heading", "2. Inspect the execution plan"), paragraph(
+            "physical-body",
+            "Spark optimizes the logical plan, then selects a physical execution strategy. Exchanges are boundaries where data must move between partitions.",
+        ), SurfaceNode(
+            id="physical-code",
+            kind=NodeKind.Code,
+            content="summary.explain(mode=\"formatted\")\n# Look for scan, filter, aggregate and exchange operators.",
+        )],
+    ), group(
+        "action",
+        [heading("action-heading", "3. Execute deliberately"), paragraph(
+            "action-body",
+            "An action requests a result. Use the SQL and stage views to connect physical operators to jobs, stages and tasks. A shuffle is a distributed boundary, not just another function call.",
+        ), SurfaceNode(
+            id="action-code",
+            kind=NodeKind.Code,
+            content="summary.write.mode(\"overwrite\").parquet(\"output/sales_by_country\")",
+        )],
+    )]
+    mut presentations: list[Presentation] = []
+    for index in range(len(sections)):
+        presentations.append(
+            Presentation(
+                node=sections[index].id,
+                kind=PresentationKind.Visible,
+                value=equal(state("step"), literal(Value.number(index))),
+            ),
+        )
+    presentations.append(
+        Presentation(
+            node="previous",
+            kind=PresentationKind.Disabled,
+            value=equal(state("step"), literal(Value.number(0))),
+        ),
+    )
+    presentations.append(
+        Presentation(node="next", kind=PresentationKind.Disabled, value=equal(state("step"), literal(Value.number(2)))),
+    )
+    presentations.append(Presentation(node="notes-body", kind=PresentationKind.Visible, value=state("notes")))
+    presentations.append(Presentation(node="notes-toggle", kind=PresentationKind.Expanded, value=state("notes")))
+    presentations.append(
+        Presentation(
+            node="progress",
+            kind=PresentationKind.Content,
+            value=choose(
+                equal(state("step"), literal(Value.number(0))),
+                literal(Value.text("01 / 03")),
+                choose(
+                    equal(state("step"), literal(Value.number(1))),
+                    literal(Value.text("02 / 03")),
+                    literal(Value.text("03 / 03")),
+                ),
+            ),
+        ),
+    )
+    root = group(
+        "course",
+        [group(
+            "masthead",
+            [text_node("brand", "DANNY'S CODE CORNER"), text_node("powered", "Pallay · Incan-authored course proof")],
+            "masthead",
+        ), group(
+            "lesson",
+            [paragraph("eyebrow", "MASTERING PYSPARK / QUERY EXECUTION"), heading(
+                "title",
+                "From a query to distributed work",
+            ), paragraph("intro", "Follow one computation through planning and execution."), group(
+                "steps",
+                sections,
+                "steps",
+            ), group(
+                "controls",
+                [button("previous", "← Previous"), text_node("progress", "01 / 03"), button("next", "Next →")],
+                "controls",
+            ), button("notes-toggle", "Teaching notes"), group(
+                "notes-body",
+                [paragraph(
+                    "notes-text",
+                    "Ask learners which line starts execution. Then inspect the physical plan before running the write. Keep API calls separate from the distributed work they request.",
+                )],
+                "notes",
+            )],
+            "lesson",
+        ), paragraph(
+            "provenance",
+            "Representative teaching material. The original Mastering PySpark course is unchanged. All content, progression and bindings here are Incan authored.",
+        )],
+    )
+    return experience(
+        "CourseQueryExecution",
+        "Query execution · Pallay course proof",
+        root,
+        fields,
+        transitions,
+        presentations,
+        [activate("previous", "previous"), activate("next", "next"), activate("notes-toggle", "notes")],
+        stylesheet(),
+    )
+
+
+def stylesheet() -> str:
+    return "\n:root{font-family:system-ui,sans-serif;color:#182b40;background:#eef2f5;line-height:1.65}body{margin:0}.masthead{display:flex;justify-content:space-between;padding:20px 5vw;background:#dce6ee;border-bottom:1px solid #bacbd9;font-size:12px;font-weight:700;letter-spacing:.05em}.lesson{max-width:850px;margin:54px auto;background:white;border:1px solid #d5dee6;border-radius:10px;padding:44px 56px;box-shadow:0 10px 35px #21384c08}h2{line-height:1.2}#title{font-size:38px;letter-spacing:-.03em}#eyebrow{font-size:11px;letter-spacing:.12em;color:#426d8d;font-weight:700}#intro{color:#4c6174}.steps{min-height:280px;padding:12px 0}pre{font:14px/1.8 ui-monospace,monospace;background:#f4f6f8;border:1px solid #d8e0e8;border-radius:6px;padding:22px;white-space:pre-wrap;color:#194c78}.controls{display:flex;justify-content:space-between;align-items:center;border-top:1px solid #e0e5eb;padding:25px 0}button{background:#fff;border:1px solid #aebfcd;padding:9px 14px;border-radius:5px;color:#253f55;cursor:pointer}#next{background:#426f90;color:white;border-color:#426f90}button:disabled{opacity:.4;cursor:default}.notes{padding:12px 18px;border-left:3px solid #7897ae;background:#f3f7fa;margin-top:15px}#provenance{max-width:850px;margin:25px auto;color:#536779;font-size:12px;padding:0 20px}@media(max-width:700px){.lesson{margin:20px;padding:25px}#title{font-size:29px}.masthead{gap:15px;flex-wrap:wrap}.steps{min-height:340px}}\n"

@@ -1,0 +1,119 @@
+"""Checked reference facts and separately authored documentation relationships."""
+from std.serde import json
+
+
+@derive(json)
+pub model CatalogMember:
+    """A field or parameter; absence of an exported default is not a null default."""
+    pub name: str
+    pub type_name: str
+    pub description: str = ""
+    pub alias: str = ""
+    pub has_default: bool = false
+    pub default_known: bool = false
+    pub default_text: str = ""
+    pub mutable: bool = false
+    pub mutability_known: bool = false
+    pub borrowing: str = ""
+
+
+@derive(json)
+pub model CatalogCallable:
+    """A checked callable signature with its own documentation and receiver requirement."""
+    pub name: str
+    pub identity: str
+    pub signature: str
+    pub documentation: str = ""
+    pub summary: str = ""
+    pub receiver: str = ""
+    pub parameters: list[CatalogMember] = []
+    pub return_type: str = ""
+    pub returns_description: str = ""
+    pub type_parameters: list[str] = []
+    pub return_borrowing: str = ""
+    pub is_unsafe: bool = false
+
+
+@derive(json)
+pub model CatalogSymbol:
+    """One exposed declaration, selected by checked public namespace membership."""
+    pub name: str
+    pub identity: str
+    pub kind: str
+    pub summary: str = ""
+    pub documentation: str = ""
+    pub underlying: str = ""
+    pub traits: list[str] = []
+    pub fields: list[CatalogMember] = []
+    pub methods: list[CatalogCallable] = []
+    pub variants: list[str] = []
+    pub variant_aliases: list[str] = []
+    pub callable: CatalogCallable = CatalogCallable(name="",identity="",signature="")
+    pub start: int = 0
+    pub end: int = 0
+    pub type_parameters: list[str] = []
+    pub definition_language: str = ""
+
+
+@derive(json)
+pub model ReferenceCatalog:
+    """Inspectable module projection; exact producer JSON is retained alongside selected facts."""
+    pub module: str
+    pub package: str
+    pub version: str
+    pub source_name: str
+    pub source_digest: str
+    pub producer: str
+    pub metadata_digest: str
+    pub raw_metadata: str
+    pub symbols: list[CatalogSymbol]
+    pub perspective: str = "incan"
+
+
+pub model CatalogLink:
+    """A docs-site-owned label and validated local route, separate from compiler facts."""
+    pub label: str
+    pub route: str
+
+
+pub model CatalogCapability:
+    """A deliberately related feature descriptor; it does not annotate the documented declaration."""
+    pub name: str = ""
+    pub since: str = ""
+    pub stability: str = ""
+    pub rfc: str = ""
+    pub subject: str = ""
+    pub raw: str = ""
+
+
+pub model CatalogExample:
+    """A documentation-owned runnable example, separate from checked API facts."""
+    pub title: str
+    pub code: str
+    pub description: str = ""
+
+
+pub model CatalogGuide:
+    """Authored module explanation, examples and navigation supplied by the documentation consumer."""
+    pub title: str
+    pub route: str
+    pub summary: str
+    pub example: str = ""
+    pub example_title: str = "Start here"
+    pub guidance: str = ""
+    pub tasks: list[CatalogLink] = []
+    pub guides: list[CatalogLink] = []
+    pub type_links: Dict[str, str] = {}
+    pub capability: CatalogCapability = CatalogCapability()
+    pub symbol_links: Dict[str, str] = {}
+    pub import_path: str = ""
+    pub related_title: str = "Continue learning"
+    pub show_origins: bool = false
+    pub view_endpoint: str = "/api/reference/view"
+    pub api_root: str = "/api/std/logging/"
+    pub source_route: str = ""
+    pub metadata_route: str = ""
+    pub external_types: Dict[str, str] = {}
+    pub function_examples: Dict[str, CatalogExample] = {}
+    pub symbol_imports: Dict[str, str] = {}
+    pub perspective_routes: Dict[str, str] = {}

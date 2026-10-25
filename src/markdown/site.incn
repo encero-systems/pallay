@@ -1,0 +1,309 @@
+"""Incan documentation assembly, link diagnostics, search and publication."""
+from std.fs import Path
+from std.hash import sha256
+from std.encoding.hex import hexlify
+from core.surface import GeneratedFile
+from document.tree import DocumentNode, render_tree, validate_tree
+from markdown.compiler import parse_markdown, plain
+from markdown.records import DocsAsset, DocsConfig, DocsPage, DocsSearchHit, DocsSite, MarkdownFence, MarkdownPage, DocsSource
+from targets.publication import BuildIdentity, digest_text
+from targets.web import quote
+
+
+pub def relative_path(parent: str, target: str) -> Result[str, str]:
+    mut parts: list[str] = []
+    if not target.startswith("/"):
+        parts = parent.split("/")[0:-1]
+    for part in target.split("/"):
+        if part == "..":
+            if len(parts) == 0:
+                return Err("Path escapes the declared documentation root: "+target)
+            parts = parts[0:-1]
+        elif part != "" and part != ".":
+            parts.append(part)
+    return Ok("/".join(parts))
+
+
+def checked_path(root: str, relative: str) -> Result[Path, str]:
+    if relative.startswith("/") or ".." in relative.split("/") or relative.contains("\\"):
+        return Err("Expected a relative input path: "+relative)
+    mut current = root
+    for part in relative.split("/"):
+        current += "/"+part
+        if Path(current).is_symlink():
+            return Err("Symlink inputs are not enabled in this documentation profile: "+relative)
+    return Ok(Path(current))
+
+
+def anchors(node: DocumentNode) -> list[str]:
+    mut result: list[str] = []
+    if "id" in node.attributes:
+        result.append(node.attributes["id"])
+    for child in node.children:
+        result.extend(anchors(child))
+    return result
+
+
+model PageLink:
+    path: str
+    route: str
+    root: str
+    ids: list[str]
+
+
+def resolve(node: DocumentNode, source: str, owner: DocsSource, links: list[PageLink], config: DocsConfig) -> Tuple[DocumentNode, list[str], list[DocsAsset]]:
+    mut result = node
+    mut diagnostics: list[str] = []
+    mut assets: list[DocsAsset] = []
+    for attribute in ["href","src"]:
+        if attribute not in node.attributes:
+            continue
+        value = node.attributes[attribute]
+        if value == "" or value.contains(":") or value.startswith("//"):
+            continue
+        parts = value.split("#")
+        if attribute == "href" and parts[0] in [config.base+resource for resource in config.resources]:
+            if len(parts) > 1:
+                diagnostics.append(source+": anchors are not declared for generated resource "+value)
+            continue
+        mut target = source
+        if parts[0] != "":
+            mut relative_source = source
+            # Markdown links use the source file location; existing directory
+            # URLs use the rendered chapter directory (as authored for MkDocs).
+            if owner.profile == "incan-book" and not parts[0].endswith(".md") and not source.endswith("/index.md"):
+                relative_source = source[0:-3]+"/index.md"
+            match relative_path(relative_source,parts[0]):
+                Err(error) =>
+                    diagnostics.append(source+": "+error)
+                    continue
+                Ok(path) => target = path
+        mut suffix = ""
+        if len(parts) > 1:
+            suffix = "#"+"#".join(parts[1:])
+        mut found = false
+        for link in links:
+            mut alias = link.path[0:-3]
+            if link.path.endswith("/index.md"):
+                alias = link.path[0:-9]
+            if value == config.base+link.route+suffix or (link.root == owner.root and (link.path == target or alias == target)):
+                found = true
+                result.attributes[attribute] = config.base+link.route+suffix
+                if suffix != "" and suffix[1:] not in link.ids:
+                    diagnostics.append(source+": unknown anchor "+value)
+                break
+        if found:
+            continue
+        if attribute == "href" and owner.reference_base != "" and not value.startswith("#"):
+            if target.endswith(".md"):
+                target = target[0:-3]
+            if target.endswith("/index"):
+                target = target[0:-6]
+            result.attributes[attribute] = owner.reference_base+target+"/"+suffix
+            continue
+        if attribute == "src" and node.tag == "img":
+            if owner.root != "" and owner.root != config.root:
+                diagnostics.append(source+": external-root image assets are not supported by this documentation profile: "+value)
+                continue
+            match checked_path(config.root,target):
+                Err(error) => diagnostics.append(source+": "+error)
+                Ok(path) =>
+                    match path.read_bytes():
+                        Err(error) => diagnostics.append(source+": missing image "+target+": "+error.message())
+                        Ok(data) =>
+                            digest = hexlify(sha256.digest(data)).lower()
+                            route = "assets/"+digest[0:16]+"-"+path.name()
+                            assets.append(DocsAsset(source=target,route=route,data=data))
+                            result.attributes[attribute] = config.base+route
+        elif parts[0] != "" and not parts[0].endswith(".md"):
+            # External links are above; undeclared local files must remain visible in diagnostics.
+            diagnostics.append(source+": local target is not a published page: "+value)
+        else:
+            diagnostics.append(source+": unresolved documentation link: "+value)
+    mut children: list[DocumentNode] = []
+    for child in node.children:
+        changed, nested, child_assets = resolve(child,source,owner,links,config)
+        children.append(changed)
+        diagnostics.extend(nested)
+        assets.extend(child_assets)
+    result.children = children
+    return (result,diagnostics,assets)
+
+
+def source_document(source: DocsSource, text: str, source_digest: str, prepared: list[DocsPage], snippets: Dict[str, str], fences: list[MarkdownFence]) -> Result[MarkdownPage, str]:
+    if source.profile != "prepared":
+        return parse_markdown(text,source.path,snippets,fences,source.profile)
+    for page in prepared:
+        if page.source.path == source.path and page.source.root == source.root and page.source.route == source.route:
+            if page.digest != source_digest or page.document.origin != source.path:
+                return Err("Prepared documentation input does not match its source: "+source.path)
+            errors = validate_tree(page.document.root,source.path)
+            if len(errors) > 0:
+                return Err("\n".join(errors))
+            return Ok(page.document)
+    return Err("Missing prepared documentation page: "+source.path)
+
+
+pub def load_docs(config: DocsConfig, snippets: Dict[str, str] = {}, fences: list[MarkdownFence] = [], prepared: list[DocsPage] = []) -> Result[DocsSite, str]:
+    """Assemble authored Markdown and explicitly prepared, source-bound document trees.
+
+    Prepared pages share route, safety, link, search and publication policy with Markdown.
+    Their source digest must match exact disk bytes; they cannot bypass input receipts.
+    """
+    if not config.base.startswith("/") or not config.base.endswith("/") or config.base.contains("..") or config.base.contains("?") or config.base.contains("#"):
+        return Err("Documentation base must be a root-relative path ending in /")
+    mut resources: list[str] = []
+    for resource in config.resources:
+        if resource in resources or resource.startswith("/") or ".." in resource.split("/") or resource.contains("\\") or resource.contains("#") or resource.contains("?") or resource.contains(":"):
+            return Err("Duplicate or unsafe generated resource: "+resource)
+        resources.append(resource)
+    mut paths: list[str] = []
+    mut routes: list[str] = []
+    mut pages: list[DocsPage] = []
+    mut diagnostics: list[str] = []
+    mut input_text: Dict[str, str] = {}
+    mut input_digests: Dict[str, str] = {}
+    for source in config.sources:
+        mut key = source.root+"\n"+source.path
+        if source.profile == "prepared":
+            # One checked source legitimately projects to a module and its declaration pages.
+            key += "\n"+source.route
+        if key in paths or source.route in routes or source.route.startswith("/") or ".." in source.route.split("/") or source.route.contains("\\"):
+            return Err("Duplicate or unsafe documentation route: "+source.route)
+        if source.route != "" and not source.route.endswith("/"):
+            return Err("Documentation routes use directory URLs: "+source.route)
+        if source.reference_base != "" and (not source.reference_base.startswith("https://") or not source.reference_base.endswith("/")):
+            return Err("External documentation references require an explicit HTTPS base")
+        paths.append(key)
+        routes.append(source.route)
+        mut root = source.root
+        if root == "":
+            root = config.root
+        path = checked_path(root,source.path)?
+        input_key = root+"/"+source.path
+        if input_key not in input_text:
+            text = path.read_text("utf-8","strict").map_err((error) => error.message())?
+            input_text[input_key] = text
+            input_digests[input_key] = digest_text(text)
+        parsed = source_document(source,input_text[input_key],input_digests[input_key],prepared,snippets,fences)?
+        if parsed.metadata.draft:
+            continue
+        diagnostics.extend(parsed.diagnostics)
+        pages.append(DocsPage(source=source,document=parsed,digest=input_digests[input_key]))
+    if len(pages) == 0:
+        return Err("Documentation site has no publishable pages")
+    # Resolve against paths and anchors, not complete document trees. Incan's
+    # value semantics would otherwise copy every page for each recursive node.
+    links = [PageLink(path=page.source.path,route=page.source.route,root=page.source.root,ids=anchors(page.document.root)) for page in pages]
+    mut resolved: list[DocsPage] = []
+    mut assets: list[DocsAsset] = []
+    mut asset_paths: list[str] = []
+    for page in pages:
+        changed, nested, images = resolve(page.document.root,page.source.path,page.source,links,config)
+        mut document = page.document
+        document.root = changed
+        resolved.append(DocsPage(source=page.source,document=document,digest=page.digest))
+        diagnostics.extend(nested)
+        for image in images:
+            if image.route not in asset_paths:
+                assets.append(image)
+                asset_paths.append(image.route)
+    if config.strict and len(diagnostics) > 0:
+        return Err("Strict documentation build failed:\n"+"\n".join(diagnostics))
+    return Ok(DocsSite(config=config,pages=resolved,diagnostics=diagnostics,assets=assets))
+
+
+pub def search_docs(site: DocsSite, query: str, limit: int = 20) -> list[DocsSearchHit]:
+    if len(query) > 200 or query.strip() == "":
+        return []
+    terms = [term for term in query.lower().split(" ") if term != ""]
+    mut candidates: list[DocsSearchHit] = []
+    for page in site.pages:
+        title = page.document.metadata.title
+        text = page.document.text.replace("\n"," ")
+        mut matches = true
+        mut score = 0
+        for term in terms:
+            if not text.lower().contains(term) and not title.lower().contains(term):
+                matches = false
+            if title.lower().contains(term):
+                score += 10
+            if text.lower().contains(term):
+                score += 1
+            for heading in page.document.headings:
+                if heading.title.lower().contains(term):
+                    score += 4
+        if matches:
+            mut beginning = 0
+            pieces = text.lower().split(terms[0])
+            mut at = 0
+            if len(pieces) > 1:
+                at = len(pieces[0])
+            if at > 80:
+                beginning = at-80
+            candidates.append(DocsSearchHit(route=site.config.base+page.source.route,title=title,excerpt=text[beginning:beginning+240],score=score))
+    mut result: list[DocsSearchHit] = []
+    while len(candidates) > 0 and len(result) < limit:
+        mut best = 0
+        for index in range(1,len(candidates)):
+            if candidates[index].score > candidates[best].score:
+                best = index
+        result.append(candidates[best])
+        candidates = candidates[0:best]+candidates[best+1:]
+    return result
+
+
+pub def docs_index_json(site: DocsSite) -> str:
+    mut entries: list[str] = []
+    for page in site.pages:
+        entries.append('{"location":'+quote(site.config.base+page.source.route)+',"title":'+quote(page.document.metadata.title)+',"text":'+quote(page.document.text)+'}')
+    return '{"schema":"pallay.docs-index.v1","documents":['+",".join(entries)+']}'
+
+
+pub def publish_docs(site: DocsSite, directory: str, identity: BuildIdentity, files: list[GeneratedFile]) -> Result[str, str]:
+    """Validate all identities/paths before writing a caller-owned output directory."""
+    if identity.compiler == "" or identity.builder == "":
+        return Err("Documentation publication requires compiler and builder identities")
+    mut inputs: list[str] = []
+    mut input_digests: Dict[str, str] = {}
+    for page in site.pages:
+        mut root = page.source.root
+        if root == "":
+            root = site.config.root
+        input_path = root+"/"+page.source.path
+        if input_path not in input_digests:
+            current = Path(input_path).read_text("utf-8","strict").map_err((error) => error.message())?
+            input_digests[input_path] = digest_text(current)
+        if input_digests[input_path] != page.digest:
+            return Err("Documentation source changed after parsing: "+page.source.path)
+        inputs.append('{"name":'+quote(page.source.path)+',"digest":'+quote(page.digest)+'}')
+    for source in identity.inputs:
+        data = Path(source.path).read_bytes().map_err((error) => error.message())?
+        inputs.append('{"name":'+quote(source.name)+',"digest":'+quote("sha256:"+hexlify(sha256.digest(data)).lower())+'}')
+    mut names: list[str] = []
+    mut outputs: list[str] = []
+    for file in files:
+        if file.path in names or file.path.startswith("/") or ".." in file.path.split("/") or file.path.contains("\\"):
+            return Err("Duplicate or unsafe publication output: "+file.path)
+        names.append(file.path)
+        outputs.append('{"path":'+quote(file.path)+',"digest":'+quote(digest_text(file.content))+'}')
+    for asset in site.assets:
+        outputs.append('{"path":'+quote(asset.route)+',"digest":'+quote("sha256:"+hexlify(sha256.digest(asset.data)).lower())+'}')
+        inputs.append('{"name":'+quote(asset.source)+',"digest":'+quote("sha256:"+hexlify(sha256.digest(asset.data)).lower())+'}')
+    for resource in site.config.resources:
+        if resource not in names:
+            return Err("Declared generated resource is missing from publication: "+resource)
+    payload = '{"schema":"pallay.docs-development-receipt.v1","compiler":'+quote(identity.compiler)+',"builder":'+quote(identity.builder)+',"inputs":['+",".join(inputs)+'],"outputs":['+",".join(outputs)+']}'
+    receipt = '{"publication":'+quote(digest_text(payload))+',"receipt":'+payload+'}'
+    root = Path(directory)
+    root.mkdir(true,true).map_err((error) => error.message())?
+    for file in files:
+        destination = root.joinpath(file.path)
+        destination.parent().mkdir(true,true).map_err((error) => error.message())?
+        destination.write_text(file.content,"utf-8","strict",None).map_err((error) => error.message())?
+    for asset in site.assets:
+        destination = root.joinpath(asset.route)
+        destination.parent().mkdir(true,true).map_err((error) => error.message())?
+        destination.write_bytes(asset.data).map_err((error) => error.message())?
+    root.joinpath("receipt.json").write_text(receipt,"utf-8","strict",None).map_err((error) => error.message())?
+    return Ok(digest_text(payload))

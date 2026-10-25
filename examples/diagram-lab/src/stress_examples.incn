@@ -1,0 +1,193 @@
+"""Adversarial authored inputs. Failed probes stay in the corpus, without layout repairs."""
+from records import Component, Connection, Diagram, Example, Group, Message, Note, Phase, StateTransition
+from authoring import actor, component, event, request, response, sketch
+
+
+def probe(id: str, title: str, focus: str, diagram: Diagram) -> Example:
+    return Example(id="stress-"+id,title="Stress · "+title,focus=focus,source=sketch(diagram))
+
+
+def fan(count: int, grouped: bool = false) -> Diagram:
+    mut nodes = [component("batch","Incoming batch","source")]
+    mut edges: list[Connection] = []
+    mut members: list[str] = []
+    for i in range(count):
+        id = "check_"+str(i)
+        nodes.append(component(id,"Check "+str(i+1),subtitle="Independent validation"))
+        members.append(id)
+        edges.append(Connection(source="batch",target=id,label="Dispatch "+str(i+1)))
+        edges.append(Connection(source=id,target="publish",label="Result "+str(i+1),kind="signal"))
+    nodes.append(component("publish","Publish","output"))
+    mut groups: list[Group] = []
+    if grouped:
+        groups.append(Group(id="validation",title="Validation workers",members=members))
+    return Diagram(title="Parallel validation at capacity",theme="steel",nodes=nodes,edges=edges,groups=groups)
+
+
+def grid(seed: int, reverse: bool = false) -> Diagram:
+    mut nodes: list[Component] = []
+    mut edges: list[Connection] = []
+    for i in range(12):
+        mut index = i
+        if reverse:
+            index = 11-i
+        nodes.append(component("n"+str(index),"Stage "+str(index),subtitle="Seed "+str(seed)))
+    for layer in range(3):
+        for lane in range(3):
+            source = "n"+str(layer*3+lane)
+            edges.append(Connection(source=source,target="n"+str((layer+1)*3+lane),label="Primary"))
+            if ((seed*17+(layer*3+lane)*23)%19)%3 != 0:
+                mut other = ((seed*31+layer*13+lane*7)%5)%3
+                if other == lane:
+                    other = (lane+1)%3
+                edges.append(Connection(source=source,target="n"+str((layer+1)*3+other),label="Secondary",kind="dependency"))
+    return Diagram(title="Generated layered graph "+str(seed),theme="steel",nodes=nodes,edges=edges)
+
+
+def mesh() -> Diagram:
+    mut nodes: list[Component] = []
+    mut edges: list[Connection] = []
+    for i in range(8):
+        nodes.append(component("n"+str(i),"Service "+str(i),"service"))
+    for a in range(4):
+        for b in range(4,8):
+            edges.append(Connection(source="n"+str(a),target="n"+str(b),label="Route "+str(a)+" / "+str(b)))
+    return Diagram(title="All-to-all service boundary",nodes=nodes,edges=edges)
+
+
+def loop_graph() -> Diagram:
+    return Diagram(title="Returns, duplicates and self-loops",nodes=[component("a","Receive"),component("b","Validate"),component("c","Commit")],edges=[
+        Connection(source="a",target="b",label="Payload"),
+        Connection(source="b",target="c",label="Approved"),
+        Connection(source="b",target="c",label="Audit copy",kind="event"),
+        Connection(source="c",target="a",label="Retry",kind="signal"),
+        Connection(source="b",target="a",label="Reject",kind="response"),
+        Connection(source="b",target="b",label="Recheck"),
+        Connection(source="c",target="c",label="Verify commit"),
+    ])
+
+
+def boundaries() -> Diagram:
+    mut nodes: list[Component] = []
+    mut edges: list[Connection] = []
+    mut groups: list[Group] = []
+    mut notes: list[Note] = []
+    for i in range(4):
+        a = "in"+str(i)
+        b = "out"+str(i)
+        nodes.append(component(a,"Ingress "+str(i),"service"))
+        nodes.append(component(b,"Processor "+str(i)))
+        groups.append(Group(id="tenant"+str(i),title="Tenant "+str(i)+" / production private network",members=[a,b]))
+        edges.append(Connection(source=a,target=b,label="Work"))
+        notes.append(Note(target=b,text="A separate ownership boundary. This annotation must reserve space without swallowing another tenant."))
+    nodes.append(component("external","Unrelated external provider","service",treatment="external"))
+    for i in range(4):
+        edges.append(Connection(source="out"+str(i),target="external",label="Publish "+str(i)))
+    return Diagram(title="Four tenants and a foreign component",nodes=nodes,edges=edges,groups=groups,notes=notes)
+
+
+def typography() -> Diagram:
+    return Diagram(title="Long titles, symbols and annotations",nodes=[
+        component("input","warehouse_customer_subscription_reconciliation_source_2026","source","Café · naïve · Straße · français · Ελληνικά",icon="database"),
+        component("process","Validate customer subscriptions against contractual reporting requirements",subtitle="A deliberately verbose subtitle that must wrap into measured lines rather than forcing a hand-authored box width."),
+        component("output","<script>alert(1)</script> & \"quoted\" # literal","output"),
+    ],edges=[
+        Connection(source="input",target="process",label="Read all subscription records for reconciliation and downstream publication"),
+        Connection(source="process",target="output",label="Publish the validated reconciliation result to the internal reporting system"),
+    ],notes=[Note(target="process",text="This is intentionally lengthy editorial context. It should reserve its own space, leave the connector labels readable, and avoid implying that the annotation is another component.")])
+
+
+def long_sequence() -> Diagram:
+    mut nodes: list[Component] = []
+    for i in range(8):
+        nodes.append(actor("a"+str(i),"Participant "+str(i)))
+    mut messages: list[Message] = []
+    for i in range(32):
+        source = "a"+str(i%8)
+        target = "a"+str((i+1)%8)
+        call = request("q"+str(i),source,target,"Request "+str(i))
+        messages.append(call)
+        messages.append(response("r"+str(i),call,"Result "+str(i)))
+    return Diagram(title="Sixty-four messages",family="sequence",nodes=nodes,messages=messages)
+
+
+def wide_sequence() -> Diagram:
+    mut nodes: list[Component] = []
+    mut messages: list[Message] = []
+    for i in range(24):
+        nodes.append(actor("a"+str(i),"Actor "+str(i)))
+        if i > 0:
+            messages.append(event("e"+str(i),"a"+str(i-1),"a"+str(i),"Continue"))
+    return Diagram(title="Twenty-four participants",family="sequence",nodes=nodes,messages=messages)
+
+
+def nested_sequence() -> Diagram:
+    outer = request("outer","client","api","Fetch the current order and all reconciliation metadata from the backing services")
+    inner = request("inner","api","db","Read order")
+    self_call = request("self","api","api","Perform a local permissions check with detailed policy evaluation")
+    return Diagram(title="Nested calls, self-call and overlapping activations",family="sequence",nodes=[actor("client","Client"),actor("api","API"),actor("db","Database")],messages=[outer,inner,self_call,response("self_done",self_call,"Allowed"),response("read",inner,"Order found"),response("done",outer,"200 OK")])
+
+
+def final_actor_self_call() -> Diagram:
+    outer = request("outer","client","api","Fetch order")
+    permission = request("self","api","api","Check permission")
+    return Diagram(title="Self-call on the last participant",family="sequence",nodes=[actor("client","Client"),actor("api","API")],messages=[outer,permission,response("self_done",permission,"Allowed"),response("done",outer,"200 OK")])
+
+
+def states() -> Diagram:
+    return Diagram(title="Retries, self-transition and long guards",family="state",phases=[
+        Phase(id="new",title="New",initial=true),Phase(id="run",title="Running"),Phase(id="wait",title="Waiting"),Phase(id="ok",title="Succeeded",terminal=true),Phase(id="fail",title="Failed",terminal=true),
+    ],transitions=[
+        StateTransition(id="start",source="new",target="run",event="Worker available"),
+        StateTransition(id="heartbeat",source="run",target="run",event="Heartbeat",guard="lease is valid",effect="extend lease"),
+        StateTransition(id="retry",source="run",target="wait",event="Transient failure",guard="attempt < maximum_attempts and source_watermark >= required_watermark",effect="increment attempt and record the retry reason"),
+        StateTransition(id="resume",source="wait",target="run",event="Backoff elapsed"),
+        StateTransition(id="finish",source="run",target="ok",event="Completed"),
+        StateTransition(id="abort",source="run",target="fail",event="Unrecoverable failure"),
+    ])
+
+
+def chain(count: int) -> Diagram:
+    mut nodes: list[Component] = []
+    mut edges: list[Connection] = []
+    for i in range(count):
+        nodes.append(component("n"+str(i),"Stage "+str(i)))
+        if i > 0:
+            edges.append(Connection(source="n"+str(i-1),target="n"+str(i)))
+    return Diagram(title="Column boundary",nodes=nodes,edges=edges)
+
+
+pub def stress_examples() -> list[Example]:
+    mut cases = [
+        probe("fan-small","6-way fan-out","Automatic layout, labeled fan-out and fan-in; no placement hints.",fan(6)),
+        probe("fan-limit","22-way fan-out","Exactly 24 components and 44 labeled connections; no placement hints.",fan(22)),
+        probe("fan-grouped","Grouped fan-out","Same 24 components, one ownership boundary, no coordinate repairs.",fan(22,true)),
+        probe("mesh","All-to-all mesh","Eight components, sixteen labeled paths. Tests crossings and corridor pressure.",mesh()),
+        probe("loops","Returns and self-loops","Seven relationships including parallel edges, two returns and two self-loops.",loop_graph()),
+        probe("boundaries","Boundaries and notes","Four ownership groups, four annotations and one unrelated external component.",boundaries()),
+        probe("typography","Awkward typography","Long identifiers, long prose, accented text, XML-shaped text and escaping.",typography()),
+        probe("sequence-limit","64-message sequence","Eight actors, thirty-two paired requests, no layout hints.",long_sequence()),
+        probe("sequence-wide","24-actor sequence","At the participant limit; exposes the cost of a very wide sequence.",wide_sequence()),
+        probe("sequence-nested","Nested/self calls","Long message text, a paired self-call and overlapping activations.",nested_sequence()),
+        probe("sequence-self-last","Self-call at the right edge","A reduced nested-call repro: the last participant must have room for its self-call.",final_actor_self_call()),
+        probe("state-loops","Guarded retry states","Self-transition, retry cycle, two terminal states and long guard/effect text.",states()),
+        probe("chain-six","Six-column chain","Exactly the documented column limit.",chain(6)),
+    ]
+    for seed in range(1,7):
+        cases.append(probe("grid-"+str(seed),"Layered graph "+str(seed),"Generated Incan topology; twelve components, no layout hints.",grid(seed)))
+    cases.append(probe("grid-reversed","Reversed declaration order","Same relationships as grid 1, nodes declared in reverse. Geometry may change; meaning must survive.",grid(1,true)))
+    cases.append(Example(id="stress-empty",title="Stress · Empty source",focus="Should reject an empty diagram.",source="",expectation="reject:between 1 and 24"))
+    cases.append(Example(id="stress-chain-seven",title="Stress · Seven columns",focus="Should explain the column limit, without a partial picture.",source=sketch(chain(7)),expectation="reject:at most six columns"))
+    cases.append(Example(id="stress-over-capacity",title="Stress · 25 components",focus="Should explain the component limit.",source=sketch(fan(23)),expectation="reject:between 1 and 24"))
+    mut too_many = long_sequence()
+    mut messages = too_many.messages
+    messages.append(event("extra","a0","a1","One too many"))
+    too_many.messages = messages
+    cases.append(Example(id="stress-message-overflow",title="Stress · 65 messages",focus="Should explain the message limit.",source=sketch(too_many),expectation="reject:between 1 and 64"))
+    cases.append(Example(id="stress-unknown",title="Stress · Unknown endpoint",focus="Should identify the missing endpoint.",source='process a "A"\nconnect a -> missing',expectation="reject:unknown endpoint"))
+    cases.append(Example(id="stress-multiple-owners",title="Stress · Conflicting ownership",focus="Should reject two ownership groups for one component.",source='process a "A"\ngroup g "One" a\ngroup h "Two" a',expectation="reject:multiply grouped"))
+    cases.append(Example(id="stress-bad-response",title="Stress · Mismatched response",focus="Should reject a response with the wrong endpoint direction.",source='family sequence\nactor a "A"\nactor b "B"\nmessage q a -> b "Call" request\nmessage r a -> b "Reply" response q',expectation="reject:reverse the named request"))
+    cases.append(Example(id="stress-terminal-outgoing",title="Stress · Terminal outgoing",focus="Should reject transitions leaving a terminal state.",source='family state\nstate a "A"\nstate b "B"\ninitial a\nterminal b\ntransition t b -> a "Again"',expectation="reject:Terminal state has an outgoing"))
+    cases.append(Example(id="stress-no-initial",title="Stress · Missing initial state",focus="Should explain the initial-state requirement.",source='family state\nstate a "A"',expectation="reject:exactly one initial"))
+    cases.append(Example(id="stress-order-conflict",title="Stress · Contradictory order",focus="Should reject contradictory composition constraints.",source='process a "A"\nprocess b "B"\nbefore a b\nbefore b a',expectation="reject:conflicts with the forward path"))
+    return cases

@@ -1,0 +1,81 @@
+"""Explicit compatibility for the existing Incan Book's authored components.
+
+Only recognized component wrappers enter the structured template parser. This
+is not a general raw-HTML switch; Markdown inside learning panels stays Markdown.
+"""
+from document.tree import DocumentNode, content, element, parse_template
+
+
+pub model BookBlock:
+    pub node: DocumentNode
+    pub body: str = ""
+    pub markdown: bool = false
+    pub end: int = 0
+
+
+pub def book_start(line: str) -> bool:
+    return line.startswith('<div class="inc-book-progress"') or line.startswith('<div class="inc-chapter-grid"') or line.startswith('<nav class="inc-prev-next"') or line.startswith('<section class="inc-learning-panel ')
+
+
+def component(node: DocumentNode, origin: str) -> Result[DocumentNode, str]:
+    if node.tag not in ["", "div", "span", "strong", "small", "a", "b", "code", "nav", "section"]:
+        return Err(origin+": unsupported book component element: "+node.tag)
+    for key in node.attributes.keys():
+        if key not in ["class", "aria-label", "aria-hidden", "href", "style", "data-label", "data-incus-category", "markdown"]:
+            return Err(origin+": unsupported book component attribute: "+key)
+    mut result = node
+    if "style" in result.attributes:
+        style = result.attributes["style"]
+        if not style.startswith("--inc-progress: ") or not style.endswith("%"):
+            return Err(origin+": only a chapter-progress percentage is supported")
+        value = style[16:-1]
+        for ch in value:
+            if ch not in "0123456789.":
+                return Err(origin+": invalid chapter-progress percentage")
+        result = element("progress",{"max":"100","value":value,"aria-label":"Book progress"},[])
+        return Ok(result)
+    mut children: list[DocumentNode] = []
+    for child in node.children:
+        children.append(component(child,origin)?)
+    result.children = children
+    return Ok(result)
+
+
+pub def book_block(lines: list[str], start: int, origin: str) -> Result[BookBlock, str]:
+    line = lines[start]
+    mut tag = "div"
+    if line.startswith("<nav"):
+        tag = "nav"
+    if line.startswith("<section"):
+        tag = "section"
+    # Existing wrappers are balanced HTML islands. Learning panels use a single
+    # opening line and Markdown up to their explicit closing line.
+    mut index = start
+    mut balance = 0
+    mut raw: list[str] = []
+    while index < len(lines):
+        current = lines[index]
+        balance += len(current.split("<"+tag))-1
+        balance -= len(current.split("</"+tag+">"))-1
+        raw.append(current)
+        index += 1
+        if balance == 0:
+            break
+    if balance != 0:
+        return Err(origin+": unclosed book component: "+tag)
+    if tag == "section":
+        if not line.endswith('markdown="1">') or lines[index-1] != "</section>":
+            return Err(origin+": learning panels require an explicit Markdown body")
+        wrapper = parse_template(line+"</section>",origin)?
+        node = component(wrapper.children[0],origin)?
+        label = node.attributes.get("data-label").unwrap_or("Exercise")
+        kind = node.attributes.get("class").unwrap_or("")
+        mut attrs = {"class":"book-panel","aria-label":label}
+        if kind.contains("--solution"):
+            attrs["class"] = "book-panel book-solution"
+            return Ok(BookBlock(node=element("details",attrs,[element("summary",{},[content(label)])]),body="\n".join(lines[start+1:index-1]),markdown=true,end=index))
+        if kind.contains("--complete"):
+            attrs["class"] = "book-panel book-complete"
+        return Ok(BookBlock(node=element("section",attrs,[element("h3",{},[content(label)])]),body="\n".join(lines[start+1:index-1]),markdown=true,end=index))
+    parsed = parse_template("\n".join(raw),origin)?
+    return Ok(BookBlock(node=component(parsed.children[0],origin)?,end=index))

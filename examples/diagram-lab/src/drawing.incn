@@ -1,0 +1,213 @@
+"""SVG lowering of prepared geometry. This module does not place content."""
+from pub::pallay import DocumentNode, content, element, render_tree
+from geometry import Bounds, Box, Layout, Point, Route
+from profiles import profile, legend_routes, legend_caption
+from typography import advance, font_css
+from records import larger, smaller
+
+
+pub def escape(value: str) -> str:
+    return value.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace('"',"&quot;").replace("'","&#39;")
+
+
+def shape(tag: str, attributes: Dict[str, str]) -> str:
+    children: list[DocumentNode] = []
+    return render_tree(element(tag,attributes,children))
+
+
+def rect(x: int, y: int, w: int, h: int, fill: str, stroke: str, radius: int = 6) -> str:
+    return shape("rect",{"x":str(x),"y":str(y),"width":str(w),"height":str(h),"rx":str(radius),"fill":fill,"stroke":stroke})
+
+
+def text(x: int, y: int, value: str, role: str = "name", anchor: str = "start") -> str:
+    return render_tree(element("text",{"x":str(x),"y":str(y),"class":role,"text-anchor":anchor},[content(value)]))
+
+
+def line(d: str, color: str, marker: str = "", dashed: bool = false, weight: str = "1.5") -> str:
+    mut attrs = {"d":d,"fill":"none","stroke":color,"stroke-width":weight,"stroke-linejoin":"round","stroke-linecap":"round"}
+    if marker != "":
+        attrs["marker-end"] = "url(#"+marker+")"
+    if dashed:
+        attrs["stroke-dasharray"] = "5 5"
+    return shape("path",attrs)
+
+
+def toward(origin: Point, destination: Point, distance: int) -> Point:
+    if origin.x == destination.x:
+        if destination.y < origin.y:
+            return Point(x=origin.x,y=origin.y-distance)
+        return Point(x=origin.x,y=origin.y+distance)
+    if destination.x < origin.x:
+        return Point(x=origin.x-distance,y=origin.y)
+    return Point(x=origin.x+distance,y=origin.y)
+
+
+def segment(a: Point, b: Point) -> str:
+    if a.y == b.y:
+        return " H "+str(b.x)
+    return " V "+str(b.y)
+
+
+def path(points: list[Point]) -> str:
+    first = points[0]
+    mut d = "M "+str(first.x)+" "+str(first.y)
+    mut previous = first
+    for i in range(1,len(points)-1):
+        a = points[i-1]
+        corner = points[i]
+        b = points[i+1]
+        before = larger(a.x,corner.x)-smaller(a.x,corner.x)+larger(a.y,corner.y)-smaller(a.y,corner.y)
+        after = larger(b.x,corner.x)-smaller(b.x,corner.x)+larger(b.y,corner.y)-smaller(b.y,corner.y)
+        radius = smaller(8,smaller(before//2,after//2))
+        entry = toward(corner,a,radius)
+        exit = toward(corner,b,radius)
+        d += segment(previous,entry)+" Q "+str(corner.x)+" "+str(corner.y)+" "+str(exit.x)+" "+str(exit.y)
+        previous = exit
+    d += segment(previous,points[len(points)-1])
+    return d
+
+
+def glyph(icon: str, x: int, y: int) -> str:
+    if icon == "database":
+        return '<g transform="translate('+str(x)+' '+str(y)+')" fill="none" stroke="var(--muted)" stroke-width="1.25"><ellipse cx="0" cy="-5" rx="7" ry="3"/><path d="M -7 -5 V 6 C -7 10 7 10 7 6 V -5 M -7 1 C -7 5 7 5 7 1"/></g>'
+    if icon == "server":
+        return rect(x-8,y-9,16,18,"none","var(--muted)",2)+line("M "+str(x-5)+" "+str(y-3)+" H "+str(x+5)+" M "+str(x-5)+" "+str(y+3)+" H "+str(x+5),"var(--muted)")
+    if icon == "document":
+        return rect(x-7,y-9,14,18,"none","var(--muted)",1)+line("M "+str(x-4)+" "+str(y-3)+" H "+str(x+4)+" M "+str(x-4)+" "+str(y+2)+" H "+str(x+4),"var(--muted)")
+    if icon == "user":
+        return shape("circle",{"cx":str(x),"cy":str(y-5),"r":"4","fill":"none","stroke":"var(--muted)"})+line("M "+str(x-8)+" "+str(y+8)+" Q "+str(x-8)+" "+str(y)+" "+str(x)+" "+str(y)+" Q "+str(x+8)+" "+str(y)+" "+str(x+8)+" "+str(y+8),"var(--muted)")
+    return ""
+
+
+def identifier(value: str) -> str:
+    mut out = "d-"
+    for ch in value.lower():
+        if "abcdefghijklmnopqrstuvwxyz0123456789".contains(ch):
+            out += ch
+        else:
+            out += "-"
+    return out
+
+
+def node_svg(box: Box, family: str) -> str:
+    node = box.node
+    mut fill = "#ffffff"
+    mut stroke = "var(--rule)"
+    if node.appearance.treatment in ["filled","external"]:
+        fill = "var(--surface)"
+    if node.accent:
+        fill = "var(--tint)"
+        stroke = "var(--accent)"
+    mut out = '<g data-node-id="'+escape(node.id)+'" data-kind="'+escape(node.kind)+'" data-icon="'+escape(node.appearance.icon)+'" class="node '+escape(node.appearance.treatment)+'"><title>'+escape(node.id+" · "+node.kind+" · "+node.subtitle)+'</title>'
+    out += rect(box.x,box.y,box.w,box.h,fill,stroke,8)
+    if node.terminal:
+        out += rect(box.x+4,box.y+4,box.w-8,box.h-8,"none",stroke,5)
+    mut label = node.kind.upper()
+    if node.initial:
+        label = "INITIAL STATE"
+    elif node.terminal:
+        label = "TERMINAL STATE"
+    if family != "sequence":
+        out += text(box.x+16,box.y+25,label,"tag")
+    mut inset = 16
+    if node.appearance.icon != "none":
+        out += glyph(node.appearance.icon,box.x+24,box.y+51)
+        inset += 28
+    mut name_y = box.y+49
+    if node.span > 1:
+        name_y = box.y+(box.h-len(box.names)*20-len(box.subtitles)*16)//2+16
+    if family == "sequence":
+        name_y = box.y+35
+    for i in range(len(box.names)):
+        out += text(box.x+inset,name_y+i*20,box.names[i])
+    for i in range(len(box.subtitles)):
+        out += text(box.x+inset,name_y+len(box.names)*20+i*16,box.subtitles[i],"sub")
+    return out+'</g>'
+
+
+pub def svg(layout: Layout) -> str:
+    diagram = layout.diagram
+    skin = profile(diagram.theme)
+    prefix = identifier(diagram.title+"-"+diagram.theme)
+    palette = "--paper:"+skin.paper+";--ink:"+skin.ink+";--muted:"+skin.muted+";--rule:"+skin.rule+";--surface:"+skin.surface+";--accent:"+skin.accent+";--tint:"+skin.tint
+    mut out = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+str(layout.width)+' '+str(layout.height)+'" role="img" aria-labelledby="'+prefix+'-title '+prefix+'-description" data-family="'+escape(diagram.family)+'" data-layout-version="editorial-1" style="'+palette+'">'
+    out += '<title id="'+prefix+'-title">'+escape(diagram.title)+'</title><desc id="'+prefix+'-description">'+escape(diagram.description)+'</desc>'
+    out += '<style>'+font_css()+'text{fill:var(--ink);font-kerning:none;font-variant-ligatures:none;font-feature-settings:"kern" 0,"liga" 0}.name{font:600 14px "Pallay Sans",sans-serif}.sub,.label,.tag,.legend{font:11px "Pallay Mono",monospace;fill:var(--muted)}.tag{font-size:10px}.note{font:14px "Pallay Sans",sans-serif;fill:var(--muted)}.accent-label{fill:var(--accent)}.external>rect:first-of-type{stroke-dasharray:4 3}</style>'
+    out += '<defs><pattern id="'+prefix+'-dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".65" fill="var(--rule)" opacity=".2"/></pattern>'
+    for id in ["data","accent","event"]:
+        mut color = "var(--muted)"
+        if id == "accent":
+            color = "var(--accent)"
+        out += '<marker id="'+prefix+'-'+id+'" markerWidth="8" markerHeight="7" refX="7" refY="3.5" orient="auto">'
+        if id == "event":
+            out += '<path d="M 0 0 L 7 3.5 L 0 7" fill="none" stroke="'+color+'" stroke-width="1.2"/>'
+        else:
+            out += '<path d="M 0 0 L 8 3.5 L 0 7 Z" fill="'+color+'"/>'
+        out += '</marker>'
+    out += '</defs>'+rect(0,0,layout.width,layout.height,"var(--paper)","none",0)
+    out += rect(0,0,layout.width,layout.height,"url(#"+prefix+"-dots)","none",0)
+    for group in layout.groups:
+        b = group.bounds
+        out += '<g data-group-id="'+escape(group.id)+'">'+rect(b.x,b.y,b.w,b.h,"var(--surface)","var(--rule)",10)
+        out += text(group.header.x+8,group.header.y+14,group.title.upper(),"tag")+'</g>'
+    if diagram.family == "sequence":
+        for box in layout.boxes:
+            center = box.x+box.w//2
+            out += '<g data-lifeline="'+escape(box.node.id)+'">'+line("M "+str(center)+" "+str(box.y+box.h)+" V "+str(layout.bottom-12),"var(--rule)","",true)+'</g>'
+        for activation in layout.activations:
+            out += '<g data-activation="'+escape(activation.actor)+'">'+rect(activation.x-4,activation.y,8,activation.h,"var(--surface)","var(--muted)",0)+'</g>'
+    for route in layout.routes:
+        mut color = "var(--muted)"
+        mut marker = prefix+"-data"
+        if route.emphasis:
+            color = "var(--accent)"
+            marker = prefix+"-accent"
+        if route.open_head:
+            marker = prefix+"-event"
+        mut route_kind = "forward"
+        if route.feedback:
+            route_kind = "return"
+        if diagram.family == "sequence":
+            route_kind = "message"
+        out += '<g data-edge-source="'+escape(route.source)+'" data-edge-target="'+escape(route.target)+'" data-route="'+route_kind+'" data-relation="'+escape(route.kind)+'" data-message-id="'+escape(route.id)+'"><title>'+escape(route.source+" → "+route.target+" · "+route.label)+'</title>'
+        d = path(route.points)
+        out += line(d,"var(--paper)","",false,"6")
+        out += line(d,color,marker,route.dashed)+'</g>'
+    for route in layout.routes:
+        if route.label != "":
+            b = route.label_bounds
+            out += '<g data-edge-label="'+escape(route.source+"->"+route.target)+'">'+rect(b.x,b.y,b.w,b.h,"var(--paper)","none",2)
+            mut role = "label"
+            if route.emphasis:
+                role += " accent-label"
+            for i in range(len(route.labels)):
+                out += text(b.x+8,b.y+14+i*15,route.labels[i],role)
+            out += '</g>'
+    for box in layout.boxes:
+        out += node_svg(box,diagram.family)
+    for note in layout.annotations:
+        out += '<g data-note-for="'+escape(note.target)+'">'
+        for i in range(len(note.lines)):
+            out += text(note.bounds.x,note.bounds.y+14+i*20,note.lines[i],"note")
+        out += '</g>'
+    if len(layout.routes) > 0:
+        out += line("M 48 "+str(layout.legend_y-24)+" H "+str(layout.width-48),"var(--rule)")
+        mut x = 48
+        mut y = layout.legend_y
+        for route in legend_routes(layout.routes):
+            caption = legend_caption(route)
+            width = advance(caption,"legend",11)+72
+            if x > 48 and x+width > layout.width-48:
+                x = 48
+                y += 32
+            mut color = "var(--muted)"
+            mut marker = prefix+"-data"
+            if route.emphasis:
+                color = "var(--accent)"
+                marker = prefix+"-accent"
+            if route.open_head:
+                marker = prefix+"-event"
+            out += line("M "+str(x)+" "+str(y-4)+" H "+str(x+36),color,marker,route.dashed)
+            out += text(x+48,y,caption,"legend")
+            x += width
+    return out+'</svg>'

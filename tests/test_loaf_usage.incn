@@ -1,0 +1,101 @@
+"""The package usage spike must stay honest about evidence and missing metadata.
+
+Unit-returning wrappers explicitly check fallible outcomes until Incan #2422 is
+fixed. The prepared test harness otherwise silently discards returned errors.
+"""
+from std.fs import Path
+from std.environ import get_or
+from std.testing import assert_eq, assert_true
+from pub::pallay import compile_loaf_usage, usage_bundle_files, contract_type_name, digest_text
+
+
+def fixture() -> Result[str, str]:
+    root = get_or("PALLAY_DOCS_ROOT","../..")
+    return Path(root+"/target/api-inputs/loaf-usage/bundle.json").read_text("utf-8","strict").map_err((error) => error.message())
+
+
+def check_usage_reference() -> Result[None, str]:
+    # -- Arrange --
+    bundle = fixture()?
+    # -- Act --
+    reference = compile_loaf_usage(bundle)?
+    # -- Assert --
+    assert_eq(reference.version,"1.12.3")
+    assert_eq(len(reference.methods),6)
+    assert_true("unicode" in reference.features)
+    assert_true(reference.output.contains("Read the first match: passed"))
+    mut found = false
+    for method in reference.methods:
+        if method.owner == "Regex" and method.name == "find":
+            found = true
+            assert_true(contract_type_name(method.returns,"rust").contains("'h"))
+            assert_true(method.inspected_return.contains("?"))
+    assert_true(found)
+    assert_true("\n".join(reference.gaps).contains("cache is not a complete public API export"))
+    return Ok(None)
+
+
+def check_changed_example() -> Result[None, str]:
+    # -- Arrange --
+    original = fixture()?
+    changed = original.replace("invoice-42","invoice-43")
+    # -- Act --
+    result = usage_bundle_files(changed)
+    # -- Assert --
+    match result:
+        Ok(_) => return Err("Changed example bytes were accepted")
+        Err(message) => assert_true(message.contains("digest mismatch"))
+    return Ok(None)
+
+
+def check_missing_members() -> Result[None, str]:
+    # -- Arrange --
+    bundle = '{"schema_version":1,"kind":"pallay-loaf-usage-spike","files":[]}'
+    # -- Act --
+    result = usage_bundle_files(bundle)
+    # -- Assert --
+    match result:
+        Ok(_) => return Err("Incomplete bundle was accepted")
+        Err(message) => assert_true(message.contains("Missing usage sidecar member"))
+    return Ok(None)
+
+
+def check_duplicate_names() -> Result[None, str]:
+    # -- Arrange --
+    entry = '{"path":"usage/main.incn","content":"","digest":"'+digest_text("")+'"}'
+    bundle = '{"schema_version":1,"kind":"pallay-loaf-usage-spike","files":['+entry+','+entry+']}'
+    # -- Act --
+    result = usage_bundle_files(bundle)
+    # -- Assert --
+    match result:
+        Ok(_) => return Err("Duplicate bundle names were accepted")
+        Err(message) => assert_true(message.contains("duplicate"))
+    return Ok(None)
+
+
+def test_usage_reference_retains_real_package_and_borrow_evidence() -> None:
+    # -- Arrange & Act & Assert --
+    match check_usage_reference():
+        Ok(_) => pass
+        Err(error) => assert_true(false,error)
+
+
+def test_usage_bundle_rejects_changed_example_bytes() -> None:
+    # -- Arrange & Act & Assert --
+    match check_changed_example():
+        Ok(_) => pass
+        Err(error) => assert_true(false,error)
+
+
+def test_usage_bundle_rejects_missing_members() -> None:
+    # -- Arrange & Act & Assert --
+    match check_missing_members():
+        Ok(_) => pass
+        Err(error) => assert_true(false,error)
+
+
+def test_usage_bundle_rejects_duplicate_names() -> None:
+    # -- Arrange & Act & Assert --
+    match check_duplicate_names():
+        Ok(_) => pass
+        Err(error) => assert_true(false,error)

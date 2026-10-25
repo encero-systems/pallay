@@ -1,259 +1,70 @@
-# Pallay RFC 001: Surface and Page Syntax
+# Pallay RFC 001: Executable Surface Composition
 
 - **Status:** Draft
-- **Created:** 2026-04-28
+- **Created:** 2026-10-20
 - **Author(s):** Danny Meijer
-- **Related:** Pallay RFC 000
+- **Related:** Pallay RFC 000, RFC 002, RFC 003, RFC 016
 - **Issue:** -
 - **RFC PR:** -
-- **Written against:** Incan v0.2 direction
+- **Parent issue:** -
+- **Written against:** Incan 0.5.1; Pallay 0.1 draft architecture
 - **Shipped in:** -
 
 ## Summary
 
-This RFC defines the first proposed Pallay authoring surface for governed experience surfaces.
-
-The goal is to describe pages, routes, layouts, regions, and rendered content as typed source artifacts rather than ad hoc templates. This is not a final grammar. It establishes the syntax shape Pallay should explore before implementation.
+Authors construct reusable Surface components in ordinary Incan. Surface is a semantic tree with stable identities, content, accessible names and appearance intent. Targets may lower that tree to HTML, CSS and JavaScript; those formats do not become separate application-authoring languages.
 
 ## Core model
 
-Pallay source should describe a surface as a set of typed declarations:
-
 ```text
-surface
-  -> layouts
-  -> pages
-  -> routes
-  -> regions
-  -> rendered content
+Incan component functions -> SurfaceNode tree -> woven Experience -> validated target plan
 ```
 
-The smallest useful static surface is:
+## Motivation and goals
 
-```text
-Surface
-  -> Page
-  -> Route
-  -> Layout
-  -> Region
-```
-
-## Motivation
-
-Experience surfaces drift when routes, layouts, content, navigation, and interaction boundaries are defined in framework-specific files without a shared model.
-
-Pallay should make the surface model explicit before rendering. A page should be inspectable as a typed artifact before it becomes HTML, an app view, an API response, an assistant card, or another rendered target.
-
-## Goals
-
-- Define a source-level syntax shape for surfaces and pages.
-- Make routes explicit.
-- Make layouts and regions explicit.
-- Treat rendered content as part of a typed surface artifact.
-- Keep the syntax Incan-native rather than framework-native.
-- Avoid selecting a rendering framework.
-
-## Non-goals
-
-- Define final grammar.
-- Define CSS, styling, or theme syntax.
-- Define component implementation.
-- Define runtime interaction semantics.
-- Define authentication, permissions, or personalization.
-- Define content ingestion; see Pallay RFC 002.
-- Define actions and forms; see Pallay RFC 003.
+Course material, an operations workspace and a native capture experience need a common composition boundary without inheriting a JavaScript framework's component lifecycle. Composition must be usable before custom vocabulary exists, and bindings must remain inspectable after lowering.
 
 ## Guide-level explanation
 
-### Surface declaration
+An ordinary Incan function may return `SurfaceNode` or compose other functions. `group`, `text_node` and `button` are initial conveniences; records remain directly constructible. Node identities must be unique inside an experience. Reusing a component requires the caller to give each instance a distinct identity prefix.
 
-A surface groups pages, routes, layouts, and shared metadata.
-
-Illustrative syntax:
-
-```incan
-surface Docs {
-    title = "Docs"
-    base = "/"
-
-    layout MainLayout {
-        region header
-        region main
-        region footer
-    }
-
-    page Home {
-        route = "/"
-        title = "Home"
-        layout = MainLayout
-
-        region main {
-            text "Pallay makes governed interaction explicit."
-        }
-    }
-}
-```
-
-The important idea is not the exact spelling. The important idea is that a surface is declared as source, not assembled implicitly by a renderer.
-
-### Page declaration
-
-A page is a typed surface artifact with a route, metadata, layout, and regions.
-
-Illustrative syntax:
-
-```incan
-page WhitepaperIndex {
-    route = "/whitepapers"
-    title = "Whitepapers"
-    layout = MainLayout
-
-    region main {
-        heading "Whitepapers"
-        text "Foundational papers and research notes."
-    }
-}
-```
-
-Pages should compile into page artifacts that downstream renderers can consume.
-
-### Route declaration
-
-Routes should be explicit and inspectable.
-
-Illustrative syntax:
-
-```incan
-page SystemModel {
-    route = "/system-model"
-    title = "System Model"
-}
-```
-
-Routes should be validated for collisions before rendering.
-
-### Layout declaration
-
-Layouts define named regions. They should not own page content.
-
-Illustrative syntax:
-
-```incan
-layout ArticleLayout {
-    region masthead
-    region body
-    region references
-}
-```
-
-A page using the layout must provide valid region content or accept declared defaults.
-
-### Region declaration
-
-Regions are the first boundary for structured rendering.
-
-Illustrative syntax:
-
-```incan
-region body {
-    heading "Governed experience surfaces"
-    markdown content.body
-}
-```
-
-Regions should be inspectable so Pallay can reason about what content will be rendered and where.
+`NodeKind` expresses semantic content and controls: headings, text, paragraphs, activation, value controls, tables, code, disclosure, links and structured graph geometry. This is an initial executable set, not a final component catalog. Content is text; authors cannot supply raw HTML or an executable script through a node.
 
 ## Reference-level explanation
 
-### 1. Surface
+- An experience must have an identity, title and root Surface.
+- Nodes must have nonempty unique identities. Bindings must address those exact identities.
+- Controls must have usable accessible names. Value controls require explicit labels; activation controls may use their text content as a name.
+- A browser target must preserve semantic control behavior and keyboard activation. A static target must not pretend to preserve interactions by emitting inert controls as a successful interactive projection.
+- Appearance may be declared by the author in Incan strings/resources and lowered to target CSS. Appearance names are references, not arbitrary JavaScript.
+- Text and attribute content must be escaped by the lowerer. Event handler attributes and executable URLs must not be an authoring escape hatch.
+- Graph geometry may lower to SVG; this does not claim a complete graph layout, pan/zoom or native graph adapter.
+- Targets must reject unsupported intent or select an explicitly authored alternative. They must not silently omit it.
 
-A `surface` declaration owns a namespace for pages, layouts, navigation, and shared metadata.
+The first executable model is in `src/weave/contracts.incn`; it specializes the semantic laboratory rather than superseding every existing record in `src/core/surface.incn`. The old Hello World API remains a comparator during migration. Target-independent layout, adaptive composition, richer accessibility relationships, assets, motion and native equivalents still need fuller contracts. Browser-only attributes are an explicit provisional lowering boundary, not a promise that arbitrary HTML attributes work on every target.
 
-Potential fields:
+## Compatibility and migration
 
-```text
-title: str
-base: str
-layouts: list[Layout]
-pages: list[Page]
-navigation: optional Navigation
-```
+Existing Incan course and Koheesio authoring informed the component requirements. Separate package consumers test the public import boundary. They do not migrate the existing products or replace their approved interfaces. RFC 016's activity versioning, fallback and admission requirements remain additional obligations, not consequences of merely rendering a lesson.
 
-### 2. Page
+## Diagnostics and validation
 
-A `page` declaration defines a renderable unit.
-
-Potential fields:
-
-```text
-name: identifier
-route: str
-title: str
-layout: Layout
-regions: map[str, RegionContent]
-metadata: map[str, Value]
-```
-
-The page artifact should preserve source traceability.
-
-### 3. Layout
-
-A `layout` declaration defines valid regions.
-
-Potential fields:
-
-```text
-name: identifier
-regions: list[Region]
-defaults: optional map[str, RegionContent]
-```
-
-Layouts should define shape, not business meaning.
-
-### 4. Region
-
-A `region` declaration defines an insertion point for content.
-
-Potential fields:
-
-```text
-name: identifier
-allowed_content: optional list[ContentKind]
-required: bool
-```
-
-### 5. Renderable content
-
-Initial renderable content kinds may include:
-
-- `text`
-- `heading`
-- `markdown`
-- `link`
-- `list`
-- `table`
-
-These are not visual components. They are semantic renderable nodes.
+Duplicate identities, inaccessible controls, unknown references and unsafe attributes fail before output. The public lowerer returns diagnostics and no files on failure. Tests must cover observable generated HTML and real control behavior, not only type checking.
 
 ## Open questions
 
-- Should `surface` declarations live in `.incan` source files or separate Pallay source files?
-- Should pages be nested inside surfaces or declared independently and registered into a surface?
-- Should routes be string literals only, or can they be derived from content metadata?
-- How much of layout should be source-level versus renderer-level?
-- What is the minimum renderable node set?
+- Typed layout/appearance tokens and responsive adaptation across browser and native targets.
+- Broader rich content and asset interfaces.
+- First-class accessibility relationships and graph interaction requirements.
 
 ## Decision
 
-Pallay should explore a source-level surface syntax centered on:
+Acceptance would establish ordinary Incan composition and validated semantic Surface as the authoring boundary. It would not accept the initial primitive list as complete v0.1 coverage.
 
-```text
-surface
-page
-route
-layout
-region
-renderable content
-```
+## Existing-template browser compatibility profile
 
-The first implementation should prove page and route artifact construction before adding interaction semantics.
+A rich existing Incan product may compose a `DocumentPage` from structured HTML/SVG nodes. An existing authored template must be parsed into those nodes before lowering; it must not become an opaque raw-HTML or executable-script escape hatch. Script/style elements and executable attributes are not template nodes. JSON resources, stylesheets and registered target mechanisms are declared separately.
+
+This profile must preserve the product's authored structure, semantics, accessibility text and asset identity. It may supply server-rendered projections and reusable browser component mechanisms, with application field/gesture/port declarations authored in Incan. Browser request mechanics must not infer domain authority, fabricate unavailable measurements or substitute fixture values for real records. Commands remain explicit external-adapter requests; this compatibility profile must not claim semantic v2 decision/reconciliation or complete v0.1/native conformance.
+
+The concrete authoring and runtime boundary is described in [document-products.md](../architecture/document-products.md). The ordinary executable Weave path and its stronger semantic validation remain separate and unchanged.

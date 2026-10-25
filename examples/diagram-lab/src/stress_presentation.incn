@@ -1,0 +1,13 @@
+"""A review index for unchanged stress inputs, including expected failures."""
+from drawing import escape
+from stress_examples import stress_examples
+
+
+pub def stress_page() -> str:
+    mut rows = ""
+    for item in stress_examples():
+        mut expectation = "Layout probe"
+        if item.expectation.startswith("reject:"):
+            expectation = "Expected rejection"
+        rows += '<article><span>'+expectation+'</span><h2><a href="/stress/example?name='+item.id+'">'+escape(item.title)+'</a></h2><p>'+escape(item.focus)+'</p></article>'
+    return '''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Stress review · Diagram lab</title><style>body{font:15px/1.6 system-ui,sans-serif;color:#303640;background:#f7f9fc;max-width:1040px;margin:32px auto;padding:0 20px}a{color:#346680}h1{font-size:28px}h2{font-size:17px;margin:6px 0}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}article{background:#fff;border:1px solid #c9d4de;padding:20px;border-radius:6px}article span{font:11px ui-monospace,monospace;color:#536270}article p{font-size:13px}header{margin-bottom:28px}</style></head><body><header><a href="/">← Original gallery</a><h1>Stress review</h1><p>20 layout probes and 10 expected rejections. Inputs are authored in Incan and kept unchanged: no per-example coordinate repairs. A rendered picture is not automatically a readable picture.</p><p>The 64-message and 24-actor sequences deliberately expose the limits of a single SVG. Open any case to inspect or edit its source.</p></header><main>'''+rows+'''</main></body></html>'''

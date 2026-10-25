@@ -1,0 +1,191 @@
+"""Geometry, typed-authoring and semantic contracts for the first engine revision."""
+from std.testing import assert_eq, assert_true, assert_false
+from records import Appearance, Component, Connection, Diagram
+from typography import advance, wrap, widest
+from language import parse
+from layout import arrange
+from geometry import bounds, overlaps, segment_hits
+from drawing import svg
+from authoring import component, sketch
+from family_examples import order_sequence, worker_lifecycle
+from samples import examples
+
+
+def test_measurement_uses_font_advances_and_wraps_long_identifiers() -> None:
+    # -- Arrange --
+    narrow = "iiiiiiii"
+    wide = "WWWWWWWW"
+    # -- Act --
+    lines = wrap("a_very_long_identifier_without_spaces",80)
+    # -- Assert --
+    assert_true(advance(wide) > advance(narrow)*2)
+    assert_true(len(lines) > 1)
+    assert_true(widest(lines) <= 80)
+    assert_true(advance("één café") > 0)
+
+
+def test_all_gallery_geometry_preserves_membership_and_visible_relationships() -> None:
+    # -- Arrange --
+    cases = examples()
+    # -- Act --
+    for item in cases:
+        match parse(item.source):
+            Err(error) => assert_false(true,item.id+": "+error)
+            Ok(diagram) =>
+                match arrange(diagram):
+                    Err(error) => assert_false(true,item.id+": "+error)
+                    Ok(layout) =>
+                        # -- Assert --
+                        assert_eq(len(layout.boxes),len(diagram.nodes))
+                        if diagram.family == "sequence":
+                            assert_eq(len(layout.routes),len(diagram.messages))
+                        else:
+                            assert_eq(len(layout.routes),len(diagram.edges))
+                        for group in layout.groups:
+                            for authored in diagram.groups:
+                                if authored.id == group.id:
+                                    for box in layout.boxes:
+                                        if box.node.id not in authored.members:
+                                            assert_false(overlaps(bounds(box),group.bounds),"False membership: "+item.id+" / "+box.node.id)
+                        for route in layout.routes:
+                            for i in range(len(route.points)-1):
+                                a = route.points[i]
+                                b = route.points[i+1]
+                                assert_true(a.x == b.x or a.y == b.y)
+                                for box in layout.boxes:
+                                    assert_false(segment_hits(a,b,bounds(box)),"Obscured route in "+item.id+" / "+box.node.id)
+                            for box in layout.boxes:
+                                if route.label != "":
+                                    assert_false(overlaps(route.label_bounds,bounds(box)),"Obscured label in "+item.id)
+
+
+def test_appearance_is_independent_of_component_role_and_edge_meaning() -> None:
+    # -- Arrange --
+    source = 'source input "Query"\nstore storage "Storage"\nicon input user\ntreatment storage filled\nconnect input -> storage "Read" request\nstroke input -> storage dashed'
+    # -- Act --
+    match parse(source):
+        Err(error) => assert_false(true,error)
+        Ok(diagram) =>
+            # -- Assert --
+            assert_eq(diagram.nodes[0].kind,"source")
+            assert_eq(diagram.nodes[0].appearance.icon,"user")
+            assert_eq(diagram.nodes[1].appearance.icon,"none")
+            assert_eq(diagram.edges[0].kind,"request")
+            assert_eq(diagram.edges[0].stroke,"dashed")
+            match arrange(diagram):
+                Err(error) => assert_false(true,error)
+                Ok(layout) => assert_true(layout.routes[0].dashed)
+
+
+def test_incan_authoring_round_trips_sequence_messages_and_pairings() -> None:
+    # -- Arrange --
+    authored = order_sequence()
+    # -- Act --
+    match parse(sketch(authored)):
+        Err(error) => assert_false(true,error)
+        Ok(parsed) =>
+            # -- Assert --
+            assert_eq(parsed.family,"sequence")
+            assert_eq(len(parsed.messages),len(authored.messages))
+            for i in range(len(authored.messages)):
+                assert_eq(parsed.messages[i].id,authored.messages[i].id)
+                assert_eq(parsed.messages[i].kind,authored.messages[i].kind)
+                assert_eq(parsed.messages[i].reply_to,authored.messages[i].reply_to)
+            match arrange(parsed):
+                Err(error) => assert_false(true,error)
+                Ok(layout) =>
+                    assert_eq(len(layout.activations),2)
+                    assert_true(layout.routes[2].dashed)
+                    assert_true(layout.routes[4].open_head)
+                    assert_eq(len(layout.routes[3].points),4)
+                    for i in range(len(layout.routes)-1):
+                        assert_true(layout.routes[i].points[0].y < layout.routes[i+1].points[0].y)
+
+
+def test_incan_authoring_preserves_initial_terminal_guards_and_effects() -> None:
+    # -- Arrange --
+    authored = worker_lifecycle()
+    # -- Act --
+    match parse(sketch(authored)):
+        Err(error) => assert_false(true,error)
+        Ok(parsed) =>
+            # -- Assert --
+            assert_eq(len(parsed.phases),5)
+            assert_true(parsed.nodes[0].initial)
+            assert_true(parsed.nodes[3].terminal)
+            assert_true(parsed.nodes[4].terminal)
+            assert_eq(parsed.transitions[2].guard,"attempt < 3")
+            assert_eq(parsed.transitions[2].effect,"increment attempt")
+            match arrange(parsed):
+                Err(error) => assert_false(true,error)
+                Ok(layout) =>
+                    assert_eq(len(layout.routes),5)
+                    assert_true(svg(layout).contains("TERMINAL STATE"))
+                    assert_true(svg(layout).contains("ATTEMPT &lt; 3"))
+
+
+def test_semantic_errors_are_reported_before_drawing() -> None:
+    # -- Arrange --
+    sources = [
+        'family state\nstate a "A"',
+        'family state\nstate a "A"\nstate b "B"\ninitial a\nterminal a\ntransition go a -> b "Go"',
+        'family sequence\nactor a "A"\nactor b "B"\nmessage reply b -> a "Done" response missing',
+        'source a "A"\nicon a rocket',
+        'source a "A"\nconnect a -> a "X" nonsense',
+        'source a "A"\nstroke a -> a dashed',
+        'source a "A"\ninitial a',
+        'family state\nstate a "A"\nstate b "B"\ninitial a\nconnect a -> b "Go"',
+    ]
+    # -- Act & Assert --
+    for source in sources:
+        match parse(source):
+            Ok(_) => assert_false(true,"Invalid semantics accepted: "+source)
+            Err(_) => assert_true(true)
+
+
+def test_composition_before_adds_no_relationship_and_alignment_is_explicit() -> None:
+    # -- Arrange --
+    source = 'process a "A"\nprocess b "B"\nprocess c "C"\nbefore a b c\nalign a b c'
+    # -- Act --
+    match parse(source):
+        Err(error) => assert_false(true,error)
+        Ok(diagram) =>
+            match arrange(diagram):
+                Err(error) => assert_false(true,error)
+                Ok(layout) =>
+                    # -- Assert --
+                    assert_eq(len(layout.routes),0)
+                    assert_true(layout.boxes[0].x < layout.boxes[1].x)
+                    assert_true(layout.boxes[1].x < layout.boxes[2].x)
+                    assert_eq(layout.boxes[0].y,layout.boxes[2].y)
+
+
+def test_repeat_render_is_identical_and_fonts_are_embedded() -> None:
+    # -- Arrange --
+    diagram = order_sequence()
+    # -- Act --
+    match arrange(diagram):
+        Err(error) => assert_false(true,error)
+        Ok(layout) =>
+            a = svg(layout)
+            b = svg(layout)
+            # -- Assert --
+            assert_eq(a,b)
+            assert_true(a.contains("data:font/woff2;base64,"))
+            assert_true(a.contains('data-layout-version="editorial-1"'))
+            assert_false(a.contains("fonts.googleapis.com"))
+
+
+def test_incan_sketch_round_trip_preserves_independent_appearance() -> None:
+    # -- Arrange --
+    authored = Diagram(title="Round trip",nodes=[component("client","Client","source",icon="user"),component("api","API","service",treatment="external")],edges=[Connection(source="client",target="api",label="Read",kind="request",stroke="dashed",emphasis=true)])
+    # -- Act --
+    match parse(sketch(authored)):
+        Err(error) => assert_false(true,error)
+        Ok(parsed) =>
+            # -- Assert --
+            assert_eq(parsed.nodes[0].appearance.icon,"user")
+            assert_eq(parsed.nodes[1].appearance.treatment,"external")
+            assert_eq(parsed.edges[0].kind,"request")
+            assert_eq(parsed.edges[0].stroke,"dashed")
+            assert_true(parsed.edges[0].emphasis)

@@ -1,0 +1,121 @@
+"""Experimental embedded reference vocabulary over the ordinary typed guide model.
+
+This is an Incan library parser, not compiler-native import-activated syntax. It
+accepts editorial configuration only; no expressions or source code are executed.
+"""
+from std.json import JsonValue
+from reference.catalog_records import CatalogGuide, CatalogLink, CatalogCapability
+
+
+def words(line: str) -> Result[list[str], str]:
+    mut result: list[str] = []
+    mut index = 0
+    while index < len(line):
+        if line[index] == " ":
+            index += 1
+            continue
+        start = index
+        if line[index] == '"':
+            index += 1
+            mut closed = false
+            while index < len(line):
+                if line[index] == "\\":
+                    index += 2
+                elif line[index] == '"':
+                    index += 1
+                    closed = true
+                    break
+                else:
+                    index += 1
+            if not closed:
+                return Err("Unclosed quoted text")
+            value = JsonValue.parse(line[start:index]).map_err((error) => error.message())?
+            result.append(value.expect_str().map_err((error) => error.message())?)
+            if index < len(line) and line[index] != " ":
+                return Err("Expected a space after quoted text")
+        else:
+            while index < len(line) and line[index] != " ":
+                index += 1
+            result.append(line[start:index])
+    return Ok(result)
+
+
+pub def parse_reference_guide(source: str, module_name: str, route: str, targets: Dict[str, str], origin: str = "reference") -> Result[CatalogGuide, str]:
+    """Lower bounded editorial clauses to the same guide used by typed Incan authors.
+
+    `task` targets are checked declaration identities resolved through `targets`.
+    `guide` targets are local publication routes, validated again by the site builder.
+    Indented example bodies remain literal code for display, never evaluated here.
+    """
+    mut guide = CatalogGuide(title=module_name,route=route,summary="",capability=CatalogCapability())
+    lines = source.replace("\r\n","\n").split("\n")
+    mut index = 0
+    mut seen: list[str] = []
+    mut task_names: list[str] = []
+    while index < len(lines):
+        location = origin+":"+str(index+1)+": "
+        raw = lines[index]
+        index += 1
+        line = raw.strip()
+        if line == "" or line.startswith("#"):
+            continue
+        if raw.startswith(" ") or raw.contains("\t"):
+            return Err(location+"Indentation is only allowed inside an example")
+        mut header = line
+        if line.endswith(":"):
+            header = line[:-1]
+        tokens = words(header).map_err((error) => location+error)?
+        if len(tokens) == 0:
+            return Err(location+"Expected a reference clause before ':'")
+        keyword = tokens[0]
+        if keyword in ["reference","summary","guidance","example"]:
+            if keyword in seen:
+                return Err(location+"Duplicate "+keyword+" clause")
+            seen.append(keyword)
+            if len(tokens) != 2:
+                return Err(location+keyword+" requires one value; quote text containing spaces")
+            if keyword == "reference":
+                if tokens[1] != module_name:
+                    return Err(location+"Expected reference "+module_name)
+            elif keyword == "summary":
+                guide.summary = tokens[1]
+            elif keyword == "guidance":
+                guide.guidance = tokens[1]
+            else:
+                if not line.endswith(":"):
+                    return Err(location+"An example header must end with ':'")
+                guide.example_title = tokens[1]
+                mut code: list[str] = []
+                while index < len(lines):
+                    body = lines[index]
+                    if body.startswith("    "):
+                        code.append(body[4:])
+                    elif body.strip() == "":
+                        code.append("")
+                    else:
+                        break
+                    index += 1
+                guide.example = "\n".join(code).strip()
+                if guide.example == "":
+                    return Err(location+"An example needs an indented code body")
+        elif keyword in ["task","guide"]:
+            if len(tokens) != 4 or tokens[2] != "->":
+                return Err(location+keyword+' requires "Label" -> target')
+            mut destination = tokens[3]
+            if keyword == "task":
+                if tokens[1] in task_names:
+                    return Err(location+"Duplicate task label "+tokens[1])
+                task_names.append(tokens[1])
+                match targets.get(destination):
+                    None => return Err(location+"Unknown API identity "+destination)
+                    Some(target) => destination = target
+                guide.tasks.append(CatalogLink(label=tokens[1],route=destination))
+            else:
+                if not destination.startswith("/") or destination.startswith("//") or destination.contains(".."):
+                    return Err(location+"Guide targets must be local publication routes")
+                guide.guides.append(CatalogLink(label=tokens[1],route=destination))
+        else:
+            return Err(location+"Unknown reference clause '"+keyword+"'; expected reference, summary, guidance, example, task, or guide")
+    if "reference" not in seen or "summary" not in seen:
+        return Err(origin+": reference and summary clauses are required")
+    return Ok(guide)

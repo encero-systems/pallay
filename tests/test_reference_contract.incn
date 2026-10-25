@@ -1,0 +1,129 @@
+"""A language switch must preserve API identity and semantic information."""
+from std.testing import assert_eq, assert_true, assert_false
+from pub::pallay import ContractType, ContractMember, ContractDeclaration, ReferenceContract, contract_type_name, contract_borrowing, project_reference_contract, compile_rustdoc_contract, rustdoc_type
+from std.json import JsonValue
+from std.serde.json import Serialize
+from pub::pallay import CatalogGuide, CatalogCapability, CatalogLink, CatalogExample, catalog_page, render_tree
+from pub::pallay.markdown.highlight import highlight_code
+from pub::pallay.document.tree import element
+
+
+def test_reference_perspective_preserves_identity_docs_and_borrowing() -> Result[None, str]:
+    # -- Arrange --
+    shape = ContractType(kind="borrow",arguments=[ContractType(kind="primitive",name="str")],lifetime="'static")
+    shared = ReferenceContract(name="Example",declarations=[ContractDeclaration(identity="rust::example::name",name="name",module="example",kind="function",definition_language="rust",documentation="Return the name.",parameters=[ContractMember(name="value",shape=shape,description="The shared name.")],returns=shape)])
+    # -- Act --
+    incan = project_reference_contract(shared,"incan")?
+    rust_view = project_reference_contract(shared,"rust")?
+    # -- Assert --
+    assert_eq(incan.symbols[0].identity,rust_view.symbols[0].identity)
+    assert_eq(incan.symbols[0].documentation,rust_view.symbols[0].documentation)
+    assert_eq(incan.symbols[0].callable.parameters[0].description,rust_view.symbols[0].callable.parameters[0].description)
+    assert_eq(incan.symbols[0].callable.parameters[0].type_name,"str")
+    assert_eq(rust_view.symbols[0].callable.parameters[0].type_name,"&'static str")
+    assert_eq(incan.symbols[0].callable.parameters[0].borrowing,"Shared borrow · 'static")
+    assert_eq(incan.symbols[0].callable.return_borrowing,rust_view.symbols[0].callable.return_borrowing)
+    return Ok(None)
+
+
+def test_owned_and_borrowed_text_remain_distinct_contract_types() -> None:
+    # -- Arrange --
+    owned = ContractType(kind="primitive",name="owned_text")
+    borrowed = ContractType(kind="borrow",arguments=[ContractType(kind="primitive",name="str")],mutable=true)
+    # -- Act & Assert --
+    assert_eq(contract_type_name(owned,"incan"),"str")
+    assert_eq(contract_type_name(owned,"rust"),"String")
+    assert_eq(contract_type_name(borrowed,"rust"),"&mut str")
+    assert_eq(contract_borrowing(borrowed),"Exclusive borrow")
+    assert_eq(contract_borrowing(owned),"By value")
+
+
+def test_rustdoc_rejects_unknown_schema_and_type_shapes() -> Result[None, str]:
+    # -- Arrange --
+    unknown = JsonValue.parse('{"raw_pointer":{"is_mutable":true,"type":{"primitive":"u8"}}}').map_err((error) => error.message())?
+    paths = JsonValue.parse('{}').map_err((error) => error.message())?
+    # -- Act & Assert --
+    match compile_rustdoc_contract('{"format_version":999}',[],"rustdoc","sha256:sources"):
+        Ok(_) => assert_false(true,"Unknown producer schemas cannot silently project")
+        Err(error) => assert_true(error.contains("format version"))
+    match rustdoc_type(unknown,paths):
+        Ok(_) => assert_false(true,"Unknown Rust type semantics must be explicit")
+        Err(error) => assert_true(error.contains("unsupported type"))
+    return Ok(None)
+
+
+def test_language_projection_rejects_unknown_perspective() -> None:
+    # -- Arrange --
+    contract = ReferenceContract(name="Example")
+    # -- Act & Assert --
+    match project_reference_contract(contract,"python"):
+        Ok(_) => assert_false(true,"Only supported perspectives may render")
+        Err(error) => assert_true(error.contains("perspective"))
+
+
+def test_rustdoc_adapter_uses_paths_not_snapshot_item_numbers() -> Result[None, str]:
+    # -- Arrange --
+    source = '''{"format_version":61,"index":{"1":{"name":"lookup","visibility":"public","span":{"filename":"src/lib.rs","begin":[12,1]},"docs":"Look up a spelling.\\n\\n## Parameters\\n- `name`: Candidate spelling.\\n\\n## Returns\\nThe result.","inner":{"function":{"generics":{"params":[],"where_predicates":[]},"header":{"abi":"Rust","is_const":false,"is_async":false,"is_unsafe":false},"sig":{"inputs":[["name",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"primitive":"str"}}}]],"output":{"primitive":"bool"},"is_c_variadic":false}}}}},"paths":{"1":{"path":["example","lookup"]}}}'''
+    changed = source.replace('"1":','"91":')
+    # -- Act --
+    first = compile_rustdoc_contract(source,["example::lookup"],"rustdoc","sha256:source")?
+    second = compile_rustdoc_contract(changed,["example::lookup"],"rustdoc","sha256:source")?
+    # -- Assert --
+    assert_eq(first.declarations[0].identity,"rust::example::lookup")
+    assert_eq(first.declarations[0].identity,second.declarations[0].identity)
+    assert_eq(first.declarations[0].parameters[0].description,"Candidate spelling.")
+    assert_eq(first.declarations[0].parameters[0].shape.kind,"borrow")
+    assert_eq(first.declarations[0].source_line,12)
+    assert_true(first.declarations[0].metadata_digest != second.declarations[0].metadata_digest)
+    return Ok(None)
+
+
+def test_language_pages_share_details_and_use_real_catalog_inspection() -> Result[None, str]:
+    # -- Arrange --
+    shared = ReferenceContract(name="Example",declarations=[ContractDeclaration(identity="rust::example::lookup",name="lookup",module="example",kind="function",definition_language="rust",documentation="Look up a spelling.",parameters=[ContractMember(name="name",shape=ContractType(kind="borrow",arguments=[ContractType(kind="primitive",name="str")]),description="Candidate spelling.")],returns=ContractType(kind="primitive",name="bool"))])
+    empty_links: list[CatalogLink] = []
+    guide = CatalogGuide(tasks=empty_links,guides=empty_links,title="Example",route="/api/example/",summary="Example.",capability=CatalogCapability(),perspective_routes={"incan":"/api/example/incan/lookup/","rust":"/api/example/rust/lookup/"})
+    before = shared.to_json()
+    # -- Act --
+    incan_page = catalog_page(project_reference_contract(shared,"incan")?,guide,"fixture","lookup")?
+    rust_page = catalog_page(project_reference_contract(shared,"rust")?,guide,"fixture","lookup")?
+    incan_markup = render_tree(incan_page.root)
+    rust_markup = render_tree(rust_page.root)
+    # -- Assert --
+    for markup in [incan_markup,rust_markup]:
+        assert_true(markup.contains("Authoring perspective"))
+        assert_true(markup.contains("Defined in Rust"))
+        assert_true(markup.contains("Candidate spelling."))
+        assert_true(markup.contains("Shared borrow"))
+        assert_true(markup.contains('data-ref-inspect="name"'))
+    assert_true(rust_markup.contains("pub fn "))
+    assert_true(incan_markup.contains("def "))
+    assert_eq(before,shared.to_json())
+    return Ok(None)
+
+
+def test_rust_lifetime_highlighting_preserves_following_tokens() -> Result[None, str]:
+    # -- Arrange --
+    source = "pub fn name() -> &'static str { \"name\" }"
+    # -- Act --
+    markup = render_tree(element("code",{},highlight_code(source,"rust")))
+    # -- Assert --
+    assert_true(markup.contains('class="tok-name">&#39;static</span>'))
+    assert_true(markup.contains('class="tok-string">&quot;name&quot;</span>'))
+    return Ok(None)
+
+
+def test_rustdoc_fact_sections_do_not_duplicate_the_structured_table() -> Result[None, str]:
+    # -- Arrange --
+    shared = ReferenceContract(name="Example",declarations=[ContractDeclaration(identity="rust::example::lookup",name="lookup",module="example",kind="function",definition_language="rust",documentation="Look up a spelling.\n\n## Parameters\n- `name`: Candidate spelling.\n\n## Returns\nA boolean.\n\n## Notes\nCase insensitive.",parameters=[ContractMember(name="name",shape=ContractType(kind="borrow",arguments=[ContractType(kind="primitive",name="str")]),description="Candidate spelling.")],returns=ContractType(kind="primitive",name="bool"),returns_description="A boolean.")])
+    empty_links: list[CatalogLink] = []
+    guide = CatalogGuide(title="Example",route="/api/example/",summary="Example.",capability=CatalogCapability(),tasks=empty_links,guides=empty_links)
+    # -- Act --
+    page = catalog_page(project_reference_contract(shared,"rust")?,guide,"fixture","lookup")?
+    markup = render_tree(page.root)
+    # -- Assert --
+    assert_eq(len(markup.split('id="parameters"')),2)
+    assert_eq(len(markup.split('id="returns"')),2)
+    assert_true(markup.contains("Case insensitive."))
+    assert_true(markup.contains("Candidate spelling."))
+    return Ok(None)

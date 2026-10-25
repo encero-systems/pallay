@@ -1,0 +1,543 @@
+"""
+Koheesio authoring pressure: one state model for run, task and pane perspectives.
+
+All executions are declared fixtures. No engine, historical source or log authority is claimed.
+The approved production prototype remains separate while this exercises the Pallay API.
+"""
+
+from pub::pallay import (
+    Experience,
+    SurfaceNode,
+    NodeKind,
+    StateField,
+    Value,
+    ValueKind,
+    Transition,
+    Mutation,
+    Expression,
+    Presentation,
+    PresentationKind,
+    EventBinding,
+    EventKind,
+    literal,
+    state,
+    payload,
+    equal,
+    choose,
+    negate,
+    concat,
+    lookup,
+    group,
+    button,
+    text_node,
+    experience,
+    activate,
+)
+
+
+def txt(value: str) -> Expression:
+    return literal(Value.text(value))
+
+
+def is_task(task: str) -> Expression:
+    return equal(state("task"), txt(task))
+
+
+def task_state(task: str) -> Expression:
+    if task == "stg_customers.test":
+        return choose(equal(state("run"), txt("1842")), txt("Failed"), txt("Succeeded"))
+    if task == "dim_customers.run" or task == "dim_customers.test" or task == "send_finished_signal":
+        return choose(equal(state("run"), txt("1842")), txt("Blocked"), txt("Succeeded"))
+    return txt("Succeeded")
+
+
+def status_label(task: str) -> Expression:
+    return choose(
+        equal(task_state(task), txt("Failed")),
+        txt("✕ Failed"),
+        choose(equal(task_state(task), txt("Blocked")), txt("⊘ Blocked"), txt("✓ Succeeded")),
+    )
+
+
+def task_appearance(task: str) -> Expression:
+    base = choose(
+        equal(task_state(task), txt("Failed")),
+        txt("task failed"),
+        choose(equal(task_state(task), txt("Blocked")), txt("task blocked"), txt("task succeeded")),
+    )
+    return concat(base, choose(is_task(task), txt(" selected"), txt("")))
+
+
+def label(id: str, content: str, appearance: str = "") -> SurfaceNode:
+    return SurfaceNode(id=id, kind=NodeKind.Text, content=content, appearance=appearance)
+
+
+def task_button(task: str) -> SurfaceNode:
+    return SurfaceNode(
+        id="node-" + task,
+        kind=NodeKind.Button,
+        appearance="task",
+        label="Select task " + task,
+        children=[label("name-" + task, task, "task-name"), label("status-" + task, "✓ Succeeded", "task-state"), label(
+            "runtime-" + task,
+            "dbt · 12s",
+            "task-time",
+        )],
+    )
+
+
+def field(name: str, initial: Value) -> StateField:
+    return StateField(name=name, kind=initial.kind, initial=initial)
+
+
+def toggle(name: str) -> Transition:
+    return Transition(name="toggle-" + name, mutations=[Mutation(state=name, value=negate(state(name)))])
+
+
+pub def application() -> Experience:
+    tasks = ["stg_orders.run", "fct_orders.run", "fct_orders.test", "stg_customers.run", "stg_customers.test", "dim_customers.run", "dim_customers.test", "send_finished_signal"]
+    fields = [field("run", Value.text("1842")), field("task", Value.text("")), field("graph", Value.flag(true)), field(
+        "history",
+        Value.flag(true),
+    ), field("logs", Value.flag(false)), field("wide", Value.flag(false)), field("view", Value.text("graph")), field(
+        "history-view",
+        Value.text("matrix"),
+    )]
+    transitions = [Transition(
+        name="switch-run",
+        payload_kind=ValueKind.Text,
+        mutations=[Mutation(state="run", value=payload()), Mutation(state="logs", value=literal(Value.flag(false)))],
+    ), Transition(
+        name="select-task",
+        payload_kind=ValueKind.Text,
+        mutations=[Mutation(state="task", value=choose(equal(state("task"), payload()), txt(""), payload())), Mutation(
+            state="logs",
+            value=literal(Value.flag(false)),
+        )],
+    ), Transition(
+        name="clear",
+        mutations=[Mutation(state="task", value=txt("")), Mutation(state="logs", value=literal(Value.flag(false)))],
+    ), Transition(name="view", payload_kind=ValueKind.Text, mutations=[Mutation(state="view", value=payload())]), Transition(
+        name="history-view",
+        payload_kind=ValueKind.Text,
+        mutations=[Mutation(state="history-view", value=payload())],
+    ), toggle("graph"), toggle("history"), toggle("logs"), toggle("wide")]
+    mut presentations: list[Presentation] = [Presentation(
+        node="run-select",
+        kind=PresentationKind.Value,
+        value=state("run"),
+    ), Presentation(node="run-label", kind=PresentationKind.Content, value=concat(txt("Run #"), state("run"))), Presentation(
+        node="dock-title",
+        kind=PresentationKind.Content,
+        value=choose(is_task(""), txt("dbt_transformations"), state("task")),
+    ), Presentation(node="graph-body", kind=PresentationKind.Visible, value=state("graph")), Presentation(
+        node="history-body",
+        kind=PresentationKind.Visible,
+        value=state("history"),
+    ), Presentation(
+        node="workspace",
+        kind=PresentationKind.Appearance,
+        value=choose(state("wide"), txt("workspace wide"), txt("workspace")),
+    ), Presentation(node="graph-plane", kind=PresentationKind.Visible, value=equal(state("view"), txt("graph"))), Presentation(
+        node="task-list",
+        kind=PresentationKind.Visible,
+        value=equal(state("view"), txt("list")),
+    ), Presentation(node="code-view", kind=PresentationKind.Visible, value=equal(state("view"), txt("code"))), Presentation(
+        node="matrix",
+        kind=PresentationKind.Visible,
+        value=equal(state("history-view"), txt("matrix")),
+    ), Presentation(node="executions", kind=PresentationKind.Visible, value=equal(state("history-view"), txt("table"))), Presentation(
+        node="log-content",
+        kind=PresentationKind.Visible,
+        value=state("logs"),
+    ), Presentation(node="log-toggle", kind=PresentationKind.Disabled, value=is_task("")), Presentation(
+        node="log-toggle",
+        kind=PresentationKind.Expanded,
+        value=state("logs"),
+    ), Presentation(node="graph-toggle", kind=PresentationKind.Expanded, value=state("graph")), Presentation(
+        node="history-toggle",
+        kind=PresentationKind.Expanded,
+        value=state("history"),
+    ), Presentation(node="clear", kind=PresentationKind.Disabled, value=is_task("")), Presentation(
+        node="code-content",
+        kind=PresentationKind.Content,
+        value=choose(
+            equal(state("run"), txt("1842")),
+            txt(
+                "# Fixture source · v4\nworkflow dbt_transformations:\n    stg_customers.test: dbt test --select stg_customers\n    fct_orders.run: dbt run --select fct_orders\n    fct_orders.test: dbt test --select fct_orders\n# Select a task to inspect its definition below.",
+            ),
+            txt(
+                "# Fixture source · v3\nworkflow dbt_transformations:\n    stg_customers.test: dbt test --select stg_customers\n    fct_orders.run: dbt run --select fct_orders\n# This is an authored fixture, not historical repository source.",
+            ),
+        ),
+    ), Presentation(
+        node="definition",
+        kind=PresentationKind.Content,
+        value=choose(
+            is_task(""),
+            txt("Select a task for its definition."),
+            concat(txt("Task definition: "), state("task")),
+        ),
+    )]
+    mut events: list[EventBinding] = [EventBinding(
+        node="run-select",
+        event=EventKind.Change,
+        transition="switch-run",
+        value=payload(),
+    ), activate("clear", "clear"), activate("graph-toggle", "toggle-graph"), activate("history-toggle", "toggle-history"), activate(
+        "log-toggle",
+        "toggle-logs",
+    ), activate("dock-expand", "toggle-wide")]
+    for view in ["graph", "list", "code"]:
+        events.append(EventBinding(node="view-" + view, event=EventKind.Click, transition="view", value=txt(view)))
+        presentations.append(
+            Presentation(
+                node="view-" + view,
+                kind=PresentationKind.Appearance,
+                value=choose(equal(state("view"), txt(view)), txt("tab active"), txt("tab")),
+            ),
+        )
+    for mode in ["matrix", "table"]:
+        events.append(
+            EventBinding(node="history-" + mode, event=EventKind.Click, transition="history-view", value=txt(mode)),
+        )
+    mut options: list[SurfaceNode] = []
+    mut headers = [SurfaceNode(id="matrix-task", kind=NodeKind.HeaderCell, content="Task", attributes={"scope": "col"})]
+    mut run_rows: list[SurfaceNode] = []
+    for index in range(90):
+        run_number = 1842 - index
+        run = str(run_number)
+        options.append(
+            SurfaceNode(id="option-" + run, kind=NodeKind.Option, content="#" + run, attributes={"value": run}),
+        )
+        headers.append(
+            SurfaceNode(
+                id="col-" + run,
+                kind=NodeKind.HeaderCell,
+                children=[button("run-" + run, "#" + run)],
+                attributes={"scope": "col"},
+            ),
+        )
+        events.append(EventBinding(node="run-" + run, event=EventKind.Click, transition="switch-run", value=txt(run)))
+        duration = 11 + index % 9
+        run_rows.append(
+            SurfaceNode(
+                id="execution-" + run,
+                kind=NodeKind.Row,
+                children=[SurfaceNode(
+                    id="execution-run-" + run,
+                    kind=NodeKind.Cell,
+                    children=[button("execution-select-" + run, "#" + run)],
+                ), SurfaceNode(id="execution-task-" + run, kind=NodeKind.Cell, content="Whole workflow"), SurfaceNode(
+                    id="execution-status-" + run,
+                    kind=NodeKind.Cell,
+                    content="✓ Succeeded",
+                ), SurfaceNode(id="execution-duration-" + run, kind=NodeKind.Cell, content=str(duration) + "s"), SurfaceNode(
+                    id="execution-start-" + run,
+                    kind=NodeKind.Cell,
+                    content="20 Oct · fixture",
+                ), SurfaceNode(id="execution-attempt-" + run, kind=NodeKind.Cell, content="1")],
+            ),
+        )
+        events.append(
+            EventBinding(node="execution-select-" + run, event=EventKind.Click, transition="switch-run", value=txt(run)),
+        )
+        presentations.append(
+            Presentation(
+                node="execution-task-" + run,
+                kind=PresentationKind.Content,
+                value=choose(is_task(""), txt("Whole workflow"), state("task")),
+            ),
+        )
+        mut execution_status = txt("✓ Succeeded")
+        if index == 0:
+            execution_status = choose(
+                is_task(""),
+                txt("✕ Failed"),
+                lookup(
+                    state("task"),
+                    {"stg_customers.test": Value.text("✕ Failed"), "dim_customers.run": Value.text("⊘ Blocked"), "dim_customers.test": Value.text(
+                        "⊘ Blocked",
+                    ), "send_finished_signal": Value.text("⊘ Blocked")},
+                    Value.text("✓ Succeeded"),
+                ),
+            )
+        presentations.append(
+            Presentation(node="execution-status-" + run, kind=PresentationKind.Content, value=execution_status),
+        )
+        presentations.append(
+            Presentation(
+                node="execution-" + run,
+                kind=PresentationKind.Appearance,
+                value=choose(equal(state("run"), txt(run)), txt("selected-row"), txt("")),
+            ),
+        )
+    mut matrix_rows: list[SurfaceNode] = []
+    mut list_rows: list[SurfaceNode] = []
+    for task in tasks:
+        events.append(
+            EventBinding(node="node-" + task, event=EventKind.Click, transition="select-task", value=txt(task)),
+        )
+        presentations.append(
+            Presentation(node="node-" + task, kind=PresentationKind.Appearance, value=task_appearance(task)),
+        )
+        presentations.append(
+            Presentation(node="status-" + task, kind=PresentationKind.Content, value=status_label(task)),
+        )
+        mut cells = [SurfaceNode(
+            id="row-task-" + task,
+            kind=NodeKind.HeaderCell,
+            content=task,
+            attributes={"scope": "row"},
+        )]
+        for index in range(90):
+            run_number = 1842 - index
+            run = str(run_number)
+            mut content = "✓"
+            mut appearance = "state success"
+            if index == 0 and task == "stg_customers.test":
+                content = str("✕")
+                appearance = str("state failure")
+            elif index == 0 and (
+                task == "dim_customers.run"
+                or task == "dim_customers.test"
+                or task == "send_finished_signal"
+            ):
+                content = str("⊘")
+                appearance = str("state blocked")
+            cell_id = "cell-" + task + "-" + run
+            cells.append(
+                SurfaceNode(
+                    id=cell_id,
+                    kind=NodeKind.Cell,
+                    children=[SurfaceNode(
+                        id="choose-" + cell_id,
+                        kind=NodeKind.Button,
+                        content=content,
+                        appearance=appearance,
+                        label=task + " · run " + run + " · " + content,
+                    )],
+                ),
+            )
+            action_name = "cell-select-" + cell_id
+            # A matrix gesture selects both dimensions in one semantic transaction.
+            transitions.append(
+                Transition(
+                    name=action_name,
+                    mutations=[Mutation(state="task", value=txt(task)), Mutation(state="run", value=txt(run)), Mutation(
+                        state="logs",
+                        value=literal(Value.flag(false)),
+                    )],
+                ),
+            )
+            events.append(
+                EventBinding(
+                    node="choose-" + cell_id,
+                    event=EventKind.Click,
+                    transition=action_name,
+                    value=literal(Value()),
+                ),
+            )
+        matrix_rows.append(SurfaceNode(id="row-" + task, kind=NodeKind.Row, children=cells))
+        presentations.append(
+            Presentation(
+                node="row-" + task,
+                kind=PresentationKind.Appearance,
+                value=choose(is_task(task), txt("selected-row"), txt("")),
+            ),
+        )
+        list_rows.append(
+            group(
+                "list-row-" + task,
+                [button("list-select-" + task, task), label("list-status-" + task, "Succeeded")],
+                "list-row",
+            ),
+        )
+        events.append(
+            EventBinding(node="list-select-" + task, event=EventKind.Click, transition="select-task", value=txt(task)),
+        )
+        presentations.append(
+            Presentation(node="list-status-" + task, kind=PresentationKind.Content, value=status_label(task)),
+        )
+    graph = group(
+        "graph-plane",
+        [group(
+            "group-staging",
+            [label("staging-title", "DBT / STAGING", "group-title"), task_button(tasks[0]), task_button(tasks[3]), task_button(
+                tasks[4],
+            )],
+            "task-group",
+        ), label("arrow-1", "→", "arrow"), group(
+            "group-marts",
+            [label("marts-title", "DBT / MARTS", "group-title"), task_button(tasks[1]), task_button(tasks[2]), task_button(
+                tasks[5],
+            ), task_button(tasks[6])],
+            "task-group",
+        ), label("arrow-2", "→", "arrow"), group(
+            "group-publish",
+            [label("publish-title", "PUBLISH", "group-title"), task_button(tasks[7])],
+            "task-group",
+        )],
+        "graph-plane",
+    )
+    matrix = SurfaceNode(
+        id="matrix",
+        kind=NodeKind.Table,
+        label="Task states across 90 fixture runs",
+        children=[SurfaceNode(
+            id="matrix-head",
+            kind=NodeKind.Head,
+            children=[SurfaceNode(id="matrix-head-row", kind=NodeKind.Row, children=headers)],
+        ), SurfaceNode(id="matrix-body", kind=NodeKind.Body, children=matrix_rows)],
+    )
+    table_headers: list[SurfaceNode] = []
+    for title in ["Run", "Task", "State", "Duration", "Started", "Attempt"]:
+        table_headers.append(
+            SurfaceNode(
+                id="execution-header-" + title,
+                kind=NodeKind.HeaderCell,
+                content=title,
+                attributes={"scope": "col"},
+            ),
+        )
+    executions = SurfaceNode(
+        id="executions",
+        kind=NodeKind.Table,
+        label="Execution history for selected task or workflow",
+        children=[SurfaceNode(
+            id="execution-head",
+            kind=NodeKind.Head,
+            children=[SurfaceNode(id="execution-header", kind=NodeKind.Row, children=table_headers)],
+        ), SurfaceNode(id="execution-body", kind=NodeKind.Body, children=run_rows)],
+    )
+    presentations.append(
+        Presentation(
+            node="metadata",
+            kind=PresentationKind.Content,
+            value=choose(
+                is_task(""),
+                txt(
+                    "Owner: analytics\nTrigger: schedule\nTasks: 8\nConcurrency: 1\nSource: fixture v4/v3\nPerformance: illustrative values only",
+                ),
+                concat(
+                    concat(txt("Operator: DbtLocalOperator\nTask: "), state("task")),
+                    txt("\nAttempt: 1\nDuration: 12s (fixture)\nWorker: local-01\nSource definition: fixture only"),
+                ),
+            ),
+        ),
+    )
+    presentations.append(
+        Presentation(
+            node="log-content",
+            kind=PresentationKind.Content,
+            value=concat(
+                concat(concat(txt("Fixture logs · run #"), state("run")), concat(txt("\nTask: "), state("task"))),
+                txt(
+                    "\n07:42:16 INFO Starting task\n07:42:17 INFO Executing dbt command\nSample content; no live engine log connection.",
+                ),
+            ),
+        ),
+    )
+    root = group(
+        "app",
+        [group(
+            "topbar",
+            [group("logo", [label("wordmark", "KOHEES"), label("io", ".io")], "logo"), label(
+                "catalog",
+                "Catalog / dbt_transformations",
+            ), group(
+                "run-control",
+                [label("run-label", "Run #1842"), SurfaceNode(
+                    id="run-select",
+                    kind=NodeKind.Select,
+                    label="Selected run",
+                    children=options,
+                )],
+                "run-control",
+            )],
+            "topbar",
+        ), group(
+            "workflow-header",
+            [SurfaceNode(id="workflow-title", kind=NodeKind.Heading, content="dbt_transformations"), label(
+                "subtitle",
+                "8 tasks · analytics · 90 fixture runs",
+            ), label("proof", "Pallay package proof · all authoring in Incan", "proof")],
+            "workflow-header",
+        ), group(
+            "workspace",
+            [group(
+                "perspectives",
+                [group(
+                    "graph-toolbar",
+                    [button("view-graph", "Graph"), button("view-list", "List"), button("view-code", "Code"), button(
+                        "graph-toggle",
+                        "Collapse / expand graph",
+                    )],
+                    "toolbar",
+                ), group(
+                    "graph-body",
+                    [graph, group("task-list", list_rows, "task-list"), group(
+                        "code-view",
+                        [SurfaceNode(id="code-content", kind=NodeKind.Code), SurfaceNode(
+                            id="definition",
+                            kind=NodeKind.Code,
+                        )],
+                        "code-view",
+                    )],
+                ), group(
+                    "history-toolbar",
+                    [label("history-title", "Task history · 8 tasks × 90 runs"), button("history-matrix", "Matrix"), button(
+                        "history-table",
+                        "Table",
+                    ), button("history-toggle", "Collapse / expand history")],
+                    "toolbar",
+                ), group("history-body", [matrix, executions], "history-scroll")],
+                "perspectives",
+            ), group(
+                "dock",
+                [group(
+                    "dock-toolbar",
+                    [label("dock-eyebrow", "WORKFLOW / TASK"), button("clear", "Clear selection"), button(
+                        "dock-expand",
+                        "↔ Expand",
+                    )],
+                    "dock-toolbar",
+                ), SurfaceNode(id="dock-title", kind=NodeKind.Heading, content="dbt_transformations"), SurfaceNode(
+                    id="metadata",
+                    kind=NodeKind.Code,
+                    appearance="metadata",
+                ), button("log-toggle", "Open / close logs"), SurfaceNode(
+                    id="log-content",
+                    kind=NodeKind.Code,
+                    appearance="logs",
+                ), SurfaceNode(
+                    id="dock-notes",
+                    kind=NodeKind.Paragraph,
+                    content="This consumer proves package authoring and interaction. Engine calls, true timings, source versions and logs need domain adapters.",
+                )],
+                "dock",
+            )],
+            "workspace",
+        ), group(
+            "footer",
+            [label("legend", "✓ Succeeded    ✕ Failed    ⊘ Blocked"), label(
+                "ownership",
+                "Sample data · Incan → Pallay → HTML / CSS / JS",
+            )],
+            "footer",
+        )],
+    )
+    return experience(
+        "KoheesioWorkspace",
+        "Koheesio · Pallay package proof",
+        root,
+        fields,
+        transitions,
+        presentations,
+        events,
+        stylesheet(),
+    )
+
+
+def stylesheet() -> str:
+    return "\n:root{font:13px/1.5 system-ui,sans-serif;color:#233448;background:#f5f7f9}*{box-sizing:border-box}body{margin:0}.topbar{height:62px;background:#dce6ee;border-bottom:1px solid #b9cbd8;display:flex;align-items:center;gap:40px;padding:0 24px}.logo{font-size:24px;font-weight:850;letter-spacing:-1.3px;display:flex;line-height:1}#io{color:#477d9f}#catalog{color:#456379;font-size:12px}.run-control{margin-left:auto;display:flex;gap:12px;align-items:center}select{background:white;border:1px solid #bccbd7;border-radius:4px;padding:6px 12px;color:#263f52}.workflow-header{padding:18px 24px;background:#fff;border-bottom:1px solid #d5dee5;position:relative}.workflow-header h2{font-size:19px;margin:0 0 3px}#subtitle{color:#5b6d7e}.proof{position:absolute;right:24px;top:26px;color:#55748b;font-size:11px}.workspace{display:grid;grid-template-columns:minmax(0,1fr) 310px;min-height:calc(100vh - 173px)}.workspace.wide{grid-template-columns:minmax(0,1fr) minmax(480px,45%)}.perspectives{min-width:0}.toolbar{display:flex;align-items:center;gap:6px;background:#fff;border-bottom:1px solid #ccd8e1;padding:9px 14px}button{border:1px solid #bccbd7;border-radius:4px;background:white;color:#29465b;padding:6px 10px;cursor:pointer}button:hover{background:#edf4f8;border-color:#6d91aa}button:disabled{opacity:.45;cursor:default}.tab.active{background:#426f90;color:#fff;border-color:#426f90}#graph-toggle,#history-toggle{margin-left:auto}.graph-plane{background-color:#f8fafb;background-image:radial-gradient(#acc5d7 .8px,transparent .8px);background-size:20px 20px;min-height:350px;display:flex;align-items:center;justify-content:center;gap:12px;padding:30px 22px}.task-group{padding:30px 15px 15px;border:1px dashed #8aa9bf;background:#e7edf2bb;border-radius:7px;position:relative;display:flex;flex-direction:column;gap:13px;min-width:175px}.group-title{position:absolute;top:7px;left:15px;font-size:10px;font-weight:750;letter-spacing:.08em;color:#31536e}.arrow{color:#4b7d9d;font-size:22px}.task{background:#fff;text-align:left;display:grid;grid-template-columns:1fr auto;gap:4px 12px;min-width:155px;padding:10px 11px;border:1px solid #4a9776;box-shadow:0 2px 3px #2440570a}.task-name{grid-column:1 / -1;font-size:11px;font-weight:700}.task-state{font-size:10px;color:#246e4c}.task-time{font-size:10px;color:#54697b}.task.failed{border-color:#c24b4b;background:#fff6f5}.failed .task-state{color:#aa3131}.task.blocked{border-color:#b4bfca;background:#f4f6f8}.blocked .task-state{color:#5f7082}.task.selected{outline:2px solid #3b7fa9;outline-offset:3px}.dock{border-left:1px solid #bfccd8;background:white;padding:15px 18px;min-width:0}.dock-toolbar{display:flex;align-items:center;gap:5px;color:#547187;font-size:9px}.dock-toolbar button{font-size:10px;padding:4px 7px}#dock-title{font-size:18px;overflow-wrap:anywhere;margin-top:23px}.metadata{font:12px/2 system-ui,sans-serif;white-space:pre-wrap;background:#f4f7f9;border:1px solid #dde5eb;border-radius:5px;padding:14px}.logs{background:#f6f8fa;border:1px solid #d6e0e8;padding:12px;font:11px/1.8 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}#log-toggle{width:100%;background:#42789a;border-color:#42789a;color:white;margin:12px 0}#dock-notes{font-size:11px;color:#64788b;border-top:1px solid #dee5ea;padding-top:16px}#history-title{font-weight:700;margin-right:auto}.history-scroll{overflow:auto;max-height:420px;background:#fff;resize:vertical;min-height:100px}table{border-collapse:separate;border-spacing:0;font-size:11px;width:100%;white-space:nowrap}th,td{border-right:1px solid #e0e7ed;border-bottom:1px solid #e0e7ed;padding:5px 9px;text-align:center}thead th{position:sticky;top:0;background:#f3f6f9;z-index:2;color:#47677f}#matrix th:first-child{position:sticky;left:0;background:#f8fafb;text-align:left;min-width:195px;z-index:3}#matrix thead th:first-child{z-index:4}#matrix th button{font-size:10px;border:0;background:none;padding:1px}.state{border:0;border-radius:50%;padding:0;width:16px;height:16px;line-height:16px;font-size:11px;color:white;display:inline-flex;align-items:center;justify-content:center}.state.success{background:#397d59}.state.failure{background:#be4145}.state.blocked{background:#edf0f4;color:#62758a}.selected-row td,.selected-row th:first-child{background:#e8f1f7!important}#executions{text-align:left}#executions td{text-align:left;padding:9px 12px}#executions th{text-align:left}#executions button{padding:3px 7px;font-size:11px}.list-row{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #dde5eb;padding:11px 20px;background:white}.list-row button{border:0;font-weight:650}.code-view{padding:20px;background:#fff;min-height:350px}.code-view pre{font:13px/1.9 ui-monospace,monospace;color:#185b82;background:#f5f7f9;padding:20px;border:1px solid #d3dfe8;white-space:pre-wrap}.footer{display:flex;justify-content:space-between;padding:9px 20px;font-size:10px;color:#51697d;background:#f1f5f8;border-top:1px solid #cbd8e2}@media(max-width:950px){.workspace,.workspace.wide{grid-template-columns:minmax(0,1fr)}.dock{border-left:0;border-top:1px solid #bdccda}.graph-plane{justify-content:flex-start;overflow:auto}.proof{display:none}.topbar{gap:20px;padding:0 12px}#catalog{display:none}.footer{gap:15px;flex-wrap:wrap}}\n"

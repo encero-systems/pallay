@@ -1,0 +1,137 @@
+"""Project shared API facts into the existing rich catalog, without changing identity."""
+from std.json import JsonValue
+from std.serde.json import Serialize
+from reference.metadata import required, string, array
+from reference.catalog_compiler import compile_catalog_symbol
+from reference.contract_records import ContractType, ContractMember, ContractDeclaration, ReferenceContract
+from reference.catalog_records import CatalogMember, CatalogCallable, CatalogSymbol, ReferenceCatalog
+from targets.publication import digest_text
+
+
+pub def incan_contract_type(value: JsonValue) -> Result[ContractType, str]:
+    """Retain checked type structure; this is not a source-string parser."""
+    for kind in ["Named","Applied","RustPath","Ref"]:
+        match value.get(kind):
+            None => pass
+            Some(item) =>
+                if kind == "Ref":
+                    return Ok(ContractType(kind="borrow",arguments=[incan_contract_type(required(item,"inner")?)?]))
+                if kind == "RustPath":
+                    return Ok(ContractType(kind="named",name=string(item,"path")?,identity="rust::"+string(item,"path")?))
+                name = string(item,"name")?
+                mut result = ContractType(kind="named",name=name)
+                if name in ["str","bool","int","float"]:
+                    result.kind = "primitive"
+                    result.name = {"str":"owned_text","bool":"bool","int":"i64","float":"f64"}[name]
+                if kind == "Applied":
+                    for argument in array(item,"args")?:
+                        result.arguments.append(incan_contract_type(argument)?)
+                return Ok(result)
+    return Err("Unsupported checked type in shared API contract")
+
+
+pub def compile_incan_record_contract(source: str, selected: list[str], producer: str, source_digest: str) -> Result[ReferenceContract, str]:
+    """Adapt real checked Incan record fields, preserving their source-owned metadata.
+
+    Function ABI projection is deliberately not inferred from an Incan `str`.
+    The compiler's selected parameter-passing facts must authorize that later.
+    """
+    artifact = JsonValue.parse(source).map_err((error) => error.message())?
+    api = required(required(artifact,"contract_metadata")?,"api")?
+    mut contract = ReferenceContract(name="Incan and Rust")
+    mut found: list[str] = []
+    for module in array(api,"modules")?:
+        for item in array(module,"declarations")?:
+            identity = string(required(item,"anchor")?,"id")?
+            if identity not in selected:
+                continue
+            if string(item,"kind")? != "model" or len(array(item,"methods")?) > 0 or len(array(item,"type_params")?) > 0:
+                return Err("Shared Incan record adapter requires a nongeneric model without methods: "+identity)
+            symbol = compile_catalog_symbol(item)?
+            declaration_module = identity[0:len(identity)-len(symbol.name)-2]
+            mut declaration = ContractDeclaration(identity="incan::pallay::"+identity,name=symbol.name,module="pallay::"+declaration_module,kind="model",definition_language="incan",documentation=symbol.documentation,source="src/"+declaration_module.replace("::","/")+".incn",source_digest=source_digest,producer=producer,metadata_digest=digest_text(source))
+            for raw in array(item,"fields")?:
+                name = string(raw,"name")?
+                for field in symbol.fields:
+                    if field.name == name:
+                        declaration.fields.append(ContractMember(name=name,shape=incan_contract_type(required(raw,"ty")?)?,description=field.description,alias=field.alias,has_default=field.has_default,default_known=field.default_known,default_text=field.default_text))
+            contract.declarations.append(declaration)
+            found.append(identity)
+    if len(found) != len(selected):
+        return Err("Shared Incan record selection contains missing or repeated identities")
+    return Ok(contract)
+
+
+pub def contract_type_name(shape: ContractType, language: str) -> str:
+    """Type spelling changes; references, lifetimes and nominal identity remain in the artifact."""
+    if shape.kind == "unit":
+        if language == "rust":
+            return "()"
+        return "None"
+    if shape.kind == "borrow":
+        inner = contract_type_name(shape.arguments[0],language)
+        if language == "incan":
+            return inner
+        mut prefix = "&"
+        if shape.lifetime != "":
+            prefix += shape.lifetime+" "
+        if shape.mutable:
+            prefix += "mut "
+        return prefix+inner
+    if shape.kind == "slice":
+        if language == "rust":
+            return "["+contract_type_name(shape.arguments[0],language)+"]"
+        return "Sequence["+contract_type_name(shape.arguments[0],language)+"]"
+    if shape.kind == "tuple":
+        return "("+", ".join([contract_type_name(item,language) for item in shape.arguments])+")"
+    mut name = shape.name
+    if shape.kind == "primitive":
+        if language == "rust" and name == "owned_text":
+            name = "String"
+        if language == "incan" and name in ["owned_text","str"]:
+            name = "str"
+    mut args = [contract_type_name(item,language) for item in shape.arguments]
+    if len(args) > 0:
+        if language == "rust":
+            name += "<"+", ".join(args)+">"
+        else:
+            name += "["+", ".join(args)+"]"
+    return name
+
+
+pub def contract_borrowing(shape: ContractType) -> str:
+    if shape.kind != "borrow":
+        return "By value"
+    mut label = "Shared borrow"
+    if shape.mutable:
+        label = "Exclusive borrow"
+    if shape.lifetime != "":
+        label += " · "+shape.lifetime
+    return label
+
+
+def member(value: ContractMember, language: str) -> CatalogMember:
+    return CatalogMember(name=value.name,type_name=contract_type_name(value.shape,language),description=value.description,alias=value.alias,has_default=value.has_default,default_known=value.default_known,default_text=value.default_text,borrowing=contract_borrowing(value.shape))
+
+
+pub def project_reference_contract(contract: ReferenceContract, language: str) -> Result[ReferenceCatalog, str]:
+    """Reuse the approved catalog renderer from either language perspective."""
+    if language not in ["incan","rust"]:
+        return Err("Unknown authoring perspective: "+language)
+    mut catalog = ReferenceCatalog(module="coexistence",package=contract.name,version="spike",source_name="Source-bound Incan and Rust producers",source_digest=digest_text(contract.to_json()),producer="Checked Incan metadata + Rustdoc JSON 61",metadata_digest=digest_text(contract.to_json()),raw_metadata=contract.to_json(),symbols=[],perspective=language)
+    for declaration in contract.declarations:
+        mut kind = declaration.kind
+        if kind == "struct":
+            kind = "model"
+        mut symbol = CatalogSymbol(name=declaration.name,identity=declaration.identity,kind=kind,summary=declaration.documentation.split("\n")[0],documentation=declaration.documentation,definition_language=declaration.definition_language)
+        symbol.fields = [member(item,language) for item in declaration.fields]
+        symbol.variants = [item.name for item in declaration.variants]
+        if kind == "function":
+            parameters = [member(item,language) for item in declaration.parameters]
+            return_type = contract_type_name(declaration.returns,language)
+            mut signature = declaration.name+"("+", ".join([item.name+": "+item.type_name for item in parameters])+") -> "+return_type
+            if declaration.is_async:
+                signature = "async "+signature
+            symbol.callable = CatalogCallable(name=declaration.name,identity=declaration.identity,signature=signature,documentation=declaration.documentation,summary=symbol.summary,parameters=parameters,return_type=return_type,returns_description=declaration.returns_description,return_borrowing=contract_borrowing(declaration.returns),is_unsafe=declaration.is_unsafe)
+        catalog.symbols.append(symbol)
+    return Ok(catalog)

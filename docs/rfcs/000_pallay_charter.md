@@ -1,295 +1,203 @@
-# Pallay RFC 000: Project Charter and Surface Model
+# Pallay RFC 000: Project charter and Weave architecture
 
 - **Status:** Draft
-- **Created:** 2026-04-28
+- **Created:** 2026-08-16
 - **Author(s):** Danny Meijer
-- **Related:** Pallay whitepaper
+- **Related:** ADR 001 through ADR 005
 - **Issue:** -
 - **RFC PR:** -
-- **Written against:** Incan v0.2 direction
+- **Parent issue:** -
+- **Written against:** Incan v0.5.0-dev.46
 - **Shipped in:** -
 
 ## Summary
 
-Pallay is the governed experience surface layer for Incan-based systems.
+Pallay is an Incan-native authored-experience system. It defines how an interface is constructed and what must remain true when that interface observes or acts on the world.
 
-It is intended to be built in Incan, with Incan, and for Incan. Pallay consumes canonical content, semantic definitions, system context, and governed capability, then projects them into human and programmatic interaction surfaces.
+Pallay's composition engine, **Weave**, composes three co-equal dimensions:
 
-This RFC establishes Pallay's initial project charter, repository surface, documentation surface, layer boundaries, and first implementation target: rendering canonical Markdown content into governed surface artifacts.
+- **Surface:** what is constructed and experienced;
+- **Consequence:** what must remain semantically true;
+- **Binding:** how Surface and Consequence are connected.
 
-It does not define Pallay syntax, a renderer implementation, a component model, or a full interaction language.
-
-## Core model
-
-Pallay owns governed experience surfaces.
-
-The initial model is:
-
-```text
-canonical content or governed capability
-  -> content / capability adapter
-  -> typed surface artifact
-  -> route or interaction boundary
-  -> rendered or actionable surface
-  -> interaction evidence
-```
-
-For the first static surface use case, this narrows to:
-
-```text
-Markdown/frontmatter content
-  -> Markdown adapter
-  -> page artifact
-  -> route registry
-  -> static site output
-```
-
-The first implementation target is intentionally small. The repository shape should still reflect the long-term role: Pallay is not a JavaScript rendered surface framework. It is an Incan-native project and should use a source-first repository shape.
+This RFC establishes Pallay's charter, ownership boundary, target contract, and v0.1 release shape. It does not freeze the final author-facing vocabulary or detailed APIs of subsequent RFCs.
 
 ## Motivation
 
-Incan-based systems need a consumption layer that can preserve meaning when governed capability becomes an experience. Dashboards, apps, APIs, assistants, embedded workflows, approvals, and exports are not neutral presentation details. They are where people and systems make decisions.
+Interface frameworks commonly make presentation easy while leaving domain identity, authority, retries, freshness, offline behavior, evidence, privacy, and recovery as conventions behind callbacks and state flags. Governance systems commonly model those consequences without providing a coherent way to construct the experience itself.
 
-A surface that helps a user make an unsafe decision has failed, even if the UI behaved as implemented.
-
-Pallay exists to make experience surfaces explicit, typed, inspectable, and eventually governed by the same preservation model as the rest of the system.
-
-The immediate need is simpler: render canonical Markdown content into a static surface without turning the rendered output into the canonical source of truth. This first target gives Pallay a concrete surface while preserving the larger design space.
+Pallay treats interface construction and consequence preservation as one authored contract. Targets may realize that contract through different mechanisms, but must not silently erase declared meaning.
 
 ## Goals
 
-- Establish Pallay as the governed experience surface layer.
-- State that Pallay is intended to be built in Incan, with Incan, and for Incan.
-- Align Pallay's repository shape with a source-first Incan-native layout.
-- Define the initial surface model at the level of content, page artifacts, routes, and static output.
-- Treat the Pallay whitepaper as part of Pallay's project surface without making it the normative implementation specification.
-- Establish canonical Markdown content as the first projection input.
-- Preserve the boundary between canonical content and rendered rendered output.
-- Prevent Pallay from becoming a semantic source of truth, query layer, execution engine, or governance engine.
+- Let Incan authors construct complete static, interactive browser, and native experiences.
+- Preserve target-neutral experience semantics across lowering.
+- Make consequence-bearing behavior typed, explicit, inspectable, and diagnosable.
+- Keep domain meaning and authority with the application or responsible adjacent system.
+- Support progressive semantic weight from ordinary presentation through governed decisions.
+- Make traceability natural without mandating retained telemetry or governance ceremony everywhere.
+- Turn the experience pressures established by fifteen design test-drive scenarios into an executable v0.1 conformance corpus.
 
 ## Non-goals
 
-- Define Pallay syntax.
-- Define a component language.
-- Define a renderer implementation.
-- Select a frontend framework.
-- Define interactive dashboards, auth, agents, permissions, or runtime governance.
-- Define semantic meaning for metrics, KPIs, ontology terms, or policies.
-- Replace `content` as the canonical content repository.
-- Replace adjacent structure, logic, execution, system-understanding, or intelligence layers.
+- Owning application/domain schemas, rules, workflows, or terminal decisions.
+- Replacing databases, query engines, identity systems, schedulers, model runtimes, payment systems, or synchronization protocols.
+- Requiring one renderer or runtime for all targets.
+- Treating client/server placement as semantic ownership.
+- Defining a universal domain relationship vocabulary.
+- Freezing custom Pallay syntax before executable ordinary-Incan contracts establish the patterns.
 
-## Guide-level explanation
-
-### What Pallay does first
-
-The first usable Pallay target should consume canonical Markdown content and emit a static surface.
-
-The initial command shape is:
-
-```bash
-pallay build ./content --out dist
-```
-
-The initial adapter should read Markdown files with frontmatter:
-
-```yaml
-title: string
-status: draft | directional | placeholder | published
-audience: technical | executive | mixed
-category: system-model | whitepaper | whitepaper-series | research-note | glossary | references
-canonical_slug: string
-```
-
-The adapter should produce typed page artifacts. A static output adapter should render those artifacts using canonical slugs.
-
-### Content is canonical; rendered output is projection
-
-A Pallay-compatible content source owns canonical content:
+## Core model
 
 ```text
-content/
-  system-model/
-  whitepapers/
-  research-notes/
-  glossary/
-  references/
+Pallay Experience
+├── Surface
+├── Consequence
+└── Binding
+        │
+        ▼
+      Weave
+        │
+        ▼
+target validation and lowering
+        │
+        ├── static web
+        ├── interactive browser
+        └── native desktop through Omerus
 ```
 
-Pallay consumes that content and projects it into a surface. Pallay must not become the place where the content meaning is redefined.
+### Surface
 
-The rule is:
+Surface MUST represent the authored interface: content, structure, components, regions, layout, navigation, accessibility, interaction patterns, adaptive behavior, appearance, assets, motion, and presentations for ordinary and exceptional states.
 
-```text
-content is canonical
-rendered output is a projection
-```
+Surface MUST remain usable without consequence concepts that the experience does not need. A static callout MUST NOT require authority, operation, or governance declarations.
 
-### The whitepaper belongs to the project surface
+### Consequence
 
-The Pallay whitepaper explains why Pallay exists. It should be visible from the Pallay repository surface and eventually from the Pallay-rendered rendered surface surface.
+Consequence MUST represent the semantic requirements that survive experience changes and interaction with the world. The model MUST be able to express, when applicable:
 
-The whitepaper is not the normative specification. RFCs define implementation-facing behavior. The whitepaper defines positioning, boundaries, and conceptual role.
+- experience-owned state with independent lifetime and availability;
+- identifiable artifact revisions and exact observations;
+- projection, observation, candidate, derivation, and decision effects;
+- stable semantic operations, distinct delivery attempts, outcomes, and recovery;
+- authority and decision facts;
+- typed semantic relationships;
+- concurrency and temporal requirements per transition;
+- disclosure, provenance, trace, and evidence requirements;
+- capability and semantic-port requirements.
 
-For now, the Pallay repo should expose its whitepaper under `docs/whitepapers/` as part of the project documentation surface.
+The final author-facing names and APIs of these contracts MAY be refined by later RFCs.
 
-This makes the whitepaper part of Pallay's discoverable surface without making it normative implementation text.
+### Binding
 
-## Reference-level explanation
+Binding MUST connect independently meaningful Surface and Consequence elements. It MUST remain possible to inspect which state, artifact, observation, effect, operation, authority, outcome, relationship, capability, or port substantiates a surface claim.
 
-### 1. What Pallay owns
+A label, callback, redirect, loading flag, target event, or network success MUST NOT by itself establish semantic authority or a domain outcome.
 
-Pallay owns experience-surface concerns:
+## Ownership
 
-- page artifacts
-- routes
-- navigation
-- surface contracts
-- rendering boundaries
-- interaction boundaries
-- action surfaces
-- interaction evidence
+### Domain and application
 
-For the initial static site target, only page artifacts, routes, navigation, and static rendering are in scope.
+The application or domain owns its meaning, rules, invariants, artifacts, reconciliation policy, and authorities. Pallay MUST NOT redefine those semantics.
 
-### 2. What Pallay deliberately does not own
+### Pallay
 
-Pallay does not own source structure. Models, fields, contracts, identities, and compatibility belong to Incan.
+Pallay owns Surface, Consequence, Binding, experience validation, diagnostics, inspection, target requirements, and lowering policy.
 
-Pallay does not own relational logic. Queries, joins, aggregations, and logical plans belong to the relational logic layer.
+### Targets and adjacent systems
 
-Pallay does not own execution semantics. Pipelines, workflows, checks, materializations, runtime context, and execution evidence belong to Hees.io.
+Targets, runtimes, standard libraries, application services, and infrastructure supply mechanisms. Mechanism and placement MUST NOT imply semantic ownership.
 
-Pallay does not own system understanding. Semantic relationships, lifecycle, coverage, conformance, blast radius, and durable system evidence belong to the system-understanding layer.
+Pallay integrations MUST preserve these companion boundaries:
 
-Pallay does not own intelligence workflows. Features, training, retrieval, inference, evaluation, and agent behavior belong to Hees.ai.
+- IncQL owns backend-neutral logical query, plan, transformation, and materialization semantics; physical binding and execution remain downstream.
+- IncQL-DB is the intended owner of typed durable-storage mechanics where it is eventually implemented and adopted.
+- Hees.ai owns governed model, Package, and runtime facts within its declared boundary, not arbitrary application decisions.
+- Omerus is the designated owner of interactive target mechanics. The v0.1 Omerus integration MUST provide those mechanics without acquiring Pallay semantics, application persistence, synchronization truth, query meaning, reconciliation policy, authentication policy, or domain authority.
 
-Pallay consumes governed capability and projects it into surfaces.
+## Semantic invariants
 
-### 3. Repository surface
+### Experience state and artifact promotion
 
-The Pallay repository should follow a source-first Incan-native layout:
+Experience state belongs to the experience. Lifetime and availability are independent. Cross-device continuity MUST NOT alone promote state to a domain artifact.
 
-```text
-__research__/
-docs/
-  language/
-  rfcs/
-  whitepapers/
-  vision.md
-  architecture.md
-  page-model.md
-  content-adapter.md
-examples/
-  content/
-scripts/
-src/
-  core/
-  cli/
-  markdown/
-  static/
-tests/
-  fixtures/
-```
+Information becomes an artifact when an application or domain gives it independently addressable identity on which another actor or system may rely.
 
-This layout keeps implementation source, examples, RFCs, language docs, research, and whitepaper surface separate.
+### Artifact existence and admission
 
-### 4. Initial source boundaries
+An artifact MAY exist before central synchronization or admission. Candidacy, evidence, derivation, correction, supersession, and admission are relationships or decisions involving artifacts; they are not stages that decide whether the source artifact is real.
 
-| Source area | Responsibility |
-| --- | --- |
-| `src/core` | Surface model, page model, route model, navigation model |
-| `src/cli` | Commands such as `pallay build` |
-| `src/markdown` | Markdown/frontmatter content adapter |
-| `src/static` | Static site output adapter |
+### Operations and retries
 
-These are source boundaries, not final package names.
+A semantic operation MUST retain one identity across retries. Delivery attempts MUST be independently identifiable. An unknown result MUST be presented as an experience recovery condition rather than a fabricated domain decision.
 
-### 5. Initial page artifact
+Reconciliation of a completed operation MUST re-observe the original authoritative result rather than manufacture a second decision.
 
-The initial page artifact should be approximately:
+### Relationships
 
-```text
-Page
-  -> title
-  -> status
-  -> audience
-  -> category
-  -> canonical_slug
-  -> source_path
-  -> body
-  -> outbound_links
-  -> derived_navigation
-```
+Every consequence-bearing relationship visible to Weave MUST be typed. Arbitrary string predicates MUST NOT define semantic relationships.
 
-Derived fields must not overwrite canonical content meaning.
+Relationship types MAY be extended by Pallay, profiles, or domains. Their contracts MUST declare legal endpoint kinds and the preservation and validation consequences relevant to lowering.
 
-### 6. First implementation target: canonical Markdown content
+This RFC does not select the final relationship authoring syntax or decide whether dedicated contracts such as candidate binding are implemented as relationship profiles.
 
-The first implementation target accepts content shaped like:
+### Traceability and governance
 
-```text
-content/
+Consequence-bearing interactions MUST have semantic identity, correlation and causation, an outcome boundary, and an explicit observation and retention posture.
 
-    system-model/
-    whitepapers/
-    research-notes/
-    glossary/
-    references/
-  rendered surface/
-    sitemap.md
-    navigation.md
-    page-model.md
-    design-principles.md
-```
+Pallay MUST NOT require retained clickstream telemetry for traceability. Applications MAY choose no retention or privacy-preserving retention according to policy.
 
-Pallay should be able to consume this layout and produce a navigable static surface.
+Governance is optional globally. An experience claiming an authoritative state MUST bind that claim to its responsible authority and supporting decision facts.
 
-### 7. Whitepaper surface
+### Concurrency and time
 
-The Pallay documentation surface should include:
+Concurrency semantics MUST attach to a transition rather than to an entire product, record, or container. Accumulating evidence, exclusive linearization, and explicit commutative combination MUST NOT describe the same state-bearing transition simultaneously.
 
-```text
-docs/whitepapers/
-  README.md
-  pallay.md
-```
+Capture, validity, effective, observation, freshness, and decision time MUST remain distinguishable when the experience depends on those distinctions.
 
-`docs/whitepapers/pallay.md` should point to the canonical whitepaper in `content` instead of copying the full text by default.
+## Target contract
 
-If later tooling supports generated mirrors, the Pallay repo can include a generated or synchronized copy. Until then, the pointer avoids drift.
+A target MUST declare the capabilities and semantic ports it can bind. Before lowering, Pallay MUST be able to diagnose a target that cannot preserve required behavior.
 
-## Future RFC areas
+A target MUST NOT silently discard an authored authority, privacy, provenance, accessibility, temporal, relationship, or recovery requirement.
 
-Likely follow-on RFCs:
+Server and client placement MAY differ by target. That placement MUST NOT fork the canonical experience semantics.
 
-1. Page artifact and route registry
-2. Markdown/frontmatter adapter
-3. Static output adapter
-4. CLI command model
-5. Navigation derivation
-6. Link validation and source traceability
-7. Surface contracts
-8. Interaction model
-9. Action boundaries and evidence
-10. Pallay language syntax
+## V0.1 release contract
 
-The order matters. The first implementation should prove the content-to-page-to-route path before defining interaction syntax.
+Pallay v0.1 is scenario-broad and target-narrow.
+
+Pallay v0.1 MUST turn the fifteen design test-drive scenarios into an executable conformance corpus. An Incan author MUST be able to use Weave to construct experiences satisfying their recurring pressures, express the required consequences, bind Surface and Consequence, supply domain behavior behind typed ports, validate the target, lower the experience, and inspect the result.
+
+The initial target profiles are:
+
+- static web publication;
+- interactive browser application;
+- native desktop through Omerus.
+
+V0.1 MUST include representative real slices from Encero AI Workbench and Minutary and a cross-target Coconut reference. Pallay's complete website—including its homepage, documentation, RFCs, whitepapers, search, versioned content, and appropriate interactive examples—MUST be authored with Pallay and powered by Incan. A separate conventional marketing shell around Pallay-generated documentation does not satisfy this requirement.
+
+Pallay v0.1 does not need to supply every domain service behind those experiences. It MUST keep those dependencies explicit and typed.
+
+## Compatibility and migration
+
+Markdown, MkDocs Material, mdBook, browser frameworks, egui/eframe, and other ecosystems MAY be compatibility references or implementation substrates. They MUST NOT become Pallay's semantic source of truth.
+
+Existing Python documentation sites MAY remain regression oracles during migration. Byte-identical output is not required where Pallay preserves the intended information architecture, behavior, accessibility, and visual identity.
+
+## Diagnostics and inspection
+
+Pallay diagnostics SHOULD explain the semantic requirement that cannot be satisfied. “Target lacks secure storage for durable principal-private state” is preferred to an unqualified “component unsupported.”
+
+Inspection MUST be able to expose Surface, Consequence, Binding, delegation, target realization, and declared omission or degradation without relying on internal renderer details.
 
 ## Open questions
 
-- Should Pallay eventually mirror whitepapers from `content` into local generated docs?
-- Should route derivation be driven entirely by `canonical_slug`, or should `rendered surface/sitemap.md` also be authoritative?
-- What is the minimal Incan representation for a `Page` artifact?
-- How much Markdown parsing should be native versus delegated?
-- When should Pallay gain an interaction model beyond static pages?
+- What author-facing Incan vocabulary best expresses Surface, Consequence, and Binding?
+- Which relationship contract API preserves strong typing without proliferating unrelated graph systems?
+- What is the exact minimum Omerus target contract for v0.1?
+- Which conformance receipts or artifacts prove that a target preserved a woven experience?
 
 ## Decision
 
-Pallay's initial charter is accepted as:
-
-```text
-Pallay is the governed experience surface layer.
-It is built in Incan, with Incan, and for Incan.
-Its first implementation target is rendering canonical Markdown content into governed surface artifacts.
-The Pallay whitepaper is part of the project surface, but RFCs define implementation behavior.
-```
+Acceptance of this RFC establishes Pallay's charter, Weave's three-dimensional architecture, the ownership and target boundaries, typed semantic relationships, traceable-by-construction behavior with optional governance, and the scenario-broad, target-narrow v0.1 release direction.

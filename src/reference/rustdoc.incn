@@ -1,0 +1,151 @@
+"""A versioned Rustdoc producer adapter; all interpretation is authored in Incan."""
+from std.json import JsonValue
+from reference.metadata import required, string, array, number, flag, optional_text
+from reference.contract_records import ContractType, ContractMember, ContractDeclaration, ReferenceContract
+from targets.publication import digest_text
+
+
+def parts(value: JsonValue) -> Result[list[str], str]:
+    mut result: list[str] = []
+    for item in value.expect_array().map_err((error) => error.message())?:
+        result.append(item.expect_str().map_err((error) => error.message())?)
+    return Ok(result)
+
+
+pub def rustdoc_type(value: JsonValue, paths: JsonValue) -> Result[ContractType, str]:
+    """Retain borrow shape and lifetimes; reject unsupported shapes instead of guessing."""
+    for kind in ["primitive","resolved_path","borrowed_ref","slice","tuple","generic"]:
+        match value.get(kind):
+            None => pass
+            Some(item) =>
+                if kind == "primitive":
+                    return Ok(ContractType(kind="primitive",name=item.expect_str().map_err((error) => error.message())?))
+                if kind == "generic":
+                    return Ok(ContractType(kind="generic",name=item.expect_str().map_err((error) => error.message())?))
+                if kind == "borrowed_ref":
+                    return Ok(ContractType(kind="borrow",arguments=[rustdoc_type(required(item,"type")?,paths)?],lifetime=optional_text(item,"lifetime")?,mutable=flag(item,"is_mutable")?))
+                if kind == "slice":
+                    return Ok(ContractType(kind="slice",arguments=[rustdoc_type(item,paths)?]))
+                if kind == "tuple":
+                    mut values: list[ContractType] = []
+                    for child in item.expect_array().map_err((error) => error.message())?:
+                        values.append(rustdoc_type(child,paths)?)
+                    if len(values) == 0:
+                        return Ok(ContractType(kind="unit"))
+                    return Ok(ContractType(kind="tuple",arguments=values))
+                name = string(item,"path")?
+                path = required(paths,str(number(item,"id")?))?
+                identity = "rust::"+"::".join(parts(required(path,"path")?)?)
+                mut result = ContractType(kind="named",name=name,identity=identity)
+                if identity in ["rust::alloc::string::String","rust::std::string::String"]:
+                    result.kind = "primitive"
+                    result.name = "owned_text"
+                args = required(item,"args")?
+                if not args.is_null():
+                    angle = required(args,"angle_bracketed")?
+                    if len(array(angle,"constraints")?) != 0:
+                        return Err("Rustdoc: associated type constraints need a supported contract representation")
+                    for argument in array(angle,"args")?:
+                        if "lifetime" in argument.keys():
+                            result.arguments.append(ContractType(kind="lifetime",name=string(argument,"lifetime")?))
+                        else:
+                            result.arguments.append(rustdoc_type(required(argument,"type")?,paths)?)
+                return Ok(result)
+    return Err("Rustdoc: unsupported type shape: "+value.to_json().map_err((error) => error.message())?)
+
+
+def section_description(documentation: str, heading: str, name: str = "") -> str:
+    mut active = false
+    mut result: list[str] = []
+    for line in documentation.split("\n"):
+        if line.startswith("## "):
+            active = line[3:].strip() == heading
+        elif active:
+            if name == "":
+                result.append(line)
+            elif line.startswith("- `"+name+"`:"):
+                return line[len(name)+6:].strip()
+    return "\n".join(result).strip()
+
+
+pub def compile_rustdoc_contract(source: str, selected_paths: list[str], producer: str, source_digest: str) -> Result[ReferenceContract, str]:
+    """Adapt an explicitly selected public surface from Rustdoc JSON format 61.
+
+    The selection is fail-closed. Generics, non-Rust ABIs, variadics, tuple/data
+    variants, hidden fields and unsupported types are diagnosed for selected items.
+    The exact producer JSON remains a separate published resource.
+    """
+    root = JsonValue.parse(source).map_err((error) => error.message())?
+    if number(root,"format_version")? != 61:
+        return Err("Rustdoc: unsupported format version; this adapter requires 61")
+    index = required(root,"index")?
+    paths = required(root,"paths")?
+    mut contract = ReferenceContract(name="Incan and Rust")
+    for selected in selected_paths:
+        mut identifier = ""
+        for key in paths.keys():
+            path = required(paths,key)?
+            if "::".join(parts(required(path,"path")?)?) == selected:
+                if identifier != "":
+                    return Err("Rustdoc: ambiguous selected path: "+selected)
+                identifier = key
+        if identifier == "":
+            return Err("Rustdoc: selected public path is missing: "+selected)
+        item = required(index,identifier)?
+        if string(item,"visibility")? != "public":
+            return Err("Rustdoc: selected declaration is not public: "+selected)
+        span = required(item,"span")?
+        begin = array(span,"begin")?
+        name = string(item,"name")?
+        module = selected[0:len(selected)-len(name)-2]
+        docs = optional_text(item,"docs")?
+        mut declaration = ContractDeclaration(identity="rust::"+selected,name=name,module="rust::"+module,kind="",definition_language="rust",documentation=docs,source=string(span,"filename")?,source_line=begin[0].expect_int().map_err((error) => error.message())?,source_digest=source_digest,producer=producer,metadata_digest=digest_text(source))
+        inner = required(item,"inner")?
+        mut kind = ""
+        for key in ["function","struct","enum"]:
+            if key in inner.keys():
+                kind = key
+        if kind == "":
+            return Err("Rustdoc: unsupported selected declaration kind: "+selected)
+        body = required(inner,kind)?
+        generics = required(body,"generics")?
+        if len(array(generics,"params")?) != 0 or len(array(generics,"where_predicates")?) != 0:
+            return Err("Rustdoc: selected generic declaration needs a supported contract representation: "+selected)
+        declaration.kind = kind
+        if kind == "function":
+            header = required(body,"header")?
+            if string(header,"abi")? != "Rust" or flag(header,"is_const")?:
+                return Err("Rustdoc: selected ABI/const function is unsupported: "+selected)
+            declaration.is_async = flag(header,"is_async")?
+            declaration.is_unsafe = flag(header,"is_unsafe")?
+            signature = required(body,"sig")?
+            if flag(signature,"is_c_variadic")?:
+                return Err("Rustdoc: variadic functions are unsupported")
+            for input in array(signature,"inputs")?:
+                pair = input.expect_array().map_err((error) => error.message())?
+                if len(pair) != 2:
+                    return Err("Rustdoc: malformed parameter")
+                parameter_name = pair[0].expect_str().map_err((error) => error.message())?
+                declaration.parameters.append(ContractMember(name=parameter_name,shape=rustdoc_type(pair[1],paths)?,description=section_description(docs,"Parameters",parameter_name)))
+            output = required(signature,"output")?
+            if not output.is_null():
+                declaration.returns = rustdoc_type(output,paths)?
+            declaration.returns_description = section_description(docs,"Returns")
+        elif kind == "struct":
+            shape = required(required(body,"kind")?,"plain")?
+            if flag(shape,"has_stripped_fields")?:
+                return Err("Rustdoc: selected struct has hidden fields: "+selected)
+            for field_id in array(shape,"fields")?:
+                field = required(index,str(field_id.expect_int().map_err((error) => error.message())?))?
+                declaration.fields.append(ContractMember(name=string(field,"name")?,shape=rustdoc_type(required(required(field,"inner")?,"struct_field")?,paths)?,description=optional_text(field,"docs")?))
+        else:
+            if flag(body,"has_stripped_variants")?:
+                return Err("Rustdoc: selected enum has hidden variants: "+selected)
+            for variant_id in array(body,"variants")?:
+                variant = required(index,str(variant_id.expect_int().map_err((error) => error.message())?))?
+                variant_body = required(required(variant,"inner")?,"variant")?
+                if string(variant_body,"kind")? != "plain":
+                    return Err("Rustdoc: data-bearing variants need a supported contract representation")
+                declaration.variants.append(ContractMember(name=string(variant,"name")?,shape=ContractType(kind="unit"),description=optional_text(variant,"docs")?))
+        contract.declarations.append(declaration)
+    return Ok(contract)

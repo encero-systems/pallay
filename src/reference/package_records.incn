@@ -1,0 +1,39 @@
+"""Compiler-owned declaration identities and the public names that expose them."""
+from std.serde import json
+from reference.catalog_records import CatalogSymbol
+
+
+@derive(json)
+pub model PackageExport:
+    """One exposed name; its identity names the declaration, not its reexport location."""
+    pub name: str
+    pub identity: str
+
+
+@derive(json)
+pub model PackageNamespace:
+    """A checked namespace, including virtual namespace facades."""
+    pub path: str
+    pub exports: list[PackageExport]
+
+
+@derive(json)
+pub model PackageDeclaration:
+    """One canonical declaration with its source-module type bindings and public names."""
+    pub identity: str
+    pub module: str
+    pub symbol: CatalogSymbol
+    pub exposed_as: list[str] = []
+    pub type_bindings: Dict[str, str] = {}
+
+
+@derive(json)
+pub model ReferencePackage:
+    """A checked package index. Exact original metadata is published separately."""
+    pub name: str
+    pub version: str
+    pub producer: str
+    pub source_digest: str
+    pub metadata_digest: str
+    pub namespaces: list[PackageNamespace]
+    pub declarations: list[PackageDeclaration]

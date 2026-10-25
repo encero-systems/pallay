@@ -1,0 +1,262 @@
+"""Responsive documentation composition authored in Incan; no consumer script."""
+from core.surface import GeneratedFile
+from document.tree import render_tree, content
+from markdown.records import DocsSearchHit, DocsSite, DocsPage, DocsAsset, MarkdownPage
+from markdown.site import docs_index_json
+from targets.web import escape, quote
+from reference.catalog_layout import render_catalog_layout
+
+
+pub def documentation_styles() -> str:
+    return '''
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 110px; }
+body {
+  margin: 0;
+  --paper: #080909; --canvas: #111312; --ink: #dedad1; --heading: #f1e1c5;
+  --control-rule: #62655c; --muted: #aaa99f; --rule: #302e29; --accent: #ff7900; --tint: #21180e;
+  --teal: #3ad2c5; --coral: #ff8074; --violet: #c0a1ff; --blue: #72b3ff;
+  --code-keyword: var(--violet); --code-string: var(--teal); --code-name: var(--blue);
+  --code-number: #ffb15d; --code-comment: #a5aa9e;
+  background: var(--paper); color: var(--ink);
+  font: 16px/1.8 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color-scheme: dark;
+}
+a { color: var(--accent); text-underline-offset: 4px; text-decoration-thickness: 1px; }
+a:hover { text-decoration-thickness: 2px; }
+::selection { background: var(--accent); color: var(--paper); }
+button, input, select { font: inherit; }
+a:focus-visible, input:focus-visible, label:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 5px; }
+.skip { position: absolute; left: 24px; top: -90px; background: var(--paper); padding: 12px; z-index: 10; }
+.skip:focus { top: 8px; }
+.topbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 24px; padding: 14px 38px; min-height: 86px; background: var(--paper); border-bottom: 1px solid var(--rule); }
+.brand { font: 38px/1 Baskerville, Georgia, "Times New Roman", serif; letter-spacing: -1.5px; color: var(--heading); text-decoration: none; padding-bottom: 4px; }
+.brand:hover { text-decoration: none; }
+.topbar .caption, .eyebrow, .sidebar h2, .toc>p { font: 10px/1.5 ui-monospace, "SFMono-Regular", Consolas, monospace; letter-spacing: .13em; text-transform: uppercase; }
+.topbar .caption { border-left: 1px solid var(--rule); padding-left: 24px; color: var(--muted); }
+.search { margin-left: auto; display: flex; gap: 8px; }
+.search input { width: 260px; color: var(--ink); background: var(--canvas); border: 1px solid var(--control-rule); border-radius: 4px; padding: 8px 12px; font-size: 13px; }
+.search input::placeholder { color: var(--muted); opacity: 1; }
+.search button { background: var(--accent); color: var(--paper); border: 1px solid var(--accent); border-radius: 4px; padding: 7px 17px; font-size: 12px; font-weight: 650; cursor: pointer; }
+.search button:hover { filter: brightness(1.12); }
+.nav-toggle, .nav-trigger { display: none; }
+.layout { display: grid; grid-template-columns: 255px minmax(0,820px) 205px; justify-content: center; max-width: 1400px; margin: auto; min-height: calc(100vh - 86px); }
+.sidebar { padding: 38px 24px 28px; position: sticky; top: 86px; max-height: calc(100vh - 86px); overflow: auto; border-right: 1px solid var(--rule); align-self: start; scrollbar-color: var(--rule) transparent; scrollbar-width: thin; }
+.sidebar h2 { color: var(--muted); margin: 30px 0 12px 12px; }
+.sidebar h2:first-child { margin-top: 0; }
+.sidebar a { display: block; color: var(--muted); text-decoration: none; padding: 8px 11px; margin: 2px 0; border-left: 2px solid transparent; font-size: 12px; line-height: 1.55; }
+.sidebar a:hover { color: var(--heading); background: var(--canvas); }
+.sidebar a[aria-current=page] { color: var(--accent); background: var(--tint); border-left-color: var(--accent); font-weight: 650; }
+.reading { padding: 48px 52px 80px; min-width: 0; }
+.eyebrow { color: var(--accent); margin-bottom: 22px; }
+h1, h2 { color: var(--heading); font-family: Baskerville, Georgia, "Times New Roman", serif; font-weight: 400; }
+h1 { font-size: 46px; line-height: 1.12; letter-spacing: -1.6px; margin: 0 0 32px; text-wrap: balance; }
+h2 { font-size: 30px; line-height: 1.25; letter-spacing: -.7px; margin: 48px 0 20px; }
+h3 { color: var(--heading); font-size: 18px; line-height: 1.4; margin: 30px 0 14px; font-weight: 600; }
+.markdown p { margin: 18px 0; }
+.markdown strong { color: var(--heading); font-weight: 650; }
+.markdown li { margin: 7px 0; }
+.markdown ul, .markdown ol { padding-left: 24px; }
+.markdown li::marker { color: var(--muted); }
+.markdown hr { border: 0; border-top: 1px solid var(--rule); margin: 38px 0; }
+.markdown table { border-collapse: collapse; width: 100%; font-size: 13px; display: block; overflow: auto; margin: 26px 0; }
+.markdown th, .markdown td { padding: 11px 14px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.markdown th { color: var(--heading); background: var(--canvas); text-align: left; font-weight: 600; border-top: 1px solid var(--rule); }
+.markdown blockquote { margin: 28px 0; padding: 2px 22px; border-left: 2px solid var(--accent); color: var(--heading); font: 23px/1.5 Baskerville, Georgia, "Times New Roman", serif; }
+code { font: 12px/1.8 ui-monospace, "SFMono-Regular", Consolas, monospace; color: var(--heading); background: var(--canvas); border-radius: 3px; padding: 3px 6px; overflow-wrap: anywhere; }
+pre { overflow: auto; background: var(--canvas); border: 1px solid var(--rule); border-radius: 5px; padding: 22px 24px; margin: 24px 0; }
+pre code { padding: 0; background: none; white-space: pre; overflow-wrap: normal; }
+img { max-width: 100%; height: auto; }
+.markdown>p>img { display: block; border: 1px solid var(--rule); border-radius: 4px; margin: 28px 0; }
+figure.diagram { margin: 30px 0; overflow-x: auto; border: 1px solid var(--rule); border-radius: 5px; background: #f6f8fa; }
+figure.diagram img { display: block; max-width: none; }
+figure.diagram figcaption { padding: 12px 18px; background: var(--canvas); border-top: 1px solid var(--rule); color: var(--muted); font-size: 11px; }
+.admonition { border: 1px solid var(--rule); border-left: 2px solid var(--blue); background: var(--canvas); border-radius: 4px; padding: 12px 20px; margin: 26px 0; font-size: 14px; }
+.admonition.warning, .admonition.danger { border-left-color: var(--coral); }
+.admonition.tip { border-left-color: var(--teal); }
+.admonition-title, summary { color: var(--heading); font-weight: 600; cursor: pointer; }
+.admonition-title { margin: 4px 0!important; }
+.admonition details { margin: 12px 0; }
+.content-tabs { display: grid; grid-template-columns: repeat(auto-fit,minmax(100px,1fr)); margin: 26px 0; border: 1px solid var(--rule); border-radius: 5px; overflow: hidden; }
+.content-tab { display: contents; }
+.content-tab input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.content-tab label { grid-row: 1; padding: 11px 18px; text-align: center; cursor: pointer; border-bottom: 2px solid transparent; font-size: 12px; background: var(--canvas); color: var(--muted); }
+.content-tab input:checked+label { border-bottom-color: var(--accent); color: var(--accent); font-weight: 650; }
+.content-tab input:focus-visible+label { outline: 2px solid var(--accent); outline-offset: -4px; }
+.tab-panel { display: none; grid-column: 1/-1; grid-row: 2; padding: 10px 22px; }
+.content-tab input:checked~.tab-panel { display: block; }
+.toc { position: sticky; top: 86px; align-self: start; max-height: calc(100vh - 86px); overflow: auto; padding: 44px 22px; font-size: 11px; }
+.toc>p { color: var(--heading); margin: 4px 0 20px; }
+.toc a { display: block; color: var(--muted); text-decoration: none; padding: 6px 0; line-height: 1.6; }
+.toc a:hover { color: var(--accent); }
+.toc .depth-3 { padding-left: 12px; }
+.page-end { border-top: 1px solid var(--rule); display: flex; gap: 24px; justify-content: space-between; margin-top: 52px; padding-top: 24px; font-size: 12px; }
+.provenance { margin-top: 48px; padding-top: 22px; font-size: 10px; color: var(--muted); border-top: 1px solid var(--rule); }
+.provenance a { color: var(--muted); }
+.api-declaration { padding-bottom: 12px; border-bottom: 1px solid var(--rule); }
+.api-declaration h2 { overflow-wrap: anywhere; }
+.reference-origin { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.api-reference details pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; }
+.table-scroll { max-width: 100%; overflow-x: auto; }
+.theme { border: 0; border-top: 1px solid var(--rule); margin: 28px 0 0; padding: 20px 10px 0; font-size: 10px; accent-color: var(--accent); }
+.theme legend { color: var(--muted); padding: 0 5px; }
+.theme label { margin-right: 7px; cursor: pointer; }
+.results { list-style: none; padding: 0; }
+.results li { border-bottom: 1px solid var(--rule); padding: 22px 0; }
+.results h2 { font-size: 25px; margin: 0 0 10px; }
+.results p { font-size: 14px; color: var(--muted); }
+.diagnostic { font-size: 12px; border: 1px solid var(--rule); border-left: 2px solid var(--accent); padding: 12px 16px; margin: 18px 0; }
+.tok-keyword { color: var(--code-keyword); }
+.tok-string { color: var(--code-string); }
+.tok-comment { color: var(--code-comment); }
+.tok-number { color: var(--code-number); }
+.tok-name { color: var(--code-name); }
+.code-language { display: block; font: 10px ui-monospace, monospace; color: var(--muted); text-transform: uppercase; letter-spacing: .1em; margin-bottom: 12px; }
+body:has(#theme-light:checked) { --paper: #fcfaf5; --canvas: #f2efe8; --ink: #33332f; --heading: #242721; --control-rule: #7e8277; --muted: #62645c; --rule: #d8d6cc; --accent: #a84400; --tint: #f7e9d8; --blue: #2166a6; --teal: #147569; --coral: #ae3430; --violet: #713b9c; --code-number: #954600; --code-comment: #64705e; color-scheme: light; }
+@media (prefers-color-scheme: light) { body:has(#theme-auto:checked) { --paper: #fcfaf5; --canvas: #f2efe8; --ink: #33332f; --heading: #242721; --control-rule: #7e8277; --muted: #62645c; --rule: #d8d6cc; --accent: #a84400; --tint: #f7e9d8; --blue: #2166a6; --teal: #147569; --coral: #ae3430; --violet: #713b9c; --code-number: #954600; --code-comment: #64705e; color-scheme: light; } }
+@media (max-width: 1150px) { .layout { grid-template-columns: 220px minmax(0,1fr); } .toc { display: none; } .reading { padding: 40px 36px 64px; } .topbar { padding-inline: 26px; } }
+@media (max-width: 760px) {
+ .topbar { padding: 15px 22px; flex-wrap: wrap; gap: 14px; min-height: 0; }
+ .brand { font-size: 34px; } .topbar .caption { margin-right: auto; border-left: 0; padding-left: 0; font-size: 9px; }
+ .search { width: 100%; margin: 0; } .search input { width: 100%; min-width: 0; }
+ .nav-toggle { display: block; position: absolute; width: 1px; height: 1px; opacity: 0; }
+ .nav-trigger { display: inline-flex; padding: 5px 10px; font-size: 11px; border: 1px solid var(--control-rule); border-radius: 4px; color: var(--heading); cursor: pointer; }
+ .nav-toggle:focus-visible+.nav-trigger { outline: 2px solid var(--accent); outline-offset: 3px; }
+ .nav-toggle:checked+.nav-trigger { border-color: var(--accent); color: var(--accent); }
+ .layout { display: block; } .sidebar { display: none; position: static; max-height: 55vh; padding: 24px 22px; border-bottom: 1px solid var(--rule); border-right: 0; }
+ body:has(#doc-nav:checked) .sidebar { display: block; }
+ .reading { padding: 32px 24px 56px; } h1 { font-size: 38px; letter-spacing: -1.1px; } h2 { font-size: 28px; margin-top: 38px; }
+ .eyebrow { margin-bottom: 18px; } pre { padding: 18px; } .page-end { flex-wrap: wrap; }
+}
+.inc-book-progress { margin: 24px 0 32px; padding: 16px 0; border-block: 1px solid var(--rule); }
+.inc-book-progress__meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--muted); }
+.inc-book-progress__meta strong { color: var(--heading); }
+.inc-book-progress progress { display: block; width: 100%; height: 4px; margin-top: 14px; border: 0; background: var(--rule); accent-color: var(--accent); }
+.inc-book-progress progress::-webkit-progress-bar { background: var(--rule); }
+.inc-book-progress progress::-webkit-progress-value { background: var(--accent); }
+.inc-book-progress progress::-moz-progress-bar { background: var(--accent); }
+.inc-chapter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px; margin: 28px 0; }
+.inc-chapter-link { display: flex; align-items: baseline; gap: 16px; padding: 16px; border: 1px solid var(--rule); border-radius: 4px; text-decoration: none; background: var(--canvas); }
+.inc-chapter-link b { font: 12px ui-monospace, monospace; color: var(--accent); }
+.inc-chapter-link span { color: var(--heading); }
+.inc-chapter-link:hover { border-color: var(--accent); }
+.book-panel { margin: 28px 0; padding: 20px 24px; border: 1px solid var(--rule); border-left: 2px solid var(--blue); border-radius: 4px; background: var(--canvas); }
+.book-panel h3 { margin-top: 0; font: 600 14px -apple-system, BlinkMacSystemFont, sans-serif; }
+.book-solution { border-left-color: var(--violet); }
+.book-solution summary { color: var(--violet); }
+.book-complete { border-left-color: var(--teal); }
+.book-complete h3::before { content: "✓ "; color: var(--teal); }
+.inc-prev-next { display: flex; justify-content: space-between; gap: 24px; margin-top: 48px; padding-top: 24px; border-top: 1px solid var(--rule); }
+.inc-prev-next a { flex: 1; text-decoration: none; }
+.inc-prev-next a:last-child { text-align: right; }
+.inc-prev-next small, .inc-prev-next strong { display: block; }
+.inc-prev-next small { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+.code-example { margin: 24px 0; border: 1px solid var(--rule); border-radius: 4px; overflow: hidden; }
+.code-example figcaption { padding: 8px 20px; font: 12px ui-monospace, monospace; color: var(--muted); border-bottom: 1px solid var(--rule); }
+.code-example pre { margin: 0; border: 0; border-radius: 0; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+@media print { .sidebar, .toc, .topbar, .theme { display: none; } .layout { display: block; } .reading { padding: 0; } body { --paper: #fff; --canvas: #f5f5f5; --ink: #111; --heading: #000; --muted: #333; --rule: #bbb; --accent: #963c00; --code-keyword: #633187; --code-string: #196a4e; --code-name: #14578c; --code-number: #8c4500; --code-comment: #555; background: #fff; color: #111; color-scheme: light; } pre { white-space: pre-wrap; } figure.diagram img { max-width: 100%; } }
+'''
+
+
+def header(site: DocsSite, live_search: bool) -> str:
+    mut search = '<a href="'+site.config.base+'search/">Search index</a>'
+    if live_search:
+        search = '<form class="search" action="'+site.config.base+'search" method="get" role="search"><input type="search" name="q" placeholder="Search documentation" aria-label="Search documentation" required><button>Search</button></form>'
+    return '<a class="skip" href="#main-content">Skip to content</a><header class="topbar"><a class="brand" href="'+site.config.base+'">pallay</a><span class="caption">Documentation</span><input class="nav-toggle" id="doc-nav" type="checkbox" aria-label="Show documentation navigation"><label class="nav-trigger" for="doc-nav">Contents</label>'+search+'</header>'
+
+
+def navigation(site: DocsSite, active: int) -> str:
+    mut nav = ""
+    mut section = ""
+    mut book = false
+    if active >= 0:
+        book = site.pages[active].source.profile == "incan-book"
+    if book:
+        nav += '<a href="'+site.config.base+'docs/documentation/">← Pallay documentation</a>'
+    for i in range(len(site.pages)):
+        page = site.pages[i]
+        if book and page.source.profile != "incan-book":
+            continue
+        if not book and page.source.profile == "incan-book" and page.source.route != "incan-book/":
+            continue
+        if page.source.section != section:
+            section = page.source.section
+            nav += '<h2>'+escape(section)+'</h2>'
+        mut current = ""
+        if i == active:
+            current = ' aria-current="page"'
+        nav += '<a href="'+site.config.base+page.source.route+'"'+current+'>'+escape(page.document.metadata.title)+'</a>'
+    return '<nav class="sidebar" aria-label="Documentation">'+nav+'''<fieldset class="theme"><legend>Appearance</legend><input id="theme-auto" type="radio" name="theme"><label for="theme-auto">System</label><input id="theme-light" type="radio" name="theme"><label for="theme-light">Light</label><input id="theme-dark" type="radio" name="theme" checked><label for="theme-dark">Dark</label></fieldset></nav>'''
+
+
+def shell(site: DocsSite, title: str, body: str, active: int, toc: str = "", live_search: bool = false) -> str:
+    return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+escape(title)+' · '+escape(site.config.name)+'</title><meta name="description" content="'+escape(site.config.description)+'"><style>'+documentation_styles()+'</style></head><body>'+header(site,live_search)+'<div class="layout">'+navigation(site,active)+'<main class="reading" id="main-content">'+body+'<footer class="provenance">Created with Pallay. Powered by Incan. Development documentation profile.<br><a href="'+site.config.base+'receipt.json">Publication receipt</a> · <a href="'+site.config.base+'search-index.json">Search data</a></footer></main><aside class="toc" aria-label="On this page"><p>On this page</p>'+toc+'</aside></div></body></html>'
+
+
+pub def docs_navigation(site: DocsSite) -> DocsSite:
+    """Project navigation facts once; page rendering must not copy every document body."""
+    mut pages: list[DocsPage] = []
+    for page in site.pages:
+        document = MarkdownPage(origin=page.document.origin,root=content(""),metadata=page.document.metadata,headings=page.document.headings,text="")
+        pages.append(DocsPage(source=page.source,document=document,digest=page.digest))
+    no_assets: list[DocsAsset] = []
+    return DocsSite(config=site.config,pages=pages,diagnostics=site.diagnostics,assets=no_assets)
+
+
+pub def render_docs_page(site: DocsSite, index: int, live_search: bool = false) -> str:
+    """Render one page; bulk consumers should reuse `docs_navigation` with `render_docs_document`."""
+    return render_docs_document(site.pages[index],docs_navigation(site),index,live_search)
+
+
+pub def render_docs_document(page: DocsPage, site: DocsSite, index: int, live_search: bool = false) -> str:
+    """Render the current document using a compact site projection for surrounding navigation."""
+    classes = page.document.root.attributes.get("class").unwrap_or("").split(" ")
+    if "reference-catalog" in classes or "reference-inspection" in classes:
+        return render_catalog_layout(page.document.metadata.title,page.document.root,documentation_styles(),live_search)
+    mut toc = ""
+    for heading in page.document.headings:
+        if heading.level >= 2 and heading.level <= 3:
+            toc += '<a class="depth-'+str(heading.level)+'" href="#'+escape(heading.id)+'">'+escape(heading.title)+'</a>'
+    mut body = '<div class="eyebrow">'+escape(page.source.section)+'</div>'+render_tree(page.document.root)
+    if page.source.profile == "incan-book":
+        return shell(site,page.document.metadata.title,body,index,toc,live_search)
+    body += '<nav class="page-end" aria-label="Previous and next pages">'
+    if index > 0:
+        previous = site.pages[index-1]
+        body += '<a href="'+site.config.base+previous.source.route+'">← '+escape(previous.document.metadata.title)+'</a>'
+    if index+1 < len(site.pages):
+        following = site.pages[index+1]
+        body += '<a href="'+site.config.base+following.source.route+'">'+escape(following.document.metadata.title)+' →</a>'
+    body += '</nav>'
+    return shell(site,page.document.metadata.title,body,index,toc,live_search)
+
+
+pub def render_docs_search(site: DocsSite, query: str, hits: list[DocsSearchHit], live_search: bool = true) -> str:
+    mut body = '<h1>Search documentation</h1>'
+    if live_search:
+        body += '<p>'+str(len(hits))+' results for <strong>'+escape(query)+'</strong>. All query terms must match; titles and headings rank higher.</p><ul class="results">'
+        for hit in hits:
+            body += '<li><h2><a href="'+escape(hit.route)+'">'+escape(hit.title)+'</a></h2><p>'+escape(hit.excerpt)+'</p></li>'
+        body += '</ul>'
+    else:
+        body += '<p>This static build includes a browsable index and search data. Use your browser’s Find command here. Ranked search runs in the Incan preview; offline browser search is a separate target capability.</p><ul class="results">'
+        for page in site.pages:
+            body += '<li><h2><a href="'+site.config.base+page.source.route+'">'+escape(page.document.metadata.title)+'</a></h2><p>'+escape(page.document.metadata.description)+'</p>'
+            for heading in page.document.headings:
+                if heading.level > 1:
+                    body += '<a href="'+site.config.base+page.source.route+'#'+escape(heading.id)+'">'+escape(heading.title)+'</a> · '
+            body += '</li>'
+        body += '</ul>'
+    return shell(site,"Search",body,-1,"",live_search)
+
+
+pub def docs_files(site: DocsSite) -> list[GeneratedFile]:
+    mut files: list[GeneratedFile] = []
+    navigation_index = docs_navigation(site)
+    for index in range(len(site.pages)):
+        files.append(GeneratedFile(path=site.pages[index].source.route+"index.html",content=render_docs_document(site.pages[index],navigation_index,index)))
+    files.append(GeneratedFile(path="search/index.html",content=render_docs_search(navigation_index,"",[],false)))
+    files.append(GeneratedFile(path="search-index.json",content=docs_index_json(site)))
+    files.append(GeneratedFile(path="diagnostics.json",content='{"diagnostics":['+",".join([quote(item) for item in site.diagnostics])+']}'))
+    return files

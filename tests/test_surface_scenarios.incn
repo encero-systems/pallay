@@ -1,0 +1,220 @@
+"""Behavior tests for Pallay's second-flight surface contract probes."""
+
+from std.testing import assert_eq, assert_false, assert_true
+from core.experience_contract import (
+    ConcurrencySemantic,
+    ExecutionPlacement,
+    OutcomeKind,
+    StateRole,
+    inspect_projection_plan,
+)
+from lab.surface_scenarios import (
+    collaborative_notebook_probe,
+    deep_offline_inspection_probe,
+    documentation_publication_probe,
+    incql_live_dashboard_probe,
+    minutary_capture_probe,
+    run_incql_live_dashboard,
+    run_minutary_local_capture,
+    second_flight_inspection,
+    workbench_package_probe,
+)
+
+
+def test_six_second_flight_contracts_compile_without_diagnostics() -> None:
+    """Every approved surface should satisfy the common contract before integration work."""
+    # -- Arrange --
+    probes = [minutary_capture_probe(), incql_live_dashboard_probe(), workbench_package_probe(), collaborative_notebook_probe(), documentation_publication_probe(), deep_offline_inspection_probe()]
+
+    # -- Act --
+    mut diagnostic_count = 0
+    for probe in probes:
+        diagnostic_count = diagnostic_count + len(probe.compiled.diagnostics)
+
+    # -- Assert --
+    assert_eq(diagnostic_count, 0, "second-flight contracts should satisfy the currently declared invariants")
+
+
+def test_minutary_contract_remains_local_without_a_server() -> None:
+    """Local capture should not acquire a backend merely because Pallay can plan one."""
+    # -- Arrange --
+    probe = minutary_capture_probe()
+
+    # -- Act --
+    mut report = ""
+    for plan in probe.plans:
+        report = report + inspect_projection_plan(plan)
+
+    # -- Assert --
+    assert_true(report.contains("[local-process]"), "native work should remain in the local process")
+    assert_false(report.contains("[server]"), "local capture should not invent a server")
+    assert_false(report.contains("[external-authority]"), "local capture should not invent an external authority")
+
+
+def test_minutary_unavailable_capability_claims_no_capture_or_save() -> None:
+    """Capability loss should produce recovery guidance without manufacturing sensitive facts."""
+    # -- Arrange --
+
+    # -- Act --
+    run = run_minutary_local_capture(false)
+
+    # -- Assert --
+    assert_true(run.outcome == OutcomeKind.Rejected, "unavailable clipboard access should be rejected")
+    assert_eq(len(run.facts), 0, "failed capture should create no clip fact")
+    assert_true(run.visible_state.contains("manual_input"), "projection should expose a recovery option")
+
+
+def test_minutary_capture_recovers_only_committed_local_state() -> None:
+    """Restart recovery should refer to the committed revision without tracing captured contents."""
+    # -- Arrange --
+
+    # -- Act --
+    run = run_minutary_local_capture(true)
+    mut trace = ""
+    for event in run.trace:
+        trace = trace + event.detail
+
+    # -- Assert --
+    assert_true(run.outcome == OutcomeKind.Accepted, "available local capture should complete")
+    assert_true(run.visible_state.contains("recovered=true"), "saved revision should survive restart")
+    assert_true(_contains(run.facts, "remote-copy:none"), "serverless behavior should remain inspectable")
+    assert_false(trace.contains("captured-content="), "trace should not retain the sensitive payload")
+
+
+def test_live_dashboard_revises_visible_query_state_when_late_data_arrives() -> None:
+    """A late fact should produce a new IncQL revision rather than rewriting observed history."""
+    # -- Arrange --
+
+    # -- Act --
+    run = run_incql_live_dashboard()
+
+    # -- Assert --
+    assert_eq(len(run.facts), 2, "both observed query revisions should remain available")
+    assert_true(run.facts[0].contains("revision=41"), "initial observation should remain in history")
+    assert_true(run.facts[1].contains("revision=42"), "late data should create a revised observation")
+    assert_true(run.visible_state.contains("freshness=revised-at-10:02"), "projection should label revised freshness")
+    assert_true(run.decisions[0].contains("query_revision=42"), "governed action should bind the exact query revision")
+
+
+def test_live_dashboard_separates_query_filter_and_command_placement() -> None:
+    """One browser target should place its three interactions according to their actual owners."""
+    # -- Arrange --
+    probe = incql_live_dashboard_probe()
+
+    # -- Act --
+    observe = inspect_projection_plan(probe.plans[0])
+    filter_view = inspect_projection_plan(probe.plans[1])
+    acknowledge = inspect_projection_plan(probe.plans[2])
+
+    # -- Assert --
+    assert_true(
+        observe.contains("execution [server] dashboard.application"),
+        "query observation should cross the server",
+    )
+    assert_true(
+        filter_view.contains("execution [client] dashboard.application"),
+        "view filtering should remain client-local",
+    )
+    assert_true(
+        acknowledge.contains("authorization [server] operations.service"),
+        "operational decision should remain server-authoritative",
+    )
+
+
+def test_workbench_keeps_candidate_and_hees_admission_state_distinct() -> None:
+    """Workbench may author candidates while Hees.ai alone owns admitted Package state."""
+    # -- Arrange --
+    probe = workbench_package_probe()
+
+    # -- Act --
+    candidate = probe.compiled.contract.states[1]
+    admitted = probe.compiled.contract.states[2]
+    admission_plan = inspect_projection_plan(probe.plans[2])
+
+    # -- Assert --
+    assert_true(candidate.role == StateRole.Provisional, "Workbench output should remain a candidate")
+    assert_true(admitted.role == StateRole.Authoritative, "admitted Package should be authoritative")
+    assert_eq(admitted.authority, "hees.admission", "Hees.ai should remain the admission authority")
+    assert_true(admission_plan.contains("[external-authority]"), "admission should cross the Hees boundary")
+
+
+def test_collaborative_notebook_composes_concurrency_per_transition() -> None:
+    """Editing, presence, and conflict resolution should not share one misleading merge mode."""
+    # -- Arrange --
+    probe = collaborative_notebook_probe()
+
+    # -- Act --
+    append = probe.compiled.contract.interactions[0]
+    presence = probe.compiled.contract.interactions[1]
+    resolve = probe.compiled.contract.interactions[2]
+
+    # -- Assert --
+    assert_true(append.concurrency == ConcurrencySemantic.AccumulatingEvidence, "edit operations should accumulate")
+    assert_true(presence.concurrency == ConcurrencySemantic.CommutativeCombination, "presence should combine safely")
+    assert_true(
+        resolve.concurrency == ConcurrencySemantic.ExclusiveLinearization,
+        "one resolution should become authoritative",
+    )
+    assert_true(
+        _contains(probe.deferred, "causal identity"),
+        "operation causality should remain an explicit contract gap",
+    )
+
+
+def test_documentation_publication_requires_no_omerus_runtime() -> None:
+    """Static publication should use local build and external publish authority without runtime mechanics."""
+    # -- Arrange --
+    probe = documentation_publication_probe()
+
+    # -- Act --
+    build = inspect_projection_plan(probe.plans[1])
+    publish = inspect_projection_plan(probe.plans[2])
+    report = build + publish
+
+    # -- Assert --
+    assert_true(build.contains("execution [local-process]"), "publication build should remain local")
+    assert_true(
+        publish.contains("authorization [external-authority] publication.authority"),
+        "publication should use its authority",
+    )
+    assert_false(report.contains("Omerus"), "static publication should not require an interactive runtime")
+
+
+def test_deep_offline_probe_exposes_replay_as_a_structural_gap() -> None:
+    """Required evidence may name replay fields without pretending the contract models replay yet."""
+    # -- Arrange --
+    probe = deep_offline_inspection_probe()
+
+    # -- Act --
+    synchronize = probe.compiled.contract.interactions[2]
+    unknown = probe.compiled.contract.states[1]
+
+    # -- Assert --
+    assert_true(_contains(synchronize.required_evidence, "idempotency_key"), "sync should require a stable replay key")
+    assert_true(_contains(synchronize.required_evidence, "attempt_id"), "sync attempts should remain distinguishable")
+    assert_true(unknown.role == StateRole.Unknown, "lost response should remain representable as unknown")
+    assert_true(probe.findings[0].contains("does not model"), "probe should disclose the structural limitation")
+
+
+def test_second_flight_report_keeps_every_surface_visible() -> None:
+    """The executable report should make all six probes and both deep runs reviewable together."""
+    # -- Arrange --
+
+    # -- Act --
+    report = second_flight_inspection()
+
+    # -- Assert --
+    assert_true(report.contains("minutary-local-capture"), "report should include Minutary")
+    assert_true(report.contains("incql-live-dashboard"), "report should include the IncQL dashboard")
+    assert_true(report.contains("workbench-package-editor"), "report should include Workbench")
+    assert_true(report.contains("collaborative-notebook"), "report should include collaboration")
+    assert_true(report.contains("documentation-publication"), "report should include static documentation")
+    assert_true(report.contains("deep-offline-inspection"), "report should include deep offline inspection")
+
+
+def _contains(values: list[str], needle: str) -> bool:
+    """Return whether a string list contains one exact value."""
+    for value in values:
+        if value == needle:
+            return true
+    return false

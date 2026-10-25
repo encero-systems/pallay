@@ -1,240 +1,59 @@
-# Pallay RFC 002: Content Binding Syntax
+# Pallay RFC 002: Executable Projection Bindings
 
 - **Status:** Draft
-- **Created:** 2026-04-28
+- **Created:** 2026-10-20
 - **Author(s):** Danny Meijer
-- **Related:** Pallay RFC 000, Pallay RFC 001
+- **Related:** Pallay RFC 000, RFC 001, RFC 003, RFC 014, RFC 016
 - **Issue:** -
 - **RFC PR:** -
-- **Written against:** Incan v0.2 direction
+- **Parent issue:** -
+- **Written against:** Incan 0.5.1; semantic model v2
 - **Shipped in:** -
 
 ## Summary
 
-This RFC defines the proposed syntax shape for binding canonical content into Pallay surfaces.
-
-Pallay should be able to consume Markdown/frontmatter content, validate required metadata, derive page artifacts, and route content without making the rendered surface the source of truth.
+Binding connects authored Surface to Consequence. Executable projection bindings provide a typed implementation of local state reads, gesture payloads, state assignments and presentation. The broader binding contract also includes artifact observations, authorities, operations and outcomes; unsupported relationships must fail target validation rather than being recast as local state.
 
 ## Core model
 
-Content binding turns source content into typed surface artifacts:
-
 ```text
-content source
-  -> collection
-  -> content item
-  -> page artifact
-  -> route
+Surface affordance -> EventBinding -> semantic flow -> executable Transition
+State expressions -> Presentation -> Surface property
 ```
-
-The content source owns content. Pallay owns the projection.
-
-## Motivation
-
-The first practical Pallay target is rendering canonical Markdown content. That requires more than recursively converting files into pages. The surface needs typed metadata, route validation, collection membership, navigation derivation, and source traceability.
-
-If content binding is left implicit, route logic, metadata requirements, navigation rules, and page construction will drift into renderer glue.
-
-## Goals
-
-- Define content sources as explicit artifacts.
-- Define required frontmatter.
-- Define collections over content.
-- Define page generation from content items.
-- Preserve source traceability.
-- Keep content canonical and rendered output derived.
-
-## Non-goals
-
-- Define a Markdown parser implementation.
-- Define the full content schema language.
-- Define renderer output.
-- Define styling.
-- Define interactive behavior.
-- Define semantic ownership of content meaning.
 
 ## Guide-level explanation
 
-### Content source declaration
+Authors declare `StateField` values and `Transition` assignments in Incan, then connect nodes with `EventBinding` and `Presentation`. `experience(...)` derives a local session-only semantic contract. Applications with richer requirements must provide explicit `ExperienceContractV2` semantics and an appropriate target implementation.
 
-A content source identifies where content comes from and what metadata it must provide.
-
-Illustrative syntax:
-
-```incan
-content_source DocsContent from "./content" {
-    require title: str
-    require status: str
-    require audience: str
-    require category: str
-    require canonical_slug: str
-}
-```
-
-The source path is illustrative. The key idea is that content metadata requirements are declared before rendering.
-
-### Collection declaration
-
-A collection groups content items by path, metadata, or both.
-
-Illustrative syntax:
-
-```incan
-collection Whitepapers from DocsContent {
-    include "whitepapers/**/*.md"
-    where .category == "whitepaper"
-}
-```
-
-Collections should produce typed content items with validated metadata and body content.
-
-### Page generation
-
-Pages may be generated from content items.
-
-Illustrative syntax:
-
-```incan
-pages WhitepaperPages from Whitepapers as paper {
-    route = paper.canonical_slug
-    title = paper.title
-    layout = ArticleLayout
-
-    region body {
-        markdown paper.body
-    }
-}
-```
-
-The generated page should preserve the content source path and metadata.
-
-### Explicit page binding
-
-A page may bind to one content item explicitly.
-
-Illustrative syntax:
-
-```incan
-page SystemModel {
-    from DocsContent.item("system-model/encero-system-model.md")
-
-    route = content.canonical_slug
-    title = content.title
-
-    region body {
-        markdown content.body
-    }
-}
-```
-
-The `content` binding name is illustrative. The final grammar may choose another form.
+Expressions are typed data, not strings containing code. The initial vocabulary includes literals, state, payload, equality, conditional choice, negation, integer addition, text concatenation and readonly authored lookup facts. Components may build and reuse these expressions through normal Incan functions.
 
 ## Reference-level explanation
 
-### 1. Content source
+- Every state field must have exactly one corresponding semantic state declaration with the same scalar type. Initial values must satisfy that type.
+- Session-local browser state must not claim durable or cross-device recovery.
+- Every executable transition must bind a named semantic flow. Every assignment must be permitted by a projection effect in that flow; every such effect must have an assignment.
+- Domain observations, candidates, decisions, capabilities and ports require explicit adapters. The initial executable browser profile must reject these when no adapter exists.
+- An expression must validate all branches, references, operator arities and types before lowering. A payload reference is invalid in a presentation, since no event exists there.
+- Event payload expressions are checked against the target gesture's input type and the transition's declared payload type. Initial value-control gestures provide text; activation provides no ambient value.
+- Presentation properties are closed and typed: content, appearance and control value consume text; visibility, disabled and expanded consume flags. Content bindings must not erase composed children. Value and disabled bindings must target compatible controls.
+- Duplicate node/property or node/gesture bindings are invalid. Unknown nodes and transitions are invalid.
+- Appearance binding replaces the declared appearance name. Authors must include any desired base class in the expression.
+- The browser plan must retain semantic contract, transition, state and node identities. Readonly lookup literals are authored facts; they must not be presented as live observations or historical source authority.
 
-A content source should define:
+## Compatibility and migration
 
-```text
-name
-root
-accepted_formats
-required_metadata
-optional_metadata
-```
+The canonical semantic ownership remains `ExperienceContractV2`. Executable scalar binding is a specialization, not a competing store or domain schema. The course and Koheesio consumers test two independent composition pressures; they do not prove artifact revision binding, governed admission, durable continuity or RFC 016 release conformance.
 
-Initial accepted format:
+## Diagnostics and validation
 
-```text
-Markdown with frontmatter
-```
-
-### 2. Required metadata
-
-The initial required metadata set should align with Pallay RFC 000:
-
-```yaml
-title: string
-status: draft | directional | placeholder | published
-audience: technical | executive | mixed
-category: system-model | whitepaper | whitepaper-series | research-note | glossary | references
-canonical_slug: string
-```
-
-This set is not intended to be universal. It is the minimum needed for the first content projection target.
-
-### 3. Collection
-
-A collection should define:
-
-```text
-source
-include patterns
-exclude patterns
-metadata filters
-sort order
-derived route strategy
-```
-
-### 4. Content item
-
-A content item should expose:
-
-```text
-source_path
-frontmatter
-body
-title
-status
-audience
-category
-canonical_slug
-links
-```
-
-### 5. Generated page
-
-A generated page should expose the normal page artifact fields plus content provenance:
-
-```text
-page.source_path
-page.content_source
-page.content_metadata
-```
-
-## Validation rules
-
-Pallay should reject or warn on:
-
-- missing required metadata
-- invalid `canonical_slug`
-- duplicate routes
-- unsupported content format
-- broken internal links
-- unknown collection source
-- content item excluded after being explicitly referenced
-
-The exact error taxonomy belongs in a later implementation RFC.
+The initial implementation uses `PLY-W` diagnostic families for identity, typing, semantic ownership, presentations and gestures, and `PLY-T`/`PLY-H` for target support and HTML safety. Lowering must return no files on failure. Runtime state shape and payload checks provide an additional boundary; they do not replace pre-lowering validation.
 
 ## Open questions
 
-- Should `status`, `audience`, and `category` be free strings or enums?
-- Should `canonical_slug` be required or derivable?
-- Should collection filtering reuse general Incan expressions?
-- Should content links be resolved during content binding or route construction?
-- Should Markdown headings produce a typed outline artifact?
+- Typed record/collection payloads and parameterized gestures without repeated scalar specialization.
+- Reactive observations of versioned artifacts and binding exact source revisions.
+- Full authority/async/outcome and native adapter implementations.
 
 ## Decision
 
-Pallay should support explicit content binding syntax centered on:
-
-```text
-content_source
-collection
-content item
-generated page
-route derivation
-source traceability
-```
-
-The first implementation should validate metadata and produce page artifacts before adding richer content semantics.
+Acceptance would establish typed binding validation and explicit semantic ownership. It would not make a local scalar interpreter the complete binding model.

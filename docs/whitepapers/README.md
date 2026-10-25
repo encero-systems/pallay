@@ -1,9 +1,6 @@
-# Whitepapers
+# Pallay whitepapers
 
-This directory is the Pallay whitepaper surface.
+Whitepapers explain Pallay's positioning and architectural reasoning. They are informative; RFCs remain the normative design authority.
 
-The canonical publication source for Encero whitepapers lives in the `encero.systems` content repository. Pallay exposes whitepaper entries here so project readers can find the relevant conceptual papers without making this repository the canonical long-form content source.
+- [Pallay: authored experiences that keep their meaning](pallay.md) — the canonical positioning paper derived from the fifteen-scenario test-drive corpus.
 
-## Current entries
-
-- [Pallay](./pallay.md)

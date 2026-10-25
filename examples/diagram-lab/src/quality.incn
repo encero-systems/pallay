@@ -1,0 +1,48 @@
+"""Executable geometry checks shared by direct Incan authors and the text lab."""
+from geometry import Bounds, Layout, bounds, overlaps, segment_hits
+from records import Diagnostic, larger
+from typography import widest
+from profiles import legend_rows
+
+
+pub def complete(layout: Layout) -> Result[Layout, str]:
+    mut result = layout
+    mut diagnostics = layout.diagnostics
+    for i in range(len(layout.boxes)):
+        a = layout.boxes[i]
+        for j in range(i+1,len(layout.boxes)):
+            b = layout.boxes[j]
+            if overlaps(bounds(a),bounds(b),8):
+                return Err("Layout overlaps components: "+a.node.id+" and "+b.node.id)
+        mut inset = 32
+        if a.node.appearance.icon != "none":
+            inset += 28
+        if widest(a.names) > a.w-inset or widest(a.subtitles,"sub",11) > a.w-inset:
+            return Err("Text exceeds its measured box: "+a.node.id)
+    for group in layout.groups:
+        mut members: list[str] = []
+        for authored in layout.diagram.groups:
+            if authored.id == group.id:
+                members = authored.members
+        for box in layout.boxes:
+            if box.node.id not in members and overlaps(bounds(box),group.bounds):
+                return Err("Boundary would imply false membership: "+box.node.id+" inside "+group.id)
+        for other in layout.groups:
+            if other.id != group.id and overlaps(group.bounds,other.bounds,8):
+                return Err("Group boundaries overlap: "+group.id+" and "+other.id)
+    for route in layout.routes:
+        if route.label != "":
+            for box in layout.boxes:
+                if overlaps(route.label_bounds,bounds(box),4):
+                    return Err("Connector label overlaps "+box.node.id)
+        for i in range(len(route.points)-1):
+            a = route.points[i]
+            b = route.points[i+1]
+            if a.x != b.x and a.y != b.y:
+                return Err("Non-orthogonal connector: "+route.source+" -> "+route.target)
+            for box in layout.boxes:
+                if segment_hits(a,b,bounds(box)):
+                    return Err("Connector crosses component: "+box.node.id)
+    result.diagnostics = diagnostics
+    result.height = larger(layout.height,layout.legend_y+legend_rows(layout.routes,layout.width)*32+24)
+    return Ok(result)

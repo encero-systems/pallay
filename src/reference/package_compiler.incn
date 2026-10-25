@@ -1,0 +1,125 @@
+"""Index checked package exports without reparsing source or inferring type identity."""
+from std.json import JsonValue
+from reference.metadata import required, string, array, number, flag, optional_text
+from reference.catalog_compiler import compile_catalog_symbol
+from reference.package_records import PackageExport, PackageNamespace, PackageDeclaration, ReferencePackage
+from targets.publication import digest_text
+
+
+def path(value: JsonValue, key: str) -> Result[str, str]:
+    mut parts: list[str] = []
+    for part in array(value,key)?:
+        text = part.expect_str().map_err((error) => error.message())?
+        if text == "" or text.contains("/") or text.contains("::") or text.contains("."):
+            return Err("Package reference: invalid checked path segment")
+        parts.append(text)
+    return Ok("::".join(parts))
+
+
+def resolve(identity: str, declarations: Dict[str, JsonValue], visited: list[str] = []) -> Result[str, str]:
+    if identity in visited:
+        return Err("Package reference: cyclic alias "+" → ".join(visited+[identity]))
+    match declarations.get(identity):
+        None => return Err("Package reference: unresolved identity "+identity)
+        Some(value) =>
+            if string(value,"kind")? != "alias":
+                return Ok(identity)
+            return resolve(path(value,"target_path")?,declarations,visited+[identity])
+
+
+def exports(items: list[JsonValue], declarations: Dict[str, JsonValue]) -> Result[list[PackageExport], str]:
+    mut result: list[PackageExport] = []
+    mut names: list[str] = []
+    for item in items:
+        name = string(item,"name")?
+        if name in names:
+            return Err("Package reference: duplicate exposed name "+name)
+        names.append(name)
+        result.append(PackageExport(name=name,identity=resolve(path(item,"source_path")?,declarations)?))
+    return Ok(result)
+
+
+pub def compile_reference_package(source: str, facade_module: str, producer: str, source_digest: str) -> Result[ReferencePackage, str]:
+    """Resolve every checked public name to one canonical declaration.
+
+    The caller identifies the compiler's facade module explicitly. Source offsets are
+    locations, never identity. Unsupported exposed declaration shapes fail the package.
+    """
+    if producer == "" or source_digest == "":
+        return Err("Package reference: source and producer provenance are required")
+    root = JsonValue.parse(source).map_err((error) => error.message())?
+    if number(root,"schema_version")? != 2:
+        return Err("Package reference: expected checked metadata schema 2")
+    mut declarations: Dict[str, JsonValue] = {}
+    mut owners: Dict[str, str] = {}
+    mut source_modules: Dict[str, JsonValue] = {}
+    mut facade: list[PackageExport] = []
+    mut facade_found = false
+    for module in array(root,"modules")?:
+        module_path = path(module,"module_path")?
+        if module_path in source_modules:
+            return Err("Package reference: duplicate module "+module_path)
+        source_modules[module_path] = module
+        if number(module,"schema_version")? != 2:
+            return Err("Package reference: inconsistent module schema")
+        for value in array(module,"declarations")?:
+            identity = module_path+"::"+string(value,"name")?
+            if identity in declarations:
+                return Err("Package reference: duplicate declaration "+identity)
+            if string(required(value,"anchor")?,"id")? != identity:
+                return Err("Package reference: inconsistent declaration anchor "+identity)
+            declarations[identity] = value
+            owners[identity] = module_path
+    match source_modules.get(facade_module):
+        None => return Err("Package reference: facade module not found: "+facade_module)
+        Some(module) =>
+            facade_found = true
+            mut names: list[str] = []
+            for value in array(module,"declarations")?:
+                if string(value,"kind")? == "alias" and flag(value,"is_public")?:
+                    name = string(value,"name")?
+                    if name in names:
+                        return Err("Package reference: duplicate facade name "+name)
+                    names.append(name)
+                    facade.append(PackageExport(name=name,identity=resolve(facade_module+"::"+name,declarations)?))
+    mut namespaces = [PackageNamespace(path="",exports=facade)]
+    mut paths = [""]
+    for namespace in array(root,"public_namespaces")?:
+        namespace_path = path(namespace,"path")?
+        if namespace_path == facade_module:
+            continue
+        if namespace_path in paths:
+            return Err("Package reference: duplicate public namespace "+namespace_path)
+        paths.append(namespace_path)
+        namespaces.append(PackageNamespace(path=namespace_path,exports=exports(array(namespace,"members")?,declarations)?))
+    mut public_names: Dict[str, list[str]] = {}
+    mut identities: list[str] = []
+    for namespace in namespaces:
+        for export in namespace.exports:
+            if export.identity not in identities:
+                identities.append(export.identity)
+                public_names[export.identity] = []
+            mut aliases = public_names[export.identity]
+            mut exposed = export.name
+            if namespace.path != "":
+                exposed = namespace.path+"::"+export.name
+            aliases.append(exposed)
+            public_names[export.identity] = aliases
+    mut symbols: list[PackageDeclaration] = []
+    for identity in identities:
+        owner = owners[identity]
+        mut bindings: Dict[str, str] = {}
+        for value in array(source_modules[owner],"declarations")?:
+            name = string(value,"name")?
+            if string(value,"kind")? == "alias":
+                target = path(value,"target_path")?
+                # External dependency names remain explicit, unlinked identities.
+                if target in declarations:
+                    bindings[name] = resolve(target,declarations)?
+                else:
+                    bindings[name] = target
+            else:
+                bindings[name] = owner+"::"+name
+        symbols.append(PackageDeclaration(identity=identity,module=owner,symbol=compile_catalog_symbol(declarations[identity])?,exposed_as=public_names[identity],type_bindings=bindings))
+    package = required(root,"package")?
+    return Ok(ReferencePackage(name=string(package,"name")?,version=string(package,"version")?,producer=producer,source_digest=source_digest,metadata_digest=digest_text(source),namespaces=namespaces,declarations=symbols))

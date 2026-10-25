@@ -1,0 +1,214 @@
+"""Reference appearance and declared browser bindings; no consumer-authored JavaScript."""
+from document.tree import DocumentNode, element, content
+from document.browser import DocumentPage, RemoteView, ViewField, ViewEdit, ViewGesture, RowInspector, lower_document
+
+
+pub def catalog_styles() -> str:
+    """The approved module/model design, sharing the documentation palette and code tokens."""
+    return '''
+body { font-size: 15px; line-height: 1.65; }
+.ref-topbar { min-height: 72px; padding: 12px 38px; }
+.ref-topbar .caption { font: 14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; text-transform: none; letter-spacing: 0; border: 0; padding: 0; color: var(--ink); }
+.ref-topbar .brand { font-size: 36px; margin-right: 10px; }
+.ref-main { max-width: 1440px; margin: auto; padding: 32px 42px 72px; min-height: calc(100vh - 72px); }
+.reference-catalog { display: grid; grid-template-columns: minmax(0,1fr) 298px; column-gap: 40px; align-items: start; }
+.ref-intro { grid-column: 1; min-width: 0; }
+.ref-workspace, .ref-columns { display: contents; }
+.ref-primary { grid-column: 1; min-width: 0; }
+.ref-rail { grid-column: 2; grid-row: 1 / 4; align-self: start; position: sticky; top: 100px; max-height: calc(100vh - 125px); overflow-y: auto; min-width: 0; padding-left: 28px; border-left: 1px solid var(--rule); scrollbar-width: thin; scrollbar-color: var(--rule) transparent; }
+.ref-rail h2 { font-size: 26px; letter-spacing: -.4px; overflow-wrap: anywhere; margin: 0 0 18px; }
+.ref-rail h3 { font: 26px/1.3 Baskerville,Georgia,serif; font-weight: 400; margin: 30px 0 12px; }
+.ref-rail p { margin: 0 0 20px; }
+.ref-rail dt { color: var(--muted); font-size: 13px; margin-top: 18px; }
+.ref-rail dd { margin: 5px 0 20px; overflow-wrap: anywhere; }
+.ref-rail dl { margin: 25px 0; padding: 12px 0; border-block: 1px solid var(--rule); }
+.ref-task-label { display: block; margin-bottom: 3px; }
+.ref-rail a, .ref-type { color: var(--teal); text-decoration: none; }
+.ref-rail a:hover, .ref-type:hover { text-decoration: underline; }
+.ref-breadcrumb { font: 12px/1.5 ui-monospace,"SFMono-Regular",Consolas,monospace; color: var(--muted); margin: 0 0 24px; }
+.ref-breadcrumb a { color: var(--muted); text-decoration: none; }
+.ref-breadcrumb a:last-of-type { color: var(--accent); }
+.ref-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 14px; margin-bottom: 18px; }
+.ref-heading h1 { font-size: 47px; margin: 0; letter-spacing: -1.4px; }
+.ref-kind { display: inline-block; font: 12px ui-monospace,monospace; color: var(--blue); border: 1px solid var(--control-rule); padding: 3px 8px; border-radius: 4px; }
+.ref-traits { color: var(--teal); font: 13px ui-monospace,monospace; }
+.ref-source-link { color: var(--muted); font-size: 12px; text-decoration: none; }
+.ref-heading .ref-source-link { margin-left: auto; }
+.ref-intro>p { margin: 18px 0; max-width: 80ch; }
+.ref-lead { font-size: 17px; }
+.ref-jumps { display: flex; flex-wrap: wrap; gap: 12px 24px; padding: 12px 0 18px; border-bottom: 1px solid var(--rule); margin: 20px 0 8px; }
+.ref-jumps a { color: var(--ink); text-decoration: none; }
+.ref-jumps a:first-child { color: var(--accent); }
+.ref-primary h2 { font-size: 30px; margin: 28px 0 20px; }
+.ref-primary h2 small { color: var(--muted); font: 13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; letter-spacing: 0; margin-left: 8px; }
+.ref-perspectives { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 18px 0 22px; }
+.ref-perspectives>span { margin-right: 10px; }
+.ref-perspective-option { padding: 5px 14px; border: 1px solid var(--rule); border-radius: 4px; color: var(--ink); text-decoration: none; font-size: 13px; }
+.ref-perspective-option[aria-current=page] { color: var(--accent); border-color: var(--accent); background: var(--tint); }
+.ref-contract-parameters th:nth-child(1) { width: 14%; }
+.ref-contract-parameters th:nth-child(2) { width: 19%; }
+.ref-contract-parameters th:nth-child(3) { width: 19%; }
+.ref-contract-parameters th:nth-child(4) { width: 12%; }
+.ref-contract-parameters th:nth-child(5) { width: 36%; }
+.ref-code { margin: 22px 0; border: 1px solid var(--rule); border-radius: 5px; background: var(--canvas); overflow: hidden; }
+.ref-code figcaption { padding: 8px 18px; color: var(--muted); font-size: 12px; }
+.ref-code pre { border: 0; margin: 0; padding: 8px 20px 20px; }
+.ref-code code { font-size: 13px; line-height: 1.8; }
+.ref-intro .ref-code { display: inline-block; max-width: 100%; margin: 0 0 6px; }
+.ref-intro .ref-code figcaption { display: none; }
+.ref-intro .ref-code pre { padding: 10px 16px; }
+.ref-section-title { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 26px; }
+.ref-section-title h2 { margin: 0; }
+.ref-section-title input { width: 245px; min-width: 0; padding: 8px 12px; color: var(--ink); background: var(--canvas); border: 1px solid var(--control-rule); border-radius: 4px; font-size: 13px; }
+.ref-section-title input::placeholder { color: var(--muted); opacity: 1; }
+.ref-filters { display: flex; flex-wrap: wrap; gap: 14px; margin: 20px 0 0; border-bottom: 1px solid var(--rule); }
+.ref-filter { background: none; color: var(--ink); font-size: 13px; padding: 9px 1px 12px; border: 0; border-bottom: 2px solid transparent; cursor: pointer; }
+.ref-filter[aria-pressed=true] { color: var(--accent); border-bottom-color: var(--accent); }
+.ref-filter small { color: var(--ink); background: var(--canvas); padding: 1px 6px; border-radius: 4px; margin-left: 4px; }
+.ref-caption { color: var(--muted); font-size: 12px; line-height: 1.65; }
+.ref-result-count { margin: 12px 0; }
+.ref-table-scroll { overflow-x: auto; border: 1px solid var(--rule); border-radius: 5px; margin: 14px 0; }
+.ref-primary table { border-collapse: collapse; width: 100%; font-size: 14px; line-height: 1.6; }
+.ref-primary th, .ref-primary td { padding: 14px 16px; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; }
+.ref-primary th { font-weight: 500; }
+.ref-primary thead th, .ref-group th { color: var(--heading); background: var(--canvas); font-size: 13px; font-weight: 600; }
+.ref-primary tbody tr:last-child>th, .ref-primary tbody tr:last-child>td { border-bottom: 0; }
+.ref-symbol-table { table-layout: fixed; }
+.ref-symbol-table>thead>tr>th:first-child { width: 22%; }
+.ref-symbol-table>thead>tr>th:nth-child(2) { width: 34%; }
+.ref-symbol-table>thead>tr>th:nth-child(3) { width: 18%; }
+.ref-symbol-table>thead>tr>th:last-child { width: 26%; }
+.ref-symbol-table td { overflow-wrap: anywhere; }
+.ref-symbol-link { color: var(--teal); text-decoration: none; font: 14px/1.6 ui-monospace,"SFMono-Regular",Consolas,monospace; overflow-wrap: anywhere; }
+.ref-symbol-link:hover { text-decoration: underline; }
+.ref-member-facts, .ref-wire { display: block; color: var(--muted); font: 12px/1.65 ui-monospace,"SFMono-Regular",Consolas,monospace; margin-top: 4px; overflow-wrap: anywhere; }
+.ref-member-kind { display: block; margin-top: 5px; color: var(--muted); font: 11px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+.ref-parameter-list { list-style: none; padding: 0; margin: 0; }
+.ref-parameter-list li { margin: 0 0 12px; }
+.ref-parameter-list li:last-child { margin-bottom: 0; }
+.ref-parameter { padding: 0; background: none; color: var(--ink); font: 12px/1.7 ui-monospace,"SFMono-Regular",Consolas,monospace; overflow-wrap: anywhere; }
+.ref-parameter a { color: var(--teal); text-decoration: none; }
+.ref-param-description { display: block; margin-top: 4px; color: var(--muted); font: 12px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+.ref-catalog-controls { display: flex; flex-wrap: wrap; gap: 16px; margin: 20px 0 0; }
+.ref-catalog-controls label { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--muted); font-size: 12px; }
+.ref-catalog-controls select { max-width: 100%; min-width: 0; padding: 7px 10px; color: var(--ink); background: var(--canvas); border: 1px solid var(--control-rule); border-radius: 4px; font-size: 12px; }
+.ref-member-origin { display: block; margin-top: 9px; color: var(--muted); font: 11px/1.5 ui-monospace,"SFMono-Regular",Consolas,monospace; overflow-wrap: anywhere; }
+.ref-group small { color: var(--muted); margin-left: 8px; }
+.ref-field-table th[scope=row] { width: 26%; font: 13px/1.6 ui-monospace,"SFMono-Regular",Consolas,monospace; }
+.ref-field-table th[scope=row]>a { color: var(--blue); text-decoration: none; overflow-wrap: anywhere; }
+.ref-field-table td:nth-child(2) { width: 24%; }
+.ref-field-table td:nth-child(3) { white-space: nowrap; width: 12%; font-size: 13px; }
+.ref-field-table tr:hover>th, .ref-field-table tr:hover>td { background: var(--canvas); }
+.ref-field-table .ref-selected>th, .ref-field-table .ref-selected>td { background: var(--tint); }
+.ref-field-table .ref-selected>th { box-shadow: inset 2px 0 var(--accent); }
+[data-ref-inspect] { cursor: pointer; }
+[data-ref-inspect]:hover>th,[data-ref-inspect]:hover>td,[data-ref-inspect]:focus-within>th,[data-ref-inspect]:focus-within>td { background: var(--canvas); }
+[data-ref-inspect].ref-selected>th,[data-ref-inspect].ref-selected>td { background: var(--tint); }
+[data-ref-inspect].ref-selected>th { box-shadow: inset 2px 0 var(--accent); }
+[data-ref-inspect].ref-preview>th,[data-ref-inspect].ref-preview>td { background: var(--canvas); }
+[data-ref-inspect].ref-preview>th { box-shadow: inset 2px 0 var(--teal); }
+.ref-member-button { border: 0; background: transparent; padding: 0; color: var(--blue); font: 13px/1.6 ui-monospace,"SFMono-Regular",Consolas,monospace; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.ref-member-button:focus-visible { outline: 2px solid var(--teal); outline-offset: 4px; }
+.ref-inspection-panel[hidden] { display: none; }
+.ref-inspector-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.ref-inspector-header>p { margin: 0; }
+.ref-inspector-clear { background: transparent; color: var(--teal); border: 1px solid var(--rule); border-radius: 4px; padding: 5px 8px; cursor: pointer; font-size: 11px; white-space: nowrap; }
+.ref-type-shape { font-size: 13px; padding: 0; background: none; overflow-wrap: anywhere; color: var(--heading); }
+.ref-type-shape a { color: var(--teal); text-decoration: none; }
+.ref-primitive { color: var(--accent); }
+.ref-signature a { color: var(--teal); text-decoration: none; }
+.ref-call-name { color: var(--blue); }
+.ref-signature-code { border: 1px solid var(--rule); border-radius: 5px; background: var(--canvas); padding: 18px 20px; margin: 14px 0 28px; }
+.ref-signature-code>code { display: block; white-space: pre-wrap; overflow-wrap: anywhere; padding: 0; background: none; color: var(--ink); font: 13px/1.9 ui-monospace,"SFMono-Regular",Consolas,monospace; }
+.ref-signature-code a { color: var(--teal); text-decoration: none; }
+.ref-default { padding: 0; background: none; color: var(--accent); font: 12px/1.7 ui-monospace,"SFMono-Regular",Consolas,monospace; overflow-wrap: anywhere; }
+.ref-default a { color: var(--teal); text-decoration: none; }
+.ref-parameter-table { table-layout: fixed; }
+.ref-parameter-table th:nth-child(1) { width: 19%; }
+.ref-parameter-table th:nth-child(2) { width: 22%; }
+.ref-parameter-table th:nth-child(3) { width: 20%; }
+.ref-parameter-table th:nth-child(4) { width: 39%; }
+.ref-parameter-table td,.ref-parameter-table th { overflow-wrap: anywhere; }
+.ref-parameter-table td p { margin: 0 0 8px; }
+.ref-parameter-table td p:last-child { margin-bottom: 0; }
+.ref-function-nav { display: flex; flex-direction: column; gap: 8px; margin-bottom: 24px; }
+.ref-ownership { margin: 24px 0; font-size: 12px; }
+.ref-ownership p { margin: 12px 0; }
+.ref-return-type { margin: 12px 0; }
+.ref-function-signature,.ref-parameters-heading,.ref-returns-heading,#examples { scroll-margin-top: 95px; }
+
+.ref-method { border: 1px solid var(--rule); margin-top: -1px; background: var(--paper); }
+.ref-method summary { padding: 14px 18px; font-size: 13px; list-style-position: inside; overflow-wrap: anywhere; }
+.ref-method summary code { font-size: 13px; background: none; padding: 0; }
+.ref-method[open] { border-left: 2px solid var(--accent); }
+.ref-method[open]>summary { background: var(--tint); }
+.ref-method-body { padding: 0 20px 20px; }
+.ref-method-body h4 { font-size: 14px; margin: 18px 0 8px; color: var(--heading); }
+.ref-method-body p { margin: 14px 0; }
+.ref-capability { border-top: 1px solid var(--rule); padding-top: 4px; margin-top: 24px; }
+.ref-provenance { border-top: 1px solid var(--rule); margin-top: 30px; padding-top: 16px; font-size: 12px; }
+.ref-provenance a { display: inline-block; margin: 0 15px 12px 0; }
+.ref-provenance pre, .ref-capability pre { font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ref-footer { margin-top: 40px; border-top: 1px solid var(--rule); padding-top: 18px; color: var(--muted); font-size: 11px; }
+.ref-variants { display: flex; flex-wrap: wrap; gap: 10px 24px; padding: 0; list-style: none; }
+.ref-empty { padding: 30px 0; color: var(--muted); }
+.reference-catalog[data-pallay-error]::before { content: "Reference updates are unavailable. Reload to retry."; color: var(--coral); grid-column: 1/-1; padding-bottom: 15px; }
+.reference-inspection { max-width: 1150px; margin: auto; min-width: 0; }
+.reference-inspection h1 { margin-top: 24px; }
+@media (max-width:1100px) { .ref-main { padding: 26px; } .reference-catalog { grid-template-columns: minmax(0,1fr) 255px; gap: 25px; } .ref-rail { padding-left: 20px; } .ref-primary th,.ref-primary td { padding: 12px 10px; } }
+@media (max-width:1100px) { .ref-module-page,.ref-function-page { display: block; } .ref-module-page .ref-rail,.ref-function-page .ref-rail { position: static; max-height: none; border-left: 0; border-top: 1px solid var(--rule); padding: 25px 0; margin-top: 30px; } }
+@media (max-width:1100px) { .ref-function-page[data-pallay-inspection]:not([data-pallay-inspection=""]) .ref-rail { position: fixed; z-index: 20; right: 18px; bottom: 18px; top: auto; width: min(360px,calc(100vw - 36px)); max-height: 44vh; overflow-y: auto; border: 1px solid var(--rule); border-radius: 6px; padding: 20px; background: var(--paper); box-shadow: 0 12px 40px #0008; box-sizing: border-box; } }
+@media (max-width:1100px) { .ref-function-page .ref-inspection-panel h2 { font-size: 24px; margin: 0 0 12px; } .ref-function-page .ref-inspection-panel dl { display: grid; grid-template-columns: 65px minmax(0,1fr); gap: 8px 12px; margin: 12px 0; padding: 12px 0; } .ref-function-page .ref-inspection-panel dt,.ref-function-page .ref-inspection-panel dd { margin: 0; } .ref-function-page .ref-inspection-panel p { margin-bottom: 12px; } }
+@media (max-width:800px) { .ref-topbar { flex-wrap: wrap; padding: 12px 20px; gap: 14px; } .ref-topbar .search { width: 100%; margin: 0; } .ref-topbar .search input { flex: 1; width: auto; } .ref-main { padding: 24px 20px 50px; } .reference-catalog { display: block; } .ref-rail { position: static; max-height: none; border-left: 0; border-top: 1px solid var(--rule); padding: 25px 0; margin-top: 30px; } .ref-heading h1 { font-size: 37px; } .ref-section-title { align-items: start; flex-direction: column; } .ref-section-title input { width: 100%; } .ref-field-table { min-width: 680px; } .ref-symbol-table { min-width: 480px; } .ref-code pre { padding: 10px 14px 16px; } .ref-filters { gap: 14px; } }
+@media print { .ref-topbar,.ref-rail,.ref-filters,.ref-section-title input { display: none; } .reference-catalog { display: block; } .ref-main { max-width: none; padding: 0; } }
+.loaf-usage{max-width:1120px}.usage-eyebrow{color:var(--muted,#a5a59a);font-size:.85rem}.usage-lead{font-size:1.12rem;max-width:64ch}.usage-nav{display:flex;gap:1.5rem;border-bottom:1px solid #444438;padding:1rem 0;margin-bottom:1.5rem;flex-wrap:wrap}.usage-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.8rem;margin:1.5rem 0}.usage-summary>div{border:1px solid #45453b;border-radius:6px;padding:1rem}.usage-summary strong,.usage-summary small{display:block}.usage-summary small,.usage-note{color:var(--muted,#aaa99c);font-size:.88rem}.usage-summary strong{color:#e9ddc4;margin-bottom:.35rem}.loaf-usage pre{max-height:38rem;overflow:auto}.loaf-usage table{width:100%;border-collapse:collapse;font-size:.92rem}.loaf-usage th,.loaf-usage td{text-align:left;padding:.8rem;border-bottom:1px solid #38382f;vertical-align:top}.loaf-usage th:first-child{white-space:nowrap}.usage-method{border-top:1px solid #424237;padding:1rem 0}.usage-method summary{cursor:pointer;display:flex;gap:1rem;align-items:baseline}.usage-method summary:before{content:'▸';color:#ff8800}.usage-method[open] summary:before{content:'▾'}.usage-method summary span{color:#c5c1b5;font-size:.9rem}.usage-method:target{border-color:#ff8800}.usage-gap{padding:.9rem 1rem;border-left:2px solid #c58a49;margin:.75rem 0;background:#171610}.usage-provenance{overflow-wrap:anywhere}.loaf-usage section{scroll-margin-top:6rem;margin-top:2rem}.usage-success{color:#70cc98}@media(max-width:650px){.usage-summary{grid-template-columns:1fr}.usage-method summary{display:block}.usage-method summary span{display:block;margin-top:.4rem}.loaf-usage th,.loaf-usage td{padding:.55rem}.loaf-usage table{font-size:.82rem}.loaf-usage th:first-child{white-space:normal}}
+'''
+
+
+pub def render_catalog_layout(title: str, root: DocumentNode, stylesheet: str, live: bool) -> str:
+    """Use Pallay's existing remote-view transport with all state/bindings authored in Incan."""
+    mut views: list[RemoteView] = []
+    mut inspectors: list[RowInspector] = []
+    module = root.attributes.get("data-module").unwrap_or("")
+    symbol = root.attributes.get("data-symbol").unwrap_or("")
+    selected = root.attributes.get("data-field").unwrap_or("")
+    api_root = root.attributes.get("data-api-root").unwrap_or("/api/std/logging/")
+    if symbol != "":
+        inspectors.append(RowInspector(id="api-member",selector=".reference-catalog",rows="[data-ref-inspect]",panels="[data-ref-panel]",key_attribute="data-ref-inspect",panel_attribute="data-ref-panel",initial=selected,hash_key=root.attributes.get("data-inspector-hash").unwrap_or("field"),clear_selector="[data-ref-clear]",selected_class="ref-selected",preview_class="ref-preview"))
+    # A shared field link must win over an earlier field selection. Persist the
+    # module catalog's filters, while symbol pages initialize from their URL.
+    mut storage = ""
+    if symbol == "":
+        storage = "pallay.reference."+module
+    if live and module != "":
+        endpoint = root.attributes.get("data-endpoint").unwrap_or("/api/reference/view")
+        views.append(RemoteView(id="api-reference",selector=".reference-catalog",target=".ref-workspace",endpoint=endpoint,storage=storage,
+            fields=[ViewField(name="module",initial=module),ViewField(name="symbol",initial=symbol),ViewField(name="q"),ViewField(name="kind",initial="all"),ViewField(name="field",initial=selected,hash_key="field"),ViewField(name="grouping",initial="module"),ViewField(name="owner")],
+            parameters=["module","symbol","q","kind","field","grouping","owner"],
+            gestures=[
+                ViewGesture(selector="[data-ref-query]",event="input",debounce_ms=120,edits=[ViewEdit(field="q",source="value")]),
+                ViewGesture(selector="[data-ref-kind]",edits=[ViewEdit(field="kind",source="attribute",value="data-ref-kind")]),
+                ViewGesture(selector="[data-ref-owner]",event="change",edits=[ViewEdit(field="owner",source="value")]),
+                ViewGesture(selector="[data-ref-grouping]",event="change",edits=[ViewEdit(field="grouping",source="value")]),
+            ],
+        ))
+    body = element("div",{},[
+        element("a",{"class":"skip","href":"#main-content"},[content("Skip to content")]),
+        element("header",{"class":"topbar ref-topbar"},[
+            element("a",{"class":"brand","href":"/"},[content("pallay")]),
+            element("a",{"class":"caption","href":"/docs/documentation/"},[content("Documentation")]),
+            element("a",{"class":"caption","href":api_root},[content("API")]),
+            element("form",{"class":"search","action":"/search","method":"get","role":"search"},[
+                element("input",{"type":"search","name":"q","placeholder":"Search documentation","aria-label":"Search documentation","required":""},[]),
+                element("button",{},[content("Search")]),
+            ]),
+        ]),
+        element("main",{"id":"main-content","class":"ref-main"},[
+            root,element("footer",{"class":"ref-footer"},[content("Pallay · Incan-authored reference · "),element("a",{"href":"/receipt.json"},[content("Publication receipt")])]),
+        ]),
+    ])
+    match lower_document(DocumentPage(title=title+" · Pallay",body=body,stylesheet=stylesheet+catalog_styles(),views=views,inspectors=inspectors)):
+        Ok(markup) => return markup
+        Err(error) =>
+            assert false, error
+            return ""

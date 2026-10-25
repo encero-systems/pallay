@@ -1,0 +1,100 @@
+"""Editable sketch export from Incan-authored records; one semantic source of truth."""
+from records import Appearance, Component, Diagram, Message
+
+
+pub def component(id: str, title: str, kind: str = "process", subtitle: str = "", icon: str = "none", treatment: str = "plain") -> Component:
+    return Component(id=id,title=title,kind=kind,subtitle=subtitle,appearance=Appearance(icon=icon,treatment=treatment))
+
+
+pub def actor(id: str, title: str, subtitle: str = "") -> Component:
+    return component(id,title,"actor",subtitle)
+
+
+pub def request(id: str, source: str, target: str, label: str) -> Message:
+    return Message(id=id,source=source,target=target,label=label,kind="request")
+
+
+pub def response(id: str, request: Message, label: str) -> Message:
+    return Message(id=id,source=request.target,target=request.source,label=label,kind="response",reply_to=request.id)
+
+
+pub def event(id: str, source: str, target: str, label: str) -> Message:
+    return Message(id=id,source=source,target=target,label=label,kind="event")
+
+
+def quoted(value: str) -> str:
+    return '"'+value.replace("\\","\\\\").replace('"','\\"').replace("\n","\\n")+'"'
+
+
+pub def sketch(diagram: Diagram) -> str:
+    mut out = "diagram "+quoted(diagram.title)+"\nfamily "+diagram.family+"\n"
+    if diagram.description != "":
+        out += "describe "+quoted(diagram.description)+"\n"
+    out += "theme "+diagram.theme+"\n\n"
+    if diagram.family == "state":
+        for phase in diagram.phases:
+            out += "state "+phase.id+" "+quoted(phase.title)+" "+quoted(phase.subtitle)+"\n"
+            if phase.initial:
+                out += "initial "+phase.id+"\n"
+            if phase.terminal:
+                out += "terminal "+phase.id+"\n"
+    else:
+        for node in diagram.nodes:
+            out += node.kind+" "+node.id+" "+quoted(node.title)+" "+quoted(node.subtitle)+"\n"
+    for node in diagram.nodes:
+        if node.appearance.icon != "none":
+            out += "icon "+node.id+" "+node.appearance.icon+"\n"
+        if node.appearance.treatment != "plain":
+            out += "treatment "+node.id+" "+node.appearance.treatment+"\n"
+        if node.accent:
+            out += "accent "+node.id+"\n"
+    mut last_column = -1
+    for node in diagram.nodes:
+        last_column = max([last_column,node.column])
+    for column in range(last_column+1):
+        out += "column"
+        for node in diagram.nodes:
+            if node.column == column:
+                out += " "+node.id
+        out += "\n"
+    for node in diagram.nodes:
+        if node.row >= 0:
+            out += "row "+node.id+" "+str(node.row+1)+"\n"
+        if node.span != 1:
+            out += "span "+node.id+" "+str(node.span)+"\n"
+    for group in diagram.groups:
+        out += "group "+group.id+" "+quoted(group.title)
+        for id in group.members:
+            out += " "+id
+        out += "\n"
+    for intent in diagram.intents:
+        out += intent.kind
+        for id in intent.members:
+            out += " "+id
+        out += "\n"
+    out += "\n"
+    if diagram.family == "architecture":
+        for edge in diagram.edges:
+            out += "connect "+edge.source+" -> "+edge.target+" "+quoted(edge.label)+" "+edge.kind
+            if edge.below:
+                out += " below"
+            out += "\n"
+            if edge.emphasis:
+                out += "emphasize "+edge.source+" -> "+edge.target+"\n"
+            if edge.stroke != "auto":
+                out += "stroke "+edge.source+" -> "+edge.target+" "+edge.stroke+"\n"
+    for message in diagram.messages:
+        out += "message "+message.id+" "+message.source+" -> "+message.target+" "+quoted(message.label)+" "+message.kind
+        if message.reply_to != "":
+            out += " "+message.reply_to
+        out += "\n"
+    for transition in diagram.transitions:
+        out += "transition "+transition.id+" "+transition.source+" -> "+transition.target+" "+quoted(transition.event)
+        if transition.guard != "":
+            out += " when "+quoted(transition.guard)
+        if transition.effect != "":
+            out += " do "+quoted(transition.effect)
+        out += "\n"
+    for note in diagram.notes:
+        out += "note "+note.target+" "+quoted(note.text)+"\n"
+    return out

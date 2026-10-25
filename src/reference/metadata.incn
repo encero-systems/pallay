@@ -1,0 +1,47 @@
+"""Shared internal JSON-shape readers for checked API profiles."""
+from std.json import JsonValue
+
+
+pub def required(value: JsonValue, key: str) -> Result[JsonValue, str]:
+    return value.require(key).map_err((error) => error.message())
+
+
+pub def string(value: JsonValue, key: str) -> Result[str, str]:
+    item = required(value,key)?
+    return item.expect_str().map_err((error) => key+": "+error.message())
+
+
+pub def array(value: JsonValue, key: str) -> Result[list[JsonValue], str]:
+    item = required(value,key)?
+    return item.expect_array().map_err((error) => key+": "+error.message())
+
+
+pub def number(value: JsonValue, key: str) -> Result[int, str]:
+    item = required(value,key)?
+    return item.expect_int().map_err((error) => key+": "+error.message())
+
+
+pub def flag(value: JsonValue, key: str) -> Result[bool, str]:
+    item = required(value,key)?
+    return item.expect_bool().map_err((error) => key+": "+error.message())
+
+
+pub def optional_text(value: JsonValue, key: str) -> Result[str, str]:
+    match value.get(key):
+        None => return Ok("")
+        Some(item) =>
+            if item.is_null():
+                return Ok("")
+            return item.expect_str().map_err((error) => key+": "+error.message())
+
+
+
+pub def member_description(sections: JsonValue, group: str, name: str) -> Result[str, str]:
+    match sections.get(group):
+        None => return Ok("")
+        Some(entries) =>
+            for entry in entries.expect_array().map_err((error) => error.message())?:
+                if string(entry,"name")? == name:
+                    return optional_text(entry,"description")
+    return Ok("")
+

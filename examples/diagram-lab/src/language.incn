@@ -1,0 +1,210 @@
+"""A deliberately small, line-oriented sketch notation parsed entirely in Incan."""
+from records import Appearance, Component, Connection, Diagram, Group, Note, Message, Phase, StateTransition, Intent, index_of, identifier
+from semantics import normalize
+
+
+def tokens(line: str) -> Result[list[str], str]:
+    mut out: list[str] = []
+    mut word = ""
+    mut quoted = false
+    mut escaped = false
+    mut started = false
+    for ch in line:
+        if escaped:
+            if ch == "n":
+                word += "\n"
+            elif ch == "\"" or ch == "\\":
+                word += ch
+            else:
+                return Err("Only \\n, \\\" and \\\\ escapes are supported")
+            escaped = false
+        elif ch == "\\" and quoted:
+            escaped = true
+        elif ch == "\"":
+            quoted = not quoted
+            started = true
+        elif ch == "#" and not quoted:
+            break
+        elif (ch == " " or ch == "\t" or ch == "\r") and not quoted:
+            if started:
+                out.append(word)
+                word = ""
+                started = false
+        else:
+            word += ch
+            started = true
+    if quoted or escaped:
+        return Err("Unclosed quoted text")
+    if started:
+        out.append(word)
+    return Ok(out)
+
+
+def positive(value: str) -> Result[int, str]:
+    for n in range(1, 9):
+        if value == str(n):
+            return Ok(n)
+    return Err("Row and span must be whole numbers from 1 to 8")
+
+
+pub def parse(source: str) -> Result[Diagram, str]:
+    mut diagram = Diagram()
+    mut columns: list[list[str]] = []
+    mut placements: Dict[str, int] = {}
+    mut spans: Dict[str, int] = {}
+    mut accents: list[str] = []
+    mut icons: Dict[str, str] = {}
+    mut treatments: Dict[str, str] = {}
+    mut strokes: Dict[str, str] = {}
+    mut emphases: list[str] = []
+    mut initials: list[str] = []
+    mut terminals: list[str] = []
+    mut line_number = 0
+    for line in source.split("\n"):
+        line_number += 1
+        prefix = "Line " + str(line_number) + ": "
+        t = tokens(line).map_err((error) => prefix + error)?
+        if len(t) == 0:
+            continue
+        command = t[0]
+        if command in ["diagram", "describe", "theme", "family"] and len(t) == 2:
+            if command == "diagram":
+                diagram.title = t[1]
+            elif command == "describe":
+                diagram.description = t[1]
+            elif command == "family":
+                diagram.family = t[1]
+            else:
+                if t[1] not in ["paper", "steel", "ink"]:
+                    return Err(prefix + "Theme must be paper, steel or ink")
+                diagram.theme = t[1]
+        elif command in ["source", "store", "process", "service", "output", "actor", "state"] and len(t) in [3,4]:
+            if not identifier(t[1]) or index_of(diagram.nodes,t[1]) >= 0:
+                return Err(prefix + "Component ID must be unique and use letters, digits, _ or -")
+            mut subtitle = ""
+            if len(t) == 4:
+                subtitle = t[3]
+            if len(t[2]) > 100 or len(subtitle) > 160:
+                return Err(prefix + "Keep titles within 100 and subtitles within 160 characters")
+            diagram.nodes.append(Component(id=t[1],kind=command,title=t[2],subtitle=subtitle))
+        elif command == "group" and len(t) >= 4:
+            if len(t[2]) > 100:
+                return Err(prefix + "Keep group titles within 100 characters")
+            diagram.groups.append(Group(id=t[1],title=t[2],members=t[3:]))
+        elif command == "column" and len(t) >= 2:
+            columns.append(t[1:])
+        elif command in ["align", "before"] and len(t) >= 3:
+            diagram.intents.append(Intent(kind=command,members=t[1:]))
+        elif command in ["row", "span"] and len(t) == 3:
+            n = positive(t[2]).map_err((error) => prefix + error)?
+            if command == "row":
+                placements[t[1]] = n-1
+            else:
+                spans[t[1]] = n
+        elif command == "accent" and len(t) == 2:
+            accents.append(t[1])
+        elif command in ["initial", "terminal"] and len(t) == 2:
+            if command == "initial":
+                initials.append(t[1])
+            else:
+                terminals.append(t[1])
+        elif command in ["icon", "treatment"] and len(t) == 3:
+            if command == "icon":
+                icons[t[1]] = t[2]
+            else:
+                treatments[t[1]] = t[2]
+        elif command == "emphasize" and len(t) == 4 and t[2] == "->":
+            emphases.append(t[1]+"->"+t[3])
+        elif command == "stroke" and len(t) == 5 and t[2] == "->":
+            strokes[t[1]+"->"+t[3]] = t[4]
+        elif command == "note" and len(t) == 3:
+            if len(t[2]) > 240:
+                return Err(prefix + "Keep each annotation within 240 characters")
+            diagram.notes.append(Note(target=t[1],text=t[2]))
+        elif command == "connect" and len(t) >= 4 and len(t) <= 7 and t[2] == "->":
+            mut label = ""
+            mut kind = "data"
+            mut below = false
+            if len(t) >= 5:
+                label = t[4]
+            if len(t) >= 6:
+                kind = t[5]
+            if len(t) == 7:
+                if t[6] != "below":
+                    return Err(prefix + "Routing hint must be below")
+                below = true
+            if len(label) > 100:
+                return Err(prefix + "Keep connection labels within 100 characters")
+            diagram.edges.append(Connection(source=t[1],target=t[3],label=label,kind=kind,below=below))
+        elif command == "message" and len(t) in [7,8] and t[3] == "->":
+            mut reply = ""
+            if len(t) == 8:
+                reply = t[7]
+            diagram.messages.append(Message(id=t[1],source=t[2],target=t[4],label=t[5],kind=t[6],reply_to=reply))
+        elif command == "transition" and len(t) in [6,8,10] and t[3] == "->":
+            mut guard = ""
+            mut effect = ""
+            for i in range(6,len(t),2):
+                if t[i] == "when":
+                    guard = t[i+1]
+                elif t[i] == "do":
+                    effect = t[i+1]
+                else:
+                    return Err(prefix + "Transition clauses must be when or do")
+            diagram.transitions.append(StateTransition(id=t[1],source=t[2],target=t[4],event=t[5],guard=guard,effect=effect))
+        else:
+            return Err(prefix + "Unknown or malformed declaration: " + command)
+    mut assigned: list[str] = []
+    for c in range(len(columns)):
+        for id in columns[c]:
+            if index_of(diagram.nodes,id) < 0 or id in assigned:
+                return Err("Unknown or repeated component in columns: " + id)
+            assigned.append(id)
+    if len(columns) > 0 and len(assigned) != len(diagram.nodes):
+        return Err("When columns are explicit, place every component exactly once")
+    mut referenced = accents + initials + terminals
+    for id in placements.keys():
+        referenced.append(id)
+    for id in spans.keys():
+        referenced.append(id)
+    for id in icons.keys():
+        referenced.append(id)
+    for id in treatments.keys():
+        referenced.append(id)
+    for id in referenced:
+        if index_of(diagram.nodes,id) < 0:
+            return Err("Unknown placement or appearance component: " + id)
+    if diagram.family != "state" and (len(initials) > 0 or len(terminals) > 0):
+        return Err("Initial and terminal declarations belong to the state family")
+    mut placed: list[Component] = []
+    for old in diagram.nodes:
+        mut column = -1
+        for c in range(len(columns)):
+            if old.id in columns[c]:
+                column = c
+        placed.append(Component(id=old.id,kind=old.kind,title=old.title,subtitle=old.subtitle,column=column,row=placements.get(old.id).unwrap_or(-1),span=spans.get(old.id).unwrap_or(1),accent=old.id in accents,appearance=Appearance(icon=icons.get(old.id).unwrap_or("none"),treatment=treatments.get(old.id).unwrap_or("plain"))))
+        if old.kind == "state":
+            diagram.phases.append(Phase(id=old.id,title=old.title,subtitle=old.subtitle,initial=old.id in initials,terminal=old.id in terminals))
+    diagram.nodes = placed
+    mut styled: list[Connection] = []
+    mut used_styles: list[str] = []
+    for edge in diagram.edges:
+        key = edge.source+"->"+edge.target
+        if key in strokes or key in emphases:
+            if key in used_styles:
+                return Err("Stroke override is ambiguous for repeated connection: " + key)
+            used_styles.append(key)
+        styled.append(Connection(source=edge.source,target=edge.target,label=edge.label,kind=edge.kind,below=edge.below,stroke=strokes.get(key).unwrap_or("auto"),emphasis=key in emphases))
+    for key in strokes.keys():
+        if key not in used_styles:
+            return Err("Unknown styled connection: " + key)
+    for key in emphases:
+        if key not in used_styles:
+            return Err("Unknown emphasized connection: "+key)
+    diagram.edges = styled
+    mut noted: list[str] = []
+    for note in diagram.notes:
+        if index_of(diagram.nodes,note.target) < 0 or note.target in noted:
+            return Err("Unknown component or repeated note: " + note.target)
+        noted.append(note.target)
+    return normalize(diagram)

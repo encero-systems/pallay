@@ -1,0 +1,118 @@
+"""Compiler-metadata adaptation, faithful reference projection and publication boundaries."""
+from std.testing import assert_eq, assert_true, assert_false
+from std.fs import Path
+from pub::pallay import DocsConfig, DocsPage, DocsSource, MarkdownFence, compile_api_reference, digest_text, load_docs, reference_page, render_tree, search_docs
+
+
+def metadata() -> str:
+    return '{"schema_version":2,"package":{"name":"sample","version":"1.0"},"modules":[{"schema_version":2,"module_path":["sample"],"declarations":[{"kind":"model","name":"Item","anchor":{"id":"sample::Item","span":{"start":10,"end":30}},"docstring":"A **documented** item.","docstring_sections":{"params":[],"fields":[],"returns":null},"fields":[{"name":"label","ty":{"Named":{"name":"str"}},"surface_type_name":"str","has_default":false,"description":"Human label","alias":null}],"methods":[],"type_params":[],"decorators":[]},{"kind":"enum","name":"Mode","anchor":{"id":"sample::Mode","span":{"start":31,"end":50}},"docstring":"Available modes.","docstring_sections":{"params":[],"fields":[],"returns":null},"variants":[{"name":"Active","fields":[],"value":null}],"variant_aliases":[],"type_params":[],"decorators":[]},{"kind":"function","name":"make","anchor":{"id":"sample::make","span":{"start":51,"end":90}},"docstring":"Create an item.","docstring_sections":{"params":[{"name":"label","description":"The new label"}],"fields":[],"returns":{"description":"The created item"}},"params":[{"name":"label","ty":{"Named":{"name":"str"}},"kind":"normal","has_default":true}],"return_type":{"Named":{"name":"Item"}},"is_async":false,"type_params":[],"decorators":[]}]}],"public_namespaces":[]}'
+
+
+def test_reference_preserves_checked_details_and_inspectable_input() -> None:
+    # -- Arrange --
+    source = metadata()
+    # -- Act --
+    result = compile_api_reference(source,"test compiler","sample.incn","sha256:source")
+    # -- Assert --
+    match result:
+        Err(error) => assert_false(true,error)
+        Ok(reference) =>
+            assert_eq(reference.metadata_schema,2)
+            assert_eq(reference.package,"sample")
+            assert_eq(reference.declarations[0].fields[0].description,"Human label")
+            assert_eq(reference.declarations[1].variants[0].name,"Active")
+            assert_eq(reference.declarations[2].parameters[0].description,"The new label")
+            assert_eq(reference.declarations[2].returns_description,"The created item")
+            assert_eq(reference.raw_metadata,source)
+            assert_true(reference.metadata_digest.startswith("sha256:"))
+            assert_true(reference.to_json().contains('sample::Item'))
+
+
+def test_reference_projects_rich_content_links_and_safe_text() -> None:
+    # -- Arrange --
+    source = metadata().replace("Human label","Human <script>label</script>")
+    # -- Act --
+    result = compile_api_reference(source,"test compiler","sample.incn","sha256:source")
+    # -- Assert --
+    match result:
+        Err(error) => assert_false(true,error)
+        Ok(reference) =>
+            match reference_page(reference,"api.json"):
+                Err(error) => assert_false(true,error)
+                Ok(page) =>
+                    markup = render_tree(page.root)
+                    assert_true(markup.contains('<strong>documented</strong>'))
+                    assert_true(markup.contains('id="sample::Item"'))
+                    assert_true(markup.contains('href="#sample::Item"'))
+                    assert_true(markup.contains('Active'))
+                    assert_true(markup.contains('default supplied'))
+                    assert_true(markup.contains('&lt;script&gt;'))
+                    assert_false(markup.contains('<script>'))
+                    assert_true(page.text.contains("The new label"))
+                    assert_eq(page.headings[1].id,"sample::Item")
+
+
+def test_reference_rejects_schema_unknown_kind_and_invalid_shape() -> None:
+    # -- Arrange --
+    cases = [metadata().replace('"schema_version":2','"schema_version":99'),metadata().replace('"kind":"model"','"kind":"trait"'),metadata().replace('"fields":[{','"fields":{'),metadata().replace('"Named":{"name":"str"}','"Unresolved":{"name":"str"}')]
+    # -- Act & Assert --
+    for source in cases:
+        match compile_api_reference(source,"test compiler","sample.incn","sha256:source"):
+            Ok(_) => assert_false(true,"Unsupported or malformed metadata must not publish")
+            Err(error) => assert_true(error.contains("API reference"))
+
+
+def test_reference_identity_is_independent_of_source_offsets() -> None:
+    # -- Arrange --
+    source = metadata().replace('"start":10,"end":30','"start":100,"end":300')
+    # -- Act --
+    result = compile_api_reference(source,"test compiler","sample.incn","sha256:source")
+    # -- Assert --
+    match result:
+        Err(error) => assert_false(true,error)
+        Ok(reference) => assert_eq(reference.declarations[0].identity,"sample::Item")
+
+
+def test_reference_rejects_duplicate_identity_and_unrepresented_members() -> None:
+    # -- Arrange --
+    cases = [metadata().replace('sample::Mode','sample::Item'),metadata().replace('"methods":[]','"methods":[{"name":"hidden"}]'),metadata().replace('"variant_aliases":[]','"variant_aliases":[{"name":"Other"}]')]
+    # -- Act & Assert --
+    for source in cases:
+        match compile_api_reference(source,"test compiler","sample.incn","sha256:source"):
+            Ok(_) => assert_false(true,"A reference must not silently omit unsupported members")
+            Err(error) => assert_true(error.contains("API reference"))
+
+
+def test_reference_requires_producer_and_source_provenance() -> None:
+    # -- Arrange --
+    source = metadata()
+    # -- Act & Assert --
+    match compile_api_reference(source,"","sample.incn",""):
+        Ok(_) => assert_false(true,"References require declared provenance")
+        Err(error) => assert_true(error.contains("provenance"))
+
+
+def test_prepared_reference_joins_docs_search_and_rejects_stale_input() -> Result[None, str]:
+    # -- Arrange --
+    source = metadata()
+    reference = compile_api_reference(source,"test compiler","sample.incn","sha256:source")?
+    root = "target/reference-contract"
+    Path(root).mkdir(true,true).map_err((error) => error.message())?
+    Path(root+"/api.json").write_text(source,"utf-8","strict",None).map_err((error) => error.message())?
+    location = DocsSource(path="api.json",route="api/sample/",section="API",profile="prepared")
+    document = reference_page(reference,"api.json")?
+    config = DocsConfig(name="Reference",root=root,sources=[location])
+    mut prepared = DocsPage(source=location,document=document,digest=digest_text(source))
+    # -- Act --
+    empty_fences: list[MarkdownFence] = []
+    site = load_docs(config,{},empty_fences,[prepared])?
+    hits = search_docs(site,"Human label")
+    prepared.digest = "sha256:stale"
+    stale = load_docs(config,{},empty_fences,[prepared])
+    # -- Assert --
+    assert_eq(len(site.pages),1)
+    assert_eq(hits[0].route,"/api/sample/")
+    match stale:
+        Ok(_) => assert_false(true,"A stale prepared document must not enter a publication")
+        Err(error) => assert_true(error.contains("does not match"))
+    return Ok(None)

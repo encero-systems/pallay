@@ -1,0 +1,306 @@
+"""Canonical exports and a vocabulary frontend must preserve the same typed meaning."""
+from std.testing import assert_eq, assert_true, assert_false
+from pub::pallay import compile_reference_package, parse_reference_guide, CatalogGuide, CatalogLink, CatalogCapability, DocsConfig, DocsSource, DocsPage, MarkdownFence, BuildIdentity, BuildInput, GeneratedFile, load_docs, publish_docs, docs_navigation, render_docs_page, render_docs_document, CatalogMember, CatalogCallable, CatalogSymbol, ReferenceCatalog, catalog_fragment, render_tree, catalog_page, DocsSite, DocsAsset, CatalogExample
+from std.fs import Path
+
+
+def package_metadata() -> str:
+    return '''{"schema_version":2,"package":{"name":"sample","version":"1.2"},"modules":[
+{"schema_version":2,"module_path":["records"],"declarations":[{"kind":"model","name":"Item","anchor":{"id":"records::Item","span":{"start":10,"end":20}},"docstring":"An item.","docstring_sections":{"fields":[],"params":[],"returns":null},"fields":[],"methods":[],"type_params":[],"traits":[]}]},
+{"schema_version":2,"module_path":["other"],"declarations":[{"kind":"model","name":"Item","anchor":{"id":"other::Item","span":{"start":30,"end":40}},"docstring":"Another item.","docstring_sections":{"fields":[],"params":[],"returns":null},"fields":[],"methods":[],"type_params":[],"traits":[]}]},
+{"schema_version":2,"module_path":["main"],"declarations":[{"kind":"alias","name":"Primary","anchor":{"id":"main::Primary","span":{"start":1,"end":2}},"target_path":["records","Item"],"is_public":true},{"kind":"alias","name":"Secondary","anchor":{"id":"main::Secondary","span":{"start":3,"end":4}},"target_path":["other","Item"],"is_public":true}]}],
+"public_namespaces":[{"path":["records"],"members":[{"name":"Item","source_path":["records","Item"]}]},{"path":["other"],"members":[{"name":"Item","source_path":["other","Item"]}]}]}'''
+
+
+def test_package_keeps_canonical_identity_separate_from_public_names() -> Result[None, str]:
+    # -- Arrange --
+    metadata = package_metadata()
+    # -- Act --
+    package = compile_reference_package(metadata,"main","checked compiler","sha256:sources")?
+    # -- Assert --
+    assert_eq(len(package.declarations),2)
+    assert_eq(package.namespaces[0].path,"")
+    assert_eq(package.namespaces[0].exports[0].name,"Primary")
+    assert_eq(package.namespaces[0].exports[0].identity,"records::Item")
+    assert_eq(package.namespaces[0].exports[1].identity,"other::Item")
+    return Ok(None)
+
+
+def test_package_rejects_dangling_and_cyclic_aliases() -> None:
+    # -- Arrange --
+    cases = [package_metadata().replace('["records","Item"],"is_public":true','["missing","Item"],"is_public":true'),package_metadata().replace('["records","Item"],"is_public":true','["main","Primary"],"is_public":true')]
+    # -- Act & Assert --
+    for source in cases:
+        match compile_reference_package(source,"main","checked compiler","sha256:sources"):
+            Ok(_) => assert_false(true,"Invalid exports cannot become a complete reference")
+            Err(error) => assert_true(error.contains("reference"))
+
+
+def test_package_identity_survives_source_movement() -> Result[None, str]:
+    # -- Arrange --
+    source = package_metadata().replace('"start":10,"end":20','"start":100,"end":200')
+    # -- Act --
+    package = compile_reference_package(source,"main","checked compiler","sha256:new-sources")?
+    # -- Assert --
+    assert_eq(package.namespaces[0].exports[0].identity,"records::Item")
+    return Ok(None)
+
+
+def test_embedded_reference_vocabulary_matches_typed_configuration() -> Result[None, str]:
+    # -- Arrange --
+    source = 'reference sample.records\nsummary "Typed records."\nexample "Construct a value":\n    item = Item()\ntask "Create an item" -> records::Item\nguide "Guide" -> /docs/guide/'
+    typed = CatalogGuide(title="sample.records",route="/api/sample/records/",summary="Typed records.",example="item = Item()",example_title="Construct a value",tasks=[CatalogLink(label="Create an item",route="/api/sample/records/Item/")],guides=[CatalogLink(label="Guide",route="/docs/guide/")],capability=CatalogCapability())
+    # -- Act --
+    parsed = parse_reference_guide(source,"sample.records","/api/sample/records/",{"records::Item":"/api/sample/records/Item/"},"guide.incn")?
+    # -- Assert --
+    assert_eq(parsed.summary,typed.summary)
+    assert_eq(parsed.example,typed.example)
+    assert_eq(parsed.example_title,typed.example_title)
+    assert_eq(parsed.tasks[0].route,typed.tasks[0].route)
+    assert_eq(parsed.guides[0].label,typed.guides[0].label)
+    return Ok(None)
+
+
+def test_reference_vocabulary_reports_line_and_unknown_identity() -> None:
+    # -- Arrange --
+    source = 'reference sample.records\nsummary "Records."\ntask "Find it" -> missing::Item'
+    # -- Act & Assert --
+    match parse_reference_guide(source,"sample.records","/api/sample/records/",{},"guide.incn"):
+        Ok(_) => assert_false(true,"Unknown identities cannot become guessed links")
+        Err(error) =>
+            assert_true(error.contains("guide.incn:3"))
+            assert_true(error.contains("missing::Item"))
+
+
+def test_generated_resource_links_require_declaration_and_publication() -> Result[None, str]:
+    # -- Arrange --
+    root = "target/package-resource-contract"
+    Path(root).mkdir(true,true).map_err((error) => error.message())?
+    Path(root+"/page.md").write_text("# Reference\n\n[Inspect metadata](/data/api.json)","utf-8","strict",None).map_err((error) => error.message())?
+    mut config = DocsConfig(name="Resources",root=root,sources=[DocsSource(path="page.md",route="",section="API")])
+    # -- Act --
+    no_fences: list[MarkdownFence] = []
+    no_prepared: list[DocsPage] = []
+    undeclared = load_docs(config,{},no_fences,no_prepared)
+    config.resources = ["data/api.json"]
+    site = load_docs(config,{},no_fences,no_prepared)?
+    identity = BuildIdentity(compiler="test",builder="test",inputs=[BuildInput(name="page",path=root+"/page.md")])
+    no_files: list[GeneratedFile] = []
+    unpublished = publish_docs(site,root+"/output",identity,no_files)
+    # -- Assert --
+    match undeclared:
+        Ok(_) => assert_false(true,"Undeclared resource links must be diagnosed")
+        Err(error) => assert_true(error.contains("local target"))
+    assert_eq(len(site.diagnostics),0)
+    match unpublished:
+        Ok(_) => assert_false(true,"A declared download must actually be published")
+        Err(error) => assert_true(error.contains("missing from publication"))
+    return Ok(None)
+
+
+def test_reference_vocabulary_rejects_ambiguous_or_malformed_configuration() -> None:
+    # -- Arrange --
+    prefix = 'reference sample.records\nsummary "Records."\n'
+    cases = [prefix+'summary "Again."',prefix+'unknown "Value"',prefix+'example "Empty":',prefix+'guide "Outside" -> //example.com',prefix+'summary "Unclosed',prefix+':']
+    # -- Act & Assert --
+    for source in cases:
+        match parse_reference_guide(source,"sample.records","/api/sample/records/",{},"guide.incn"):
+            Ok(_) => assert_false(true,"Malformed authoring must not silently lose clauses")
+            Err(error) => assert_true(error.contains("guide.incn:"))
+
+
+def test_compact_navigation_preserves_page_rendering_without_document_bodies() -> Result[None, str]:
+    # -- Arrange --
+    root = "target/package-render-contract"
+    Path(root).mkdir(true,true).map_err((error) => error.message())?
+    Path(root+"/page.md").write_text("# One\n\nAn actual document paragraph.","utf-8","strict",None).map_err((error) => error.message())?
+    config = DocsConfig(name="Compact",root=root,sources=[DocsSource(path="page.md",route="",section="Guide")])
+    no_fences: list[MarkdownFence] = []
+    no_prepared: list[DocsPage] = []
+    site = load_docs(config,{},no_fences,no_prepared)?
+    # -- Act --
+    navigation = docs_navigation(site)
+    actual = render_docs_document(site.pages[0],navigation,0)
+    expected = render_docs_page(site,0)
+    # -- Assert --
+    assert_eq(len(navigation.pages[0].document.root.children),0)
+    assert_eq(navigation.pages[0].document.text,"")
+    assert_eq(actual,expected)
+    assert_true(actual.contains("An actual document paragraph."))
+    return Ok(None)
+
+
+
+def rich_catalog() -> ReferenceCatalog:
+    parameters = [CatalogMember(name="source",type_name="str",description="The document to read."),CatalogMember(name="limit",type_name="int",has_default=true,default_known=true,default_text="10")]
+    call = CatalogCallable(name="build",identity="one::build",signature="Unstructured signature is not table data",parameters=parameters,return_type="str",returns_description="The rendered document.")
+    empty_fields: list[CatalogMember] = []
+    empty_methods: list[CatalogCallable] = []
+    symbols = [CatalogSymbol(name="build",identity="one::build",kind="function",summary="Build a document.",fields=empty_fields,methods=empty_methods,callable=call),CatalogSymbol(name="other",identity="two::other",kind="function",summary="Another module.",fields=empty_fields,methods=empty_methods,callable=call)]
+    return ReferenceCatalog(module="example",package="example",version="1",source_name="checked",source_digest="source",producer="compiler",metadata_digest="metadata",raw_metadata="{}",symbols=symbols)
+
+
+def test_catalog_combines_module_kind_and_text_filters() -> Result[None, str]:
+    # -- Arrange --
+    catalog = rich_catalog()
+    guide = CatalogGuide(title="example",route="/api/example/",summary="Example.",capability=CatalogCapability())
+    # -- Act --
+    selected = render_tree(catalog_fragment(catalog,guide,"","build","function","","module","one")?)
+    empty = render_tree(catalog_fragment(catalog,guide,"","other","function","","module","one")?)
+    by_kind = render_tree(catalog_fragment(catalog,guide,"","","all","","kind","")?)
+    # -- Assert --
+    assert_true(selected.contains("1 matching declaration"))
+    assert_true(selected.contains('href="/api/example/build/"'))
+    assert_false(selected.contains('href="/api/example/other/"'))
+    assert_true(empty.contains("No declarations match"))
+    assert_true(by_kind.contains("Functions"))
+    assert_true(by_kind.contains('href="/api/example/other/"'))
+    return Ok(None)
+
+
+def test_catalog_separates_checked_parameters_returns_and_descriptions() -> Result[None, str]:
+    # -- Arrange --
+    catalog = rich_catalog()
+    guide = CatalogGuide(title="example",route="/api/example/",summary="Example.",capability=CatalogCapability())
+    # -- Act --
+    markup = render_tree(catalog_fragment(catalog,guide,"","","all","","module","one")?)
+    # -- Assert --
+    assert_true(markup.contains(">Parameters</th>"))
+    assert_true(markup.contains(">Returns</th>"))
+    assert_true(markup.contains("<li><code"))
+    assert_true(markup.contains("</li><li><code"))
+    assert_true(markup.contains("The document to read."))
+    assert_true(markup.contains("The rendered document."))
+    assert_false(markup.contains("Unstructured signature is not table data"))
+    return Ok(None)
+
+
+def test_catalog_rejects_unknown_grouping_and_modules() -> None:
+    # -- Arrange --
+    catalog = rich_catalog()
+    guide = CatalogGuide(title="example",route="/api/example/",summary="Example.",capability=CatalogCapability())
+    # -- Act & Assert --
+    for grouping, owner in [("unknown",""),("module","missing")]:
+        match catalog_fragment(catalog,guide,"","","all","",grouping,owner):
+            Ok(_) => assert_false(true,"Unknown filters must not silently display all declarations")
+            Err(error) => assert_true(error.contains("grouping") or error.contains("module"))
+
+
+
+def test_catalog_module_classes_keep_the_reference_shell() -> Result[None, str]:
+    # -- Arrange --
+    guide = CatalogGuide(title="example",route="/api/example/",summary="Example.",capability=CatalogCapability())
+    document = catalog_page(rich_catalog(),guide,"catalog fixture")?
+    source = DocsSource(path="catalog.md",route="api/example",section="API")
+    page = DocsPage(source=source,document=document)
+    no_assets: list[DocsAsset] = []
+    site = DocsSite(config=DocsConfig(name="Example",root=".",sources=[source]),pages=[page],diagnostics=[],assets=no_assets)
+    # -- Act --
+    markup = render_docs_document(page,docs_navigation(site),0,true)
+    # -- Assert --
+    assert_true(markup.contains('class="ref-main"'))
+    assert_true(markup.contains('class="reference-catalog ref-module-page"'))
+    assert_true(markup.contains(".ref-symbol-table { table-layout: fixed; }"))
+    assert_true(markup.contains("Filter by module"))
+    return Ok(None)
+
+
+
+def test_function_detail_uses_structured_facts_and_separate_editorial_example() -> Result[None, str]:
+    # -- Arrange --
+    mut catalog = rich_catalog()
+    documentation = "Build a document.\n\nAdditional authored behavior.\n\nArgs:\n    source: Duplicate parameter prose.\n    limit: Duplicate limit prose.\n\nReturns:\n    Duplicate return prose."
+    catalog.symbols[0].documentation = documentation
+    catalog.symbols[0].callable.documentation = documentation
+    catalog.symbols[0].callable.parameters[0].type_name = "Ref[str]"
+    guide = CatalogGuide(title="example",route="/api/example/",summary="Example.",capability=CatalogCapability(),function_examples={"one::build":CatalogExample(title="A complete example",code='println("<unsafe>")',description="An explicitly authored example.")})
+    # -- Act --
+    page = catalog_page(catalog,guide,"function fixture","build")?
+    markup = render_tree(page.root)
+    # -- Assert --
+    assert_true(markup.contains('class="reference-catalog ref-function-page"'))
+    for section in ["signature","parameters","returns","examples"]:
+        assert_true(markup.contains('id="'+section+'"'))
+        assert_true(markup.contains('href="/api/example/build/#'+section+'"'))
+    assert_true(markup.contains("Additional authored behavior."))
+    assert_false(markup.contains("Duplicate parameter prose."))
+    assert_false(markup.contains("Duplicate return prose."))
+    assert_true(markup.contains("The document to read."))
+    assert_true(markup.contains("The rendered document."))
+    assert_true(markup.contains("An explicitly authored example."))
+    assert_true(markup.contains("&lt;unsafe&gt;"))
+    assert_false(markup.contains("<unsafe>"))
+    assert_true(markup.contains("uses an explicit reference type"))
+    assert_true(markup.contains("Parameter mutability is not supplied"))
+    assert_false(markup.contains("Unstructured signature is not table data"))
+    return Ok(None)
+
+
+def test_function_examples_are_authored_in_source_docstrings() -> Result[None, str]:
+    # -- Arrange --
+    guide = CatalogGuide(title="example",route="/api/example/",summary="Example.",capability=CatalogCapability())
+    headers = ["Example:","Examples:","Example","Examples","# Example:","## Examples","Examples\n--------"]
+    # -- Act & Assert --
+    for heading in headers:
+        mut catalog = rich_catalog()
+        documentation = "Build a document.\n\nArgs:\n    source: Duplicate parameter prose.\n\n"+heading+"\n    Render a **safe** document.\n\n    ```incan\n    # Example:\n    println(\"<unsafe>\")\n    ```\n\nNotes:\n    Preserve this note."
+        catalog.symbols[0].documentation = documentation
+        catalog.symbols[0].callable.documentation = documentation
+        page = catalog_page(catalog,guide,"docstring fixture","build")?
+        markup = render_tree(page.root)
+        assert_true(markup.contains('<h2 id="examples">Examples</h2>'),heading+": example heading missing")
+        assert_true(markup.contains('href="/api/example/build/#examples"'))
+        assert_true(markup.contains("<strong>safe</strong>"),heading+": missing <strong>safe</strong>")
+        assert_true(markup.contains("&lt;unsafe&gt;"),heading+": missing &lt;unsafe&gt;")
+        assert_false(markup.contains("<unsafe>"))
+        assert_true(markup.contains("# Example:"),heading+": missing # Example:")
+        assert_true(markup.contains("Preserve this note."),heading+": missing Preserve this note.")
+        assert_false(markup.contains("Duplicate parameter prose."))
+    return Ok(None)
+
+
+def test_docstring_example_boundaries_preserve_other_sections_and_code() -> Result[None, str]:
+    # -- Arrange --
+    mut catalog = rich_catalog()
+    documentation = "Build a document.\n\n## Examples\n\n### First example\nUse a named source.\n\n````incan\n# Examples\n```\nprintln(\"literal fence\")\n```\n````\n\n## Notes\nExample values are not headings.\n\nExamples\n--------\nA second example.\n\nWarnings\n--------\nKeep this warning."
+    catalog.symbols[0].documentation = documentation
+    catalog.symbols[0].callable.documentation = documentation
+    guide = CatalogGuide(title="example",route="/api/example/",summary="Example.",capability=CatalogCapability())
+    # -- Act --
+    page = catalog_page(catalog,guide,"docstring boundaries","build")?
+    markup = render_tree(page.root)
+    # -- Assert --
+    assert_true(markup.contains("First example"),"Missing First example")
+    assert_true(markup.contains("literal fence"),"Missing literal fence")
+    assert_true(markup.contains("A second example."),"Missing A second example.")
+    assert_true(markup.contains("Keep this warning."),"Missing Keep this warning.")
+    assert_true(markup.contains("Example values are not headings."),"Missing Example values are not headings.")
+    assert_eq(len(markup.split('id="examples"')),2)
+    return Ok(None)
+
+
+def test_parameter_rows_have_local_inspection_panels_and_preserve_type_navigation() -> Result[None, str]:
+    # -- Arrange --
+    catalog = rich_catalog()
+    guide = CatalogGuide(title="example",route="/api/example/",summary="Example.",capability=CatalogCapability())
+    # -- Act --
+    page = catalog_page(catalog,guide,"inspectable parameters","build")?
+    markup = render_tree(page.root)
+    source = DocsSource(path="catalog.md",route="api/example/build",section="API")
+    doc = DocsPage(source=source,document=page)
+    no_assets: list[DocsAsset] = []
+    site = DocsSite(config=DocsConfig(name="Example",root=".",sources=[source]),pages=[doc],diagnostics=[],assets=no_assets)
+    rendered = render_docs_document(doc,docs_navigation(site),0,true)
+    # -- Assert --
+    assert_true(markup.contains('data-ref-inspect="source"'))
+    assert_true(markup.contains('aria-label="Inspect parameter source"'))
+    assert_true(markup.contains('aria-controls="ref-inspect-source"'))
+    assert_true(markup.contains('data-ref-panel="source"'))
+    assert_true(markup.contains('data-ref-panel=""'))
+    assert_true(markup.contains('data-inspector-hash="parameter"'))
+    assert_true(markup.contains("Required when calling this function."))
+    assert_true(markup.contains("May be omitted; the declared default is used."))
+    assert_true(rendered.contains('"previewHover":true'))
+    assert_true(rendered.contains('"previewFocus":true'))
+    assert_true(rendered.contains('"hash":"parameter"'))
+    return Ok(None)

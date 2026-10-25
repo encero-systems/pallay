@@ -1,0 +1,4 @@
+def main() -> None:
+    source = "é🐍"
+    characters = [ch for ch in source]
+    println(characters)

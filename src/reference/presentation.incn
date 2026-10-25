@@ -1,0 +1,75 @@
+"""Reference components compose into the existing typed document and docs shell."""
+from document.tree import DocumentNode, content, element, validate_tree
+from markdown.compiler import parse_markdown, plain
+from markdown.highlight import highlight_nodes
+from markdown.records import MarkdownHeading, MarkdownMetadata, MarkdownPage
+from reference.records import ApiReference, ReferenceMember
+
+
+def type_content(name: str, reference: ApiReference) -> DocumentNode:
+    for declaration in reference.declarations:
+        if declaration.name == name:
+            return element("a",{"href":"#"+declaration.identity},[element("code",{},[content(name)])])
+    return element("code",{},[content(name)])
+
+
+def member_table(members: list[ReferenceMember], reference: ApiReference) -> DocumentNode:
+    mut rows: list[DocumentNode] = []
+    for member in members:
+        mut status = "required"
+        if member.has_default:
+            status = "default supplied (value unavailable)"
+        rows.append(element("tr",{},[
+            element("th",{"scope":"row"},[element("code",{},[content(member.name)])]),
+            element("td",{},[type_content(member.type_name,reference)]),
+            element("td",{},[content(status)]),
+            element("td",{},[content(member.description)]),
+        ]))
+    header = element("tr",{},[element("th",{"scope":"col"},[content(label)]) for label in ["Name","Type","Default","Description"]])
+    return element("div",{"class":"table-scroll"},[element("table",{},[element("thead",{},[header]),element("tbody",{},rows)])])
+
+
+pub def reference_page(reference: ApiReference, origin: str) -> Result[MarkdownPage, str]:
+    """Project a validated artifact without dropping model/enum prose or checked members.
+
+    Declaration prose uses the existing safe Markdown adapter. Member descriptions are
+    escaped text. No raw HTML, executable examples or inferred source links are enabled.
+    """
+    title = "API · "+"::".join(reference.module_path)
+    mut nodes = [element("h1",{"id":"api-reference"},[content(title)]),element("p",{},[content(reference.package+" "+reference.version+" · "+str(len(reference.declarations))+" checked declarations")])]
+    nodes.append(element("aside",{"class":"admonition note"},[
+        element("p",{"class":"admonition-title"},[content("Experimental leaf-module reference")]),
+        element("p",{},[content("Compiled from "+reference.source_name+". Package exports and additional declaration kinds are a separate spike.")]),
+    ]))
+    mut headings = [MarkdownHeading(id="api-reference",title=title,level=1)]
+    for declaration in reference.declarations:
+        headings.append(MarkdownHeading(id=declaration.identity,title=declaration.name,level=2))
+        mut children = [element("h2",{"id":declaration.identity},[content(declaration.name)]),element("pre",{},[element("code",{"class":"language-incan"},[content(declaration.signature)])])]
+        if declaration.documentation != "":
+            prose = parse_markdown(declaration.documentation,origin+"#"+declaration.identity)?
+            # A docstring heading must not collide with compiler-owned reference anchors.
+            if len(prose.headings) > 0:
+                return Err("API reference: docstring headings need scoped anchors: "+declaration.identity)
+            children.extend(prose.root.children)
+        if len(declaration.fields) > 0:
+            children.append(element("h3",{},[content("Fields")]))
+            children.append(member_table(declaration.fields,reference))
+        if len(declaration.parameters) > 0:
+            children.append(element("h3",{},[content("Parameters")]))
+            children.append(member_table(declaration.parameters,reference))
+        if declaration.return_type != "":
+            children.append(element("p",{},[element("strong",{},[content("Returns ")]),type_content(declaration.return_type,reference),content(" · "+declaration.returns_description)]))
+        if len(declaration.variants) > 0:
+            children.append(element("h3",{},[content("Variants")]))
+            children.append(element("ul",{},[element("li",{},[element("code",{},[content(item.name)]),content(" "+item.description)]) for item in declaration.variants]))
+        children.append(element("p",{"class":"reference-origin"},[content(declaration.kind+" · "+declaration.identity+" · source offsets "+str(declaration.start)+"–"+str(declaration.end))]))
+        nodes.append(element("section",{"class":"api-declaration"},children))
+    nodes.append(element("details",{},[
+        element("summary",{},[content("Compiler and input provenance")]),
+        element("pre",{},[content(reference.compiler+"\n"+reference.source_name+"\n"+reference.source_digest+"\nmetadata schema "+str(reference.metadata_schema)+"\n"+reference.metadata_digest)]),
+    ]))
+    root = highlight_nodes(element("article",{"class":"markdown api-reference"},nodes))
+    errors = validate_tree(root,origin)
+    if len(errors) > 0:
+        return Err("API reference: "+"\n".join(errors))
+    return Ok(MarkdownPage(origin=origin,root=root,metadata=MarkdownMetadata(title=title,description="Checked API reference for "+reference.package),headings=headings,text=plain(root)))

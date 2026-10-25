@@ -1,0 +1,131 @@
+"""Experimental diagram records. These are not a frozen Pallay public API."""
+
+pub model Component:
+    pub id: str
+    pub kind: str
+    pub title: str
+    pub subtitle: str = ""
+    pub column: int = -1
+    pub row: int = -1
+    pub span: int = 1
+    pub accent: bool = false
+    pub appearance: Appearance = Appearance()
+    pub initial: bool = false
+    pub terminal: bool = false
+
+
+pub model Connection:
+    pub source: str
+    pub target: str
+    pub label: str = ""
+    pub kind: str = "data"
+    pub below: bool = false
+    pub stroke: str = "auto"
+    pub emphasis: bool = false
+
+
+pub model Group:
+    pub id: str
+    pub title: str
+    pub members: list[str]
+
+
+pub model Note:
+    pub target: str
+    pub text: str
+
+
+pub model Diagram:
+    pub title: str = "Untitled diagram"
+    pub description: str = ""
+    pub theme: str = "paper"
+    pub nodes: list[Component] = []
+    pub edges: list[Connection] = []
+    pub groups: list[Group] = []
+    pub notes: list[Note] = []
+    pub family: str = "architecture"
+    pub messages: list[Message] = []
+    pub phases: list[Phase] = []
+    pub transitions: list[StateTransition] = []
+    pub intents: list[Intent] = []
+
+
+pub model Example:
+    pub id: str
+    pub title: str
+    pub focus: str
+    pub source: str
+    pub expectation: str = "render"
+    pub origin: str = ""
+    pub fidelity: str = ""
+
+
+pub def index_of(nodes: list[Component], id: str) -> int:
+    for i in range(len(nodes)):
+        if nodes[i].id == id:
+            return i
+    return -1
+
+
+pub def identifier(value: str) -> bool:
+    if value == "":
+        return false
+    for ch in value:
+        if not "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-".contains(ch):
+            return false
+    return true
+
+
+pub def larger(a: int, b: int) -> int:
+    if a > b:
+        return a
+    return b
+
+
+pub def smaller(a: int, b: int) -> int:
+    if a < b:
+        return a
+    return b
+
+
+pub model Appearance:
+    pub icon: str = "none"
+    pub treatment: str = "plain"
+
+
+pub model Message:
+    pub id: str
+    pub source: str
+    pub target: str
+    pub label: str
+    pub kind: str = "request"
+    pub reply_to: str = ""
+
+
+pub model Phase:
+    pub id: str
+    pub title: str
+    pub subtitle: str = ""
+    pub initial: bool = false
+    pub terminal: bool = false
+
+
+pub model StateTransition:
+    pub id: str
+    pub source: str
+    pub target: str
+    pub event: str
+    pub guard: str = ""
+    pub effect: str = ""
+
+
+pub model Intent:
+    pub kind: str
+    pub members: list[str]
+
+
+pub model Diagnostic:
+    pub code: str
+    pub message: str
+    pub objects: list[str] = []
+    pub severity: str = "warning"

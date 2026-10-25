@@ -1,0 +1,5 @@
+"""Incan 0.5.1 accepts this but emits sort() on a HashMap key iterator."""
+def main() -> None:
+    values: Dict[str, str] = {"b": "two", "a": "one"}
+    for key in sorted(values.keys()):
+        println(key)

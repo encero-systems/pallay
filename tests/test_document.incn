@@ -1,0 +1,39 @@
+"""Preservation and safety contracts for authored document composition."""
+from std.testing import assert_eq, assert_true, assert_false
+from document.tree import parse_template, render_tree
+
+
+def test_existing_rich_markup_is_structured_and_preserved() -> None:
+    # -- Arrange --
+    source = '<section class="workspace"><h1>Orders &amp; customers</h1><button data-view="graph" aria-pressed="true">Graph</button><svg viewBox="0 0 10 10"><path d="M 0 0 L 10 10"/></svg></section>'
+    # -- Act --
+    result = parse_template(source, "koheesio/workspace")
+    # -- Assert --
+    match result:
+        Err(error) => assert_false(true, error)
+        Ok(root) =>
+            assert_eq(root.children[0].tag, "section")
+            assert_eq(root.children[0].children[0].text, "Orders & customers")
+            assert_true(render_tree(root).contains('class="workspace"'))
+            assert_true(render_tree(root).contains('viewBox="0 0 10 10"'))
+
+
+def test_executable_markup_is_not_a_component_escape_hatch() -> None:
+    # -- Arrange --
+    sources = ['<script>alert(1)</script>', '<button onclick="alert(1)">Run</button>', '<a href="javascript:alert(1)">Link</a>']
+    # -- Act & Assert --
+    for source in sources:
+        match parse_template(source, "unsafe"):
+            Ok(_) => assert_false(true, "Executable author markup must fail")
+            Err(_) => assert_true(true)
+
+
+def test_broken_markup_reports_origin_and_stops() -> None:
+    # -- Arrange --
+    source = '<section><button>Run</section>'
+    # -- Act --
+    result = parse_template(source, "workflow/detail")
+    # -- Assert --
+    match result:
+        Ok(_) => assert_false(true, "Mismatched composition must fail")
+        Err(error) => assert_true(error.contains("workflow/detail"))

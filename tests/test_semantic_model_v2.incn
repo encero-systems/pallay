@@ -1,0 +1,499 @@
+"""Behavior and validation tests for Pallay's ordinary-Incan semantic model v2."""
+
+from std.testing import assert_eq, assert_false, assert_true
+from core.experience_contract import ExecutionPlacement, ProjectionTarget
+from core.semantic_model_v2 import (
+    CapabilityBinding,
+    CompiledExperienceV2,
+    EffectKind,
+    ExperienceContractV2,
+    ExperienceStateAvailability,
+    ExperienceStateLifetime,
+    OperationOutcomeKind,
+    PortBinding,
+    artifact_binding,
+    candidate_binding,
+    candidate_effect,
+    capability_binding,
+    capability_requirement,
+    compile_experience_v2,
+    experience_flow,
+    inspect_semantic_plan,
+    interaction_v2,
+    plan_interaction_v2,
+    port_binding,
+    port_requirement,
+    target_v2,
+)
+from lab.semantic_model_v2_scenarios import (
+    grant_continuity_contract_v2,
+    grant_continuity_plans_v2,
+    incql_dashboard_semantic_contract_v2,
+    incql_dashboard_semantic_plans_v2,
+    minutary_semantic_contract_v2,
+    minutary_semantic_plans_v2,
+    run_incql_dashboard_semantic_v2,
+    run_grant_continuity_v2,
+    run_minutary_semantic_v2,
+    semantic_model_v2_inspection,
+)
+
+
+def test_two_migrated_surfaces_compile_without_diagnostics() -> None:
+    """Minutary and the IncQL dashboard should satisfy every admitted v2 invariant."""
+    # -- Arrange --
+    compiled = [minutary_semantic_contract_v2(), incql_dashboard_semantic_contract_v2()]
+
+    # -- Act --
+    mut diagnostic_count = 0
+    for experience in compiled:
+        diagnostic_count = diagnostic_count + len(experience.diagnostics)
+
+    # -- Assert --
+    assert_eq(diagnostic_count, 0, "migrated v2 contracts should compile without diagnostics")
+
+
+def test_minutary_keeps_draft_state_separate_from_saved_artifacts() -> None:
+    """A recoverable draft should remain experience-owned while saved records remain artifacts."""
+    # -- Arrange --
+    compiled = minutary_semantic_contract_v2()
+
+    # -- Act --
+    states = compiled.contract.states
+    artifacts = compiled.contract.artifacts
+
+    # -- Assert --
+    assert_eq(states[1].name, "meeting_draft", "draft should be experience state")
+    assert_eq(states[1].recovery_policy, "recover_local_draft", "draft should be restart-recoverable")
+    assert_eq(artifacts[1].name, "meeting_record", "saved meeting should be an artifact binding")
+    assert_eq(artifacts[1].semantic_owner, "minutary.application", "Minutary should own saved records")
+
+
+def test_projection_plan_has_no_port_authority_or_coordination_stage() -> None:
+    """Editing a draft should stay a local projection instead of acquiring backend semantics."""
+    # -- Arrange --
+    compiled = minutary_semantic_contract_v2()
+
+    # -- Act --
+    report = inspect_semantic_plan(minutary_semantic_plans_v2(compiled)[0])
+
+    # -- Assert --
+    assert_true(report.contains("projection-state [local-process]"), "draft edit should mutate experience state")
+    assert_false(report.contains("observe ["), "projection should not acquire a source port")
+    assert_false(report.contains("decision-request"), "projection should not acquire authority")
+    assert_false(report.contains("linearization"), "projection should not declare coordination")
+
+
+def test_observation_plan_uses_the_artifact_source_port() -> None:
+    """Audio capture should obtain a typed artifact through its bound host adapter."""
+    # -- Arrange --
+    compiled = minutary_semantic_contract_v2()
+
+    # -- Act --
+    report = inspect_semantic_plan(minutary_semantic_plans_v2(compiled)[1])
+
+    # -- Assert --
+    assert_true(report.contains("effect=observation:capture-audio"), "capture should resolve an observation effect")
+    assert_true(report.contains("Omerus host audio adapter"), "target should satisfy the audio source port")
+    assert_true(report.contains("artifact binding audio_recording"), "plan should name the observed artifact")
+
+
+def test_decision_plan_uses_minutary_authority_and_result_artifact() -> None:
+    """Save should cross Minutary's port and return a distinct decision artifact."""
+    # -- Arrange --
+    compiled = minutary_semantic_contract_v2()
+
+    # -- Act --
+    report = inspect_semantic_plan(minutary_semantic_plans_v2(compiled)[2])
+
+    # -- Assert --
+    assert_true(report.contains("decision-request [local-process] minutary.application"), "Minutary should own save")
+    assert_true(report.contains("Minutary local persistence adapter"), "save should use the persistence port")
+    assert_true(report.contains("save_decision"), "save should return a qualified decision artifact")
+
+
+def test_minutary_capability_denial_creates_no_artifact_revision() -> None:
+    """Denied microphone access should preserve the draft and manufacture no captured artifact."""
+    # -- Arrange --
+
+    # -- Act --
+    run = run_minutary_semantic_v2(false)
+
+    # -- Assert --
+    assert_eq(len(run.observations), 0, "denial should produce no artifact observation")
+    assert_eq(run.outcome, "capability-denied", "run should expose the capability outcome")
+    assert_true(_contains(run.experience_state, "meeting_draft:restart:retained"), "draft should remain recoverable")
+    assert_true(run.visible_state.contains("attach_existing_audio"), "projection should show the declared fallback")
+
+
+def test_minutary_success_preserves_artifact_ownership_boundaries() -> None:
+    """Capture, save decision, and saved record should remain separately observable revisions."""
+    # -- Arrange --
+
+    # -- Act --
+    run = run_minutary_semantic_v2(true)
+
+    # -- Assert --
+    assert_eq(len(run.observations), 3, "successful save should expose three distinct revisions")
+    assert_eq(run.observations[0].artifact.semantic_owner, "user.capture", "capture should remain source-owned")
+    assert_eq(run.observations[1].artifact.binding, "save_decision", "save decision should remain explicit")
+    assert_eq(
+        run.observations[2].artifact.semantic_owner,
+        "minutary.application",
+        "saved record should remain Minutary-owned",
+    )
+    assert_true(run.visible_state.contains("audio_payload_traced=false"), "trace should omit sensitive audio payload")
+
+
+def test_dashboard_keeps_filter_as_state_and_query_results_as_artifacts() -> None:
+    """Local selection and authoritative IncQL results should occupy separate semantic dimensions."""
+    # -- Arrange --
+    compiled = incql_dashboard_semantic_contract_v2()
+
+    # -- Act --
+    state = compiled.contract.states[0]
+    result = compiled.contract.artifacts[0]
+
+    # -- Assert --
+    assert_eq(state.name, "dashboard_filter", "filter should be experience state")
+    assert_eq(result.name, "open_incidents_result", "query result should be an artifact binding")
+    assert_eq(result.semantic_owner, "incql.runtime", "IncQL should retain result ownership")
+
+
+def test_dashboard_filter_plan_stays_client_local() -> None:
+    """Filtering should need neither a server port nor an authority-shaped lifecycle."""
+    # -- Arrange --
+    compiled = incql_dashboard_semantic_contract_v2()
+
+    # -- Act --
+    report = inspect_semantic_plan(incql_dashboard_semantic_plans_v2(compiled)[0])
+
+    # -- Assert --
+    assert_true(report.contains("projection-state [client]"), "filter should stay in the browser projection")
+    assert_false(report.contains("[server]"), "filter should not cross a server boundary")
+    assert_false(report.contains("decision-request"), "filter should not request authority")
+    assert_false(report.contains("coordination"), "filter should not invent coordination semantics")
+
+
+def test_dashboard_preserves_query_revision_and_observation_time() -> None:
+    """Late data should create a new IncQL revision and a later observation rather than rewriting history."""
+    # -- Arrange --
+
+    # -- Act --
+    run = run_incql_dashboard_semantic_v2()
+    first = run.observations[0]
+    revised = run.observations[1]
+
+    # -- Assert --
+    assert_eq(first.artifact.revision, 41, "initial artifact revision should remain observable")
+    assert_eq(revised.artifact.revision, 42, "late data should produce a new artifact revision")
+    assert_eq(revised.artifact.valid_time, "2026-08-16T09:59:30Z", "valid time should remain source-owned")
+    assert_eq(revised.observed_at, "2026-08-16T10:02:00Z", "observation time should remain experience-relative")
+    assert_eq(revised.freshness, "revised-by-late-data", "freshness should qualify the observation")
+
+
+def test_dashboard_decision_binds_the_exact_query_revision() -> None:
+    """The acknowledgment artifact should cite revision 42 without rewriting the query artifact."""
+    # -- Arrange --
+
+    # -- Act --
+    run = run_incql_dashboard_semantic_v2()
+    decision = run.observations[2].artifact
+
+    # -- Assert --
+    assert_eq(decision.binding, "acknowledgment_decision", "decision should be a qualified artifact")
+    assert_eq(decision.semantic_owner, "operations.application", "operations should own acknowledgment")
+    assert_true(
+        decision.content_summary.contains("query_revision=42"),
+        "decision should cite the exact observed revision",
+    )
+    assert_eq(run.observations[1].artifact.revision, 42, "cited query revision should remain unchanged")
+
+
+def test_omerus_bindings_do_not_acquire_application_authority() -> None:
+    """Omerus may satisfy host delivery while IncQL, Minutary, and operations keep semantic ownership."""
+    # -- Arrange --
+    minutary = minutary_semantic_contract_v2()
+    dashboard = incql_dashboard_semantic_contract_v2()
+
+    # -- Act --
+    minutary_capability = minutary.contract.targets[0].capabilities[0]
+    dashboard_capability = dashboard.contract.targets[0].capabilities[0]
+    incql_port = dashboard.contract.targets[0].ports[0]
+
+    # -- Assert --
+    assert_true(minutary_capability.mechanism.contains("Omerus"), "Omerus may bind the native microphone")
+    assert_true(dashboard_capability.mechanism.contains("Omerus"), "Omerus may deliver browser events")
+    assert_false(incql_port.adapter.contains("Omerus"), "IncQL query authority should not transfer to Omerus")
+    assert_eq(dashboard.contract.ports[0].semantic_owner, "incql.runtime", "IncQL should remain semantic owner")
+
+
+def test_candidate_effect_keeps_production_and_admission_separate() -> None:
+    """Candidate planning should produce an artifact without silently claiming admission."""
+    # -- Arrange --
+    compiled = _candidate_fixture(true, "draft-assessment", "assessment_candidate")
+
+    # -- Act --
+    plan = plan_interaction_v2(compiled, compiled.contract.interactions[0], compiled.contract.targets[0])
+    report = inspect_semantic_plan(plan)
+
+    # -- Assert --
+    assert_eq(len(compiled.diagnostics), 0, "valid candidate fixture should satisfy v2 invariants")
+    assert_true(
+        report.contains("Produce artifact assessment_candidate through candidate binding grant-submission-candidate"),
+        "plan should resolve the relational candidate binding",
+    )
+    assert_true(
+        report.contains("without claiming admission through assessment-admission"),
+        "admission should remain separate",
+    )
+    assert_false(report.contains("decision-request"), "candidate production should not become an admission decision")
+
+
+def test_interaction_requires_exactly_one_effect_of_its_declared_kind() -> None:
+    """A typo or kind mismatch should fail before target planning."""
+    # -- Arrange --
+
+    # -- Act --
+    compiled = _candidate_fixture(true, "missing-candidate-effect", "assessment_candidate")
+
+    # -- Assert --
+    assert_true(_has_diagnostic(compiled, "SM2-007"), "interaction should resolve exactly one effect")
+
+
+def test_target_bindings_are_exact_and_reject_unknown_requirements() -> None:
+    """Required capabilities and ports should behave like exact target-keyed mappings."""
+    # -- Arrange --
+
+    # -- Act --
+    compiled = _candidate_fixture(false, "draft-assessment", "assessment_candidate")
+
+    # -- Assert --
+    assert_true(_has_diagnostic(compiled, "SM2-014"), "required capability should bind exactly once")
+    assert_true(_has_diagnostic(compiled, "SM2-015"), "duplicate capability should be rejected")
+    assert_true(_has_diagnostic(compiled, "SM2-016"), "unknown capability should be rejected")
+    assert_true(_has_diagnostic(compiled, "SM2-017"), "required port should bind exactly once")
+    assert_true(_has_diagnostic(compiled, "SM2-018"), "duplicate port should be rejected")
+    assert_true(_has_diagnostic(compiled, "SM2-019"), "unknown port should be rejected")
+
+
+def test_candidate_binding_requires_artifact_and_admission_relationship() -> None:
+    """Candidacy should be rejected when the artifact side of its relation is unknown."""
+    # -- Arrange --
+
+    # -- Act --
+    compiled = _candidate_fixture(true, "draft-assessment", "missing-artifact")
+
+    # -- Assert --
+    assert_true(_has_diagnostic(compiled, "SM2-020"), "candidate binding should resolve both sides")
+
+
+def test_grant_continuity_contract_compiles_without_diagnostics() -> None:
+    """The third probe should satisfy the refined state, candidate, operation, and target invariants."""
+    # -- Arrange --
+
+    # -- Act --
+    compiled = grant_continuity_contract_v2()
+
+    # -- Assert --
+    assert_eq(len(compiled.diagnostics), 0, "grant continuity contract should compile cleanly")
+
+
+def test_private_grant_draft_is_durable_principal_experience_state() -> None:
+    """Cross-device continuity should not promote private state into an application artifact."""
+    # -- Arrange --
+    compiled = grant_continuity_contract_v2()
+
+    # -- Act --
+    draft = compiled.contract.states[0]
+
+    # -- Assert --
+    assert_true(draft.lifetime == ExperienceStateLifetime.Durable, "private draft should survive termination")
+    assert_true(
+        draft.availability == ExperienceStateAvailability.Principal,
+        "the same principal should resume the state across targets",
+    )
+    assert_eq(compiled.contract.artifacts[0].name, "shared_grant_draft", "only shared draft should be an artifact")
+
+
+def test_shared_draft_candidacy_is_relational_without_candidate_effect() -> None:
+    """An accepted shared draft may be a submission candidate without being recreated as candidate state."""
+    # -- Arrange --
+    compiled = grant_continuity_contract_v2()
+
+    # -- Act --
+    binding = compiled.contract.candidate_bindings[0]
+    target = compiled.contract.targets[0]
+
+    # -- Assert --
+    assert_eq(binding.artifact, "shared_grant_draft", "accepted artifact should be candidate relation source")
+    assert_eq(binding.admission_port, "grant-submission", "candidacy should name its admission boundary")
+    assert_eq(len(compiled.contract.candidate_effects), 0, "existing artifact should not require candidate production")
+    assert_false(_has_port_binding(target.ports, "grant-submission"), "preview target should not bind admission")
+
+
+def test_grant_retry_keeps_operation_identity_and_changes_attempt_identity() -> None:
+    """A lost response should retry one operation through a separately traceable delivery attempt."""
+    # -- Arrange --
+
+    # -- Act --
+    run = run_grant_continuity_v2()
+
+    # -- Assert --
+    assert_eq(run.operation.operation_id, "op-7f83", "operation identity should remain stable")
+    assert_eq(run.operation.artifact_id, "grant-draft-123", "operation should name the target artifact")
+    assert_eq(run.operation.base_revision, 17, "operation should preserve its decision basis")
+    assert_eq(run.attempts[0].operation_id, run.attempts[1].operation_id, "attempts should deliver same operation")
+    assert_false(run.attempts[0].attempt_id == run.attempts[1].attempt_id, "attempts should remain distinct")
+
+
+def test_unknown_outcome_reconciles_without_becoming_application_state() -> None:
+    """Lost acknowledgment should remain unknown until the original decision can be observed."""
+    # -- Arrange --
+
+    # -- Act --
+    run = run_grant_continuity_v2()
+
+    # -- Assert --
+    assert_true(run.initial_outcome.kind == OperationOutcomeKind.Unknown, "lost response should remain unknown")
+    assert_eq(run.initial_outcome.decision_artifact_id, "", "unknown should not manufacture a decision artifact")
+    assert_true(run.reconciled_outcome.kind == OperationOutcomeKind.Applied, "reconciliation should recover applied")
+    assert_eq(run.reconciled_outcome.operation_id, run.initial_outcome.operation_id, "identity should remain stable")
+    assert_eq(run.reconciled_outcome.recovery, "reobserve_original_decision", "recovery should not reapply")
+
+
+def test_grant_reconciliation_observes_one_decision_and_one_result_revision() -> None:
+    """Idempotent replay should not manufacture a second decision or rewrite the accepted draft."""
+    # -- Arrange --
+
+    # -- Act --
+    run = run_grant_continuity_v2()
+
+    # -- Assert --
+    assert_eq(len(run.observations), 2, "reconciliation should expose one decision and one shared revision")
+    assert_eq(run.observations[0].artifact.artifact_id, "decision-op-7f83", "original decision should be observed")
+    assert_eq(run.observations[1].artifact.revision, 18, "accepted shared draft revision should remain exact")
+    assert_true(run.visible_state.contains("decision_count=1"), "projection should disclose no duplicate decision")
+
+
+def test_grant_target_keeps_continuity_mechanism_and_application_authority_separate() -> None:
+    """Omerus may satisfy private continuity while grant commands remain application-owned."""
+    # -- Arrange --
+    compiled = grant_continuity_contract_v2()
+
+    # -- Act --
+    target = compiled.contract.targets[0]
+    command = inspect_semantic_plan(grant_continuity_plans_v2(compiled)[3])
+
+    # -- Assert --
+    assert_true(target.capabilities[0].mechanism.contains("Omerus"), "Omerus may satisfy continuity mechanics")
+    assert_true(command.contains("[server] grant.application"), "grant application should retain authority")
+    assert_false(command.contains("principal-private continuity adapter"), "decision should not use runtime adapter")
+
+
+def test_v2_inspection_keeps_all_migrations_visible() -> None:
+    """The executable report should keep every migrated surface and distinct effect inspectable."""
+    # -- Arrange --
+
+    # -- Act --
+    report = semantic_model_v2_inspection()
+
+    # -- Assert --
+    assert_true(report.contains("MinutaryMeetingCaptureV2"), "inspection should include Minutary")
+    assert_true(report.contains("IncQLLiveDashboardV2"), "inspection should include the dashboard")
+    assert_true(report.contains("CrossDeviceGrantDraftV2"), "inspection should include grant continuity")
+    assert_true(report.contains("effect=projection:filter-dashboard"), "inspection should expose projection semantics")
+    assert_true(report.contains("source_revision=42"), "inspection should expose revised IncQL observation")
+
+
+def _candidate_fixture(valid_bindings: bool, interaction_effect: str, candidate_artifact: str) -> CompiledExperienceV2:
+    """Build a minimal candidate fixture with valid or adversarial target bindings."""
+    mut capabilities: list[CapabilityBinding] = []
+    mut ports: list[PortBinding] = []
+    if valid_bindings:
+        capabilities = [capability_binding("local-compute", "local model runtime", ExecutionPlacement.LocalProcess)]
+        ports = [port_binding("assessment-producer", "assessment producer", ExecutionPlacement.LocalProcess)]
+    else:
+        capabilities = [capability_binding("local-compute", "local model runtime A", ExecutionPlacement.LocalProcess), capability_binding(
+            "local-compute",
+            "local model runtime B",
+            ExecutionPlacement.LocalProcess,
+        ), capability_binding("unknown-capability", "unknown host mechanism", ExecutionPlacement.LocalProcess)]
+        ports = [port_binding("assessment-producer", "assessment producer A", ExecutionPlacement.LocalProcess), port_binding(
+            "assessment-producer",
+            "assessment producer B",
+            ExecutionPlacement.LocalProcess,
+        ), port_binding("unknown-port", "unknown adapter", ExecutionPlacement.Server)]
+    target = target_v2("candidate-native", ProjectionTarget.Native, ExecutionPlacement.LocalProcess, capabilities, ports)
+    interaction = interaction_v2(
+        "DraftAssessment",
+        "Produce a reviewable assessment candidate.",
+        "assessment.experience",
+        EffectKind.Candidate,
+        interaction_effect,
+    )
+    return compile_experience_v2(
+        ExperienceContractV2(
+            name="CandidateFixture",
+            purpose="Keep candidate production and admission distinct.",
+            states=[],
+            artifacts=[artifact_binding(
+                "assessment_candidate",
+                "AssessmentCandidate",
+                "assessment.producer",
+                "assessment-producer",
+                true,
+                true,
+            )],
+            capabilities=[capability_requirement("local-compute", "host.local_model", true, "manual_draft")],
+            ports=[port_requirement(
+                "assessment-producer",
+                "draft(Evidence) -> AssessmentCandidate",
+                "assessment.producer",
+                true,
+                "manual_draft",
+            ), port_requirement(
+                "assessment-admission",
+                "admit(AssessmentCandidate) -> AdmissionDecision",
+                "assessment.authority",
+                false,
+                "retain_candidate",
+            )],
+            projection_effects=[],
+            observation_effects=[],
+            candidate_bindings=[candidate_binding(
+                "grant-submission-candidate",
+                candidate_artifact,
+                "assessment-admission",
+            )],
+            candidate_effects=[candidate_effect("draft-assessment", "grant-submission-candidate", "assessment-producer")],
+            decision_effects=[],
+            interactions=[interaction],
+            flows=[experience_flow("DraftForReview", "User asks for a draft.", ["DraftAssessment"])],
+            targets=[target],
+        ),
+    )
+
+
+def _has_diagnostic(compiled: CompiledExperienceV2, code: str) -> bool:
+    """Return whether a compiled v2 contract contains one diagnostic code."""
+    for diagnostic in compiled.diagnostics:
+        if diagnostic.code == code:
+            return true
+    return false
+
+
+def _contains(values: list[str], needle: str) -> bool:
+    """Return whether a string list contains one exact value."""
+    for value in values:
+        if value == needle:
+            return true
+    return false
+
+
+def _has_port_binding(bindings: list[PortBinding], requirement: str) -> bool:
+    """Return whether a target binds one semantic port requirement."""
+    for binding in bindings:
+        if binding.requirement == requirement:
+            return true
+    return false

@@ -1,0 +1,87 @@
+"""A deliberately lexical, lossless color layer; not a language type checker."""
+from document.tree import DocumentNode, content, element
+
+
+pub def highlight_code(source: str, language: str) -> list[DocumentNode]:
+    if language not in ["incan","incn","python","rust","json","yaml","toml","bash","sh"]:
+        return [content(source)]
+    # Prepared compiler: string comprehension emits .iter(); see the reduced compiler draft.
+    mut characters: list[str] = []
+    for ch in source:
+        characters.append(ch)
+    mut result: list[DocumentNode] = []
+    mut index = 0
+    keywords = ["def","class","model","enum","pub","from","import","return","if","elif","else","for","while","in","not","and","or","match","case","mut","let","fn","use","struct","impl","trait","async","await","true","false","True","False","None","pass","break","continue","as","with","assert"]
+    while index < len(characters):
+        start = index
+        ch = characters[index]
+        mut role = ""
+        if ch == "#" or (language == "rust" and "".join(characters[index:index+2]) == "//"):
+            role = "tok-comment"
+            while index < len(characters) and characters[index] != "\n":
+                index += 1
+        elif language == "rust" and ch == "'" and index+1 < len(characters) and characters[index+1] in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_" and (index+2 >= len(characters) or characters[index+2] != "'"):
+            # Rust lifetimes are identifiers, not unterminated character literals.
+            role = "tok-name"
+            index += 1
+            while index < len(characters) and characters[index] in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789":
+                index += 1
+        elif ch in ["'",'"']:
+            role = "tok-string"
+            mut marker = ch
+            if "".join(characters[index:index+3]) == ch+ch+ch:
+                marker = ch+ch+ch
+            index += len(marker)
+            while index < len(characters):
+                if characters[index] == "\\":
+                    index += 2
+                elif "".join(characters[index:index+len(marker)]) == marker:
+                    index += len(marker)
+                    break
+                else:
+                    index += 1
+        elif ch in "0123456789":
+            role = "tok-number"
+            index += 1
+            while index < len(characters) and characters[index] in "0123456789._":
+                index += 1
+        elif ch in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_":
+            index += 1
+            while index < len(characters) and characters[index] in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789":
+                index += 1
+            word = "".join(characters[start:index])
+            if word in keywords:
+                role = "tok-keyword"
+            elif index < len(characters) and characters[index] == "(":
+                role = "tok-name"
+        else:
+            index += 1
+        text = "".join(characters[start:index])
+        if role == "":
+            result.append(content(text))
+        else:
+            result.append(element("span",{"class":role},[content(text)]))
+    return result
+
+
+def code_text(node: DocumentNode) -> str:
+    mut source = node.text
+    for child in node.children:
+        source += code_text(child)
+    return source
+
+
+pub def highlight_nodes(node: DocumentNode) -> DocumentNode:
+    mut result = node
+    if node.tag == "pre" and len(node.children) == 1 and node.children[0].tag == "code":
+        mut code = node.children[0]
+        language = code.attributes.get("class").unwrap_or("").replace("language-","")
+        # API prose may already contain highlighted Markdown. Read nested token
+        # text too, so highlighting the composed page remains lossless.
+        source = code_text(code)
+        code.children = highlight_code(source,language)
+        code.text = ""
+        result.children = [code]
+        return result
+    result.children = [highlight_nodes(child) for child in node.children]
+    return result

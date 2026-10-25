@@ -1,0 +1,202 @@
+"""Documentation policy, extension ownership and standards-substrate contracts."""
+from std.testing import assert_eq, assert_true, assert_false
+from pub::pallay import DocsAsset, DocsConfig, DocsPage, DocsSearchHit, DocsSite, DocsSource, MarkdownFence, content, element, load_docs, render_tree, parse_markdown, render_docs_search, search_docs
+
+
+def test_gfm_blocks_and_reference_definitions_survive_extension_boundaries() -> None:
+    # -- Arrange --
+    source = '# Guide\n\n[The engine][engine]\n\n!!! note "Useful"\n    A **nested** paragraph.\n\n| A | B |\n| --- | --- |\n| one | two |\n\n- [x] Ready\n\n~~Old~~\n\n[engine]: https://example.com/engine\n'
+    # -- Act --
+    result = parse_markdown(source)
+    # -- Assert --
+    match result:
+        Err(error) => assert_false(true,error)
+        Ok(page) =>
+            html = render_tree(page.root)
+            assert_true(html.contains('href="https://example.com/engine"'))
+            assert_true(html.contains('<table>'))
+            assert_true(html.contains('<del>Old</del>'))
+            assert_true(html.contains('<strong>nested</strong>'))
+            assert_true(html.contains('type="checkbox"'))
+
+
+def test_frontmatter_headings_and_duplicate_anchors() -> None:
+    # -- Arrange --
+    source = '---\ntitle: "A manual"\ndescription: Read this first\ntags: [guide, "reference"]\n---\n# Repeated\n\n## Repeated\n\n## Repeated\n'
+    # -- Act --
+    result = parse_markdown(source,"manual.md")
+    # -- Assert --
+    match result:
+        Err(error) => assert_false(true,error)
+        Ok(page) =>
+            assert_eq(page.metadata.title,"A manual")
+            assert_eq(page.metadata.tags,["guide","reference"])
+            assert_eq([item.id for item in page.headings],["repeated","repeated-1","repeated-2"])
+
+
+def test_arbitrary_incan_fence_extensions_do_not_depend_on_parser_internals() -> None:
+    # -- Arrange --
+    fence = MarkdownFence(language="release-card",source="0.1",node=element("aside",{"class":"release"},[content("Release 0.1")]))
+    source = '# Release\n\n```release-card\n0.1\n```\n'
+    # -- Act --
+    result = parse_markdown(source,"release.md",{},[fence])
+    # -- Assert --
+    match result:
+        Err(error) => assert_false(true,error)
+        Ok(page) =>
+            assert_true(render_tree(page.root).contains('<aside class="release">Release 0.1</aside>'))
+            assert_false(render_tree(page.root).contains('language-release-card'))
+
+
+def test_fences_protect_directive_looking_code_and_longer_delimiters() -> None:
+    # -- Arrange --
+    source = '# Example\n\n````text\n!!! warning\n--8<-- "missing"\n```\n````\n'
+    # -- Act --
+    result = parse_markdown(source)
+    # -- Assert --
+    match result:
+        Err(error) => assert_false(true,error)
+        Ok(page) =>
+            assert_true(page.text.contains('!!! warning'))
+            assert_true(page.text.contains('--8<-- "missing"'))
+            assert_eq(page.includes,[])
+
+
+def test_declared_snippets_and_cycles() -> None:
+    # -- Arrange --
+    source = '# Guide\n\n--8<-- "shared"\n'
+    # -- Act --
+    result = parse_markdown(source,"guide.md",{"shared":"**Reusable text**"})
+    # -- Assert --
+    match result:
+        Err(error) => assert_false(true,error)
+        Ok(page) =>
+            assert_eq(page.includes,["shared"])
+            assert_true(render_tree(page.root).contains('<strong>Reusable text</strong>'))
+    match parse_markdown(source,"guide.md",{"shared":'--8<-- "shared"'}):
+        Ok(_) => assert_false(true,"Cyclic snippets must fail")
+        Err(error) => assert_true(error.contains("cyclic snippet"))
+
+
+def test_nested_callouts_and_native_content_tabs() -> None:
+    # -- Arrange --
+    source = '# Guide\n\n???+ tip "Inspect"\n    !!! note "Nested"\n        Read this.\n\n=== "Incan"\n    ```incan\n    println("hello")\n    ```\n\n=== "Output"\n    hello\n'
+    # -- Act --
+    result = parse_markdown(source)
+    # -- Assert --
+    match result:
+        Err(error) => assert_false(true,error)
+        Ok(page) =>
+            html = render_tree(page.root)
+            assert_true(html.contains('<details class="admonition tip" open>'))
+            assert_true(html.contains('class="admonition note"'))
+            assert_true(html.contains('class="content-tabs"'))
+            assert_true(html.contains('type="radio"'))
+            assert_true(html.contains('aria-label="Output"'))
+
+
+def test_missing_renderers_bad_metadata_and_untrusted_content_fail_explicitly() -> None:
+    # -- Arrange --
+    sources = ['```pallay\nsource a "A"\n```', '---\nunknown: value\n---\n# Heading', '# Heading\n\n--8<-- "missing"']
+    # -- Act & Assert --
+    for source in sources:
+        match parse_markdown(source):
+            Ok(_) => assert_false(true,"Missing capabilities must not disappear")
+            Err(_) => assert_true(true)
+    match parse_markdown('# Safe\n\n<script>alert(1)</script>'):
+        Ok(page) => assert_false(render_tree(page.root).contains('<script>'))
+        Err(_) => assert_true(true)
+
+
+def test_search_ranks_titles_requires_all_terms_and_bounds_queries() -> None:
+    # -- Arrange --
+    mut pages: list[DocsPage] = []
+    for title, body, route in [("Search guide","Markdown extensions","search/"),("Markdown extensions","Authoring guide","extensions/"),("Markdown","No matching second term","markdown/")]:
+        match parse_markdown("# "+title+"\n\n"+body):
+            Err(error) => assert_false(true,error)
+            Ok(document) => pages.append(DocsPage(source=DocsSource(path=route+"README.md",route=route,section="Guide"),document=document))
+    empty_assets: list[DocsAsset] = []
+    site = DocsSite(config=DocsConfig(name="Docs",root=".",sources=[]),pages=pages,assets=empty_assets)
+    mut long_query = ""
+    for index in range(201):
+        long_query += "x"
+    # -- Act --
+    results = search_docs(site,"markdown extensions")
+    # -- Assert --
+    assert_eq([hit.route for hit in results],["/extensions/","/search/"])
+    assert_eq(len(search_docs(site,"markdown",1)),1)
+    assert_eq(len(search_docs(site,"")),0)
+    assert_eq(len(search_docs(site,long_query)),0)
+
+
+def test_search_reflections_are_text_and_never_executable_markup() -> None:
+    # -- Arrange --
+    empty_assets: list[DocsAsset] = []
+    site = DocsSite(config=DocsConfig(name="Docs",root=".",sources=[]),pages=[],assets=empty_assets)
+    empty_hits: list[DocsSearchHit] = []
+    query = '<script>alert("query")</script>'
+    # -- Act --
+    markup = render_docs_search(site,query,empty_hits,true)
+    # -- Assert --
+    assert_false(markup.contains(query))
+    assert_true(markup.contains('&lt;script&gt;'))
+
+
+def test_site_rejects_unsafe_routes_and_bases_before_reading_sources() -> None:
+    # -- Arrange --
+    unsafe = DocsSource(path="not-read.md",route="../escape/",section="Guide")
+    # -- Act & Assert --
+    match load_docs(DocsConfig(name="Docs",root="does-not-exist",sources=[unsafe])):
+        Ok(_) => assert_false(true,"An escaping route must fail")
+        Err(error) => assert_true(error.contains("unsafe documentation route"))
+    match load_docs(DocsConfig(name="Docs",root="does-not-exist",sources=[],base="https://example.com/")):
+        Ok(_) => assert_false(true,"A remote base must fail")
+        Err(error) => assert_true(error.contains("root-relative"))
+
+
+def test_book_components_parse_markdown_without_enabling_arbitrary_html() -> None:
+    # -- Arrange --
+    source = '# Chapter\n\n<div class="inc-book-progress" aria-label="Chapter 1 of 13"><div class="inc-book-progress__meta"><strong>Chapter 1 of 13</strong></div><div class="inc-book-progress__bar" aria-hidden="true"><span style="--inc-progress: 7.7%"></span></div></div>\n\n<section class="inc-learning-panel inc-learning-panel--solution" data-label="Solution" markdown="1">\n\n**Real Markdown**\n\n```incan\nprintln("ready")\n```\n\n</section>\n'
+    # -- Act --
+    result = parse_markdown(source,"chapter.md",{},[],"incan-book")
+    # -- Assert --
+    match result:
+        Err(error) => assert_false(true,error)
+        Ok(page) =>
+            html = render_tree(page.root)
+            assert_true(html.contains('value="7.7"'))
+            assert_true(html.contains('<summary>Solution</summary>'))
+            assert_true(html.contains('<strong>Real Markdown</strong>'))
+            assert_true(html.contains('tok-name'))
+            assert_false(html.contains('markdown="1"'))
+    match parse_markdown(source):
+        Ok(page) =>
+            assert_false(render_tree(page.root).contains('<progress'))
+            assert_false(render_tree(page.root).contains('book-panel'))
+        Err(_) => assert_true(true)
+    for hostile in ['<nav class="inc-prev-next" onclick="alert(1)">Bad</nav>', '<nav class="inc-prev-next"><a href="javascript:alert(1)">Bad</a></nav>']:
+        match parse_markdown(hostile,"bad.md",{},[],"incan-book"):
+            Ok(_) => assert_false(true,"Executable author markup must fail")
+            Err(_) => assert_true(true)
+
+
+def test_book_code_snippets_are_escaped_and_code_titles_keep_highlighting() -> None:
+    # -- Arrange --
+    source = '# Example\n\n```incan title="example.incn"\n--8<-- "example.incn"\n```\n'
+    snippets = {"example.incn":'def main() -> None:\n    println("<script>literal</script>")\n'}
+    # -- Act --
+    result = parse_markdown(source,"chapter.md",snippets,[],"incan-book")
+    # -- Assert --
+    match result:
+        Err(error) => assert_false(true,error)
+        Ok(page) =>
+            html = render_tree(page.root)
+            assert_eq(page.includes,["example.incn"])
+            assert_true(html.contains('<figcaption>example.incn</figcaption>'))
+            assert_true(html.contains('tok-keyword'))
+            assert_true(html.contains('&lt;script&gt;literal&lt;/script&gt;'))
+            assert_false(html.contains('<script>'))
+            assert_false(page.text.contains('--8<--'))
+    match parse_markdown(source,"chapter.md",{},[],"incan-book"):
+        Ok(_) => assert_false(true,"Undeclared code snippet must fail")
+        Err(error) => assert_true(error.contains("not declared"))

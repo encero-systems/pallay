@@ -1,0 +1,88 @@
+"""Experimental documentation records; Markdown remains a content adapter."""
+from document.tree import DocumentNode
+
+
+pub model MarkdownHeading:
+    pub id: str
+    pub title: str
+    pub level: int
+
+
+pub model MarkdownMetadata:
+    pub title: str = ""
+    pub description: str = ""
+    pub tags: list[str] = []
+    pub draft: bool = false
+
+
+pub model MarkdownFence:
+    """A build-time renderer result for exact fence bytes, never executable author code."""
+    pub language: str
+    pub source: str
+    pub node: DocumentNode
+
+
+pub model MarkdownPage:
+    pub origin: str
+    pub root: DocumentNode
+    pub metadata: MarkdownMetadata
+    pub headings: list[MarkdownHeading] = []
+    pub text: str = ""
+    pub includes: list[str] = []
+    pub diagnostics: list[str] = []
+
+
+pub model MarkdownFragment:
+    pub nodes: list[DocumentNode] = []
+    pub includes: list[str] = []
+    pub diagnostics: list[str] = []
+
+
+pub model MarkdownFrontmatter:
+    pub body: str
+    pub metadata: MarkdownMetadata
+
+
+pub model DocsSource:
+    pub path: str
+    pub route: str
+    pub section: str
+    pub root: str = ""
+    pub profile: str = ""
+    pub reference_base: str = ""
+
+
+pub model DocsPage:
+    pub source: DocsSource
+    pub document: MarkdownPage
+    pub digest: str = ""
+
+
+pub model DocsAsset:
+    pub source: str
+    pub route: str
+    pub data: bytes
+
+
+pub model DocsConfig:
+    pub name: str
+    pub root: str
+    pub sources: list[DocsSource]
+    pub base: str = "/"
+    pub strict: bool = true
+    pub description: str = ""
+    pub resources: list[str] = []
+
+
+pub model DocsSite:
+    pub config: DocsConfig
+    pub pages: list[DocsPage]
+    pub diagnostics: list[str] = []
+    pub assets: list[DocsAsset] = []
+
+
+pub model DocsSearchHit:
+    pub route: str
+    pub title: str
+    pub excerpt: str
+    pub score: int

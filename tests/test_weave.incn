@@ -1,0 +1,346 @@
+"""Behavioral contract for executable Incan-authored projection bindings."""
+
+from std.testing import assert_eq, assert_true, assert_false
+from weave.contracts import (
+    Value,
+    ValueKind,
+    Expression,
+    ExpressionKind,
+    StateField,
+    Mutation,
+    Transition,
+    SurfaceNode,
+    NodeKind,
+    Presentation,
+    PresentationKind,
+    EventBinding,
+    EventKind,
+    Experience,
+    literal,
+    state,
+    payload,
+    equal,
+    choose,
+    negate,
+    text_node,
+    group,
+    button,
+    local_contract,
+)
+from weave.compiler import validate, reduce, initial_state
+from targets.web import lower_web, quote
+from weave.contracts import add
+from core.experience_contract import ProjectionTarget, ExecutionPlacement
+from core.semantic_model_v2 import target_v2
+
+
+def sample() -> Experience:
+    fields = [StateField(name="selected", kind=ValueKind.Text, initial=Value.text("")), StateField(
+        name="open",
+        kind=ValueKind.Flag,
+        initial=Value.flag(true),
+    )]
+    action = Transition(
+        name="select",
+        payload_kind=ValueKind.Text,
+        mutations=[Mutation(
+            state="selected",
+            value=choose(equal(state("selected"), payload()), literal(Value.text("")), payload()),
+        )],
+    )
+    return Experience(
+        name="Test",
+        title="A <safe> title",
+        root=group("root", [button("pick", "Pick task"), text_node("label", "Nothing")]),
+        fields=fields,
+        transitions=[action],
+        events=[EventBinding(
+            node="pick",
+            event=EventKind.Click,
+            transition="select",
+            value=literal(Value.text("orders")),
+        )],
+        presentations=[Presentation(node="label", kind=PresentationKind.Content, value=state("selected"))],
+        semantics=local_contract("Test", fields.clone(), [action.clone()]),
+    )
+
+
+def test_selection_toggles_with_typed_payload() -> None:
+    # -- Arrange --
+    app = sample()
+    # -- Act --
+    first = reduce(app, initial_state(app), "select", Value.text("orders"))
+    second = reduce(app, first.state, "select", Value.text("orders"))
+    # -- Assert --
+    assert_true(first.applied)
+    assert_eq(first.state["selected"], Value.text("orders"))
+    assert_eq(second.state["selected"], Value.text(""))
+
+
+def test_rejection_is_atomic_and_reports_reason() -> None:
+    # -- Arrange --
+    app = sample()
+    before = initial_state(app)
+    # -- Act --
+    outcome = reduce(app, before, "select", Value.flag(true))
+    # -- Assert --
+    assert_false(outcome.applied)
+    assert_eq(outcome.state, before)
+    assert_true(outcome.error.contains("payload"))
+
+
+def test_invalid_bindings_fail_closed() -> None:
+    # -- Arrange --
+    mut app = sample()
+    app.presentations = [Presentation(node="absent", kind=PresentationKind.Content, value=state("unknown"))]
+    # -- Act --
+    diagnostics = validate(app)
+    output = lower_web(app, true)
+    # -- Assert --
+    assert_true(len(diagnostics) >= 2)
+    assert_false(output.valid)
+    assert_eq(len(output.files), 0)
+
+
+def test_static_rejects_interactive_intent_instead_of_fake_buttons() -> None:
+    # -- Arrange --
+    app = sample()
+    # -- Act --
+    output = lower_web(app, false)
+    # -- Assert --
+    assert_false(output.valid)
+    assert_true(output.diagnostics[0].contains("static"))
+
+
+def test_browser_lowering_escapes_content_and_emits_inspectable_plan() -> None:
+    # -- Arrange --
+    app = sample()
+    # -- Act --
+    output = lower_web(app, true)
+    # -- Assert --
+    assert_true(output.valid)
+    assert_true(output.files[0].content.contains("A &lt;safe&gt; title"))
+    assert_true(output.files[1].content.contains("select"))
+    assert_true(output.files[1].content.contains("selected"))
+
+
+def test_simultaneous_assignments_read_previous_state() -> None:
+    # -- Arrange --
+    fields = [StateField(name="left", kind=ValueKind.Text, initial=Value.text("A")), StateField(
+        name="right",
+        kind=ValueKind.Text,
+        initial=Value.text("B"),
+    )]
+    swap = Transition(
+        name="swap",
+        mutations=[Mutation(state="left", value=state("right")), Mutation(state="right", value=state("left"))],
+    )
+    semantics = local_contract("Swap", fields.clone(), [swap.clone()])
+    app = Experience(
+        name="Swap",
+        title="Swap",
+        root=text_node("text", "Swap"),
+        fields=fields,
+        transitions=[swap],
+        semantics=semantics,
+    )
+    # -- Act --
+    result = reduce(app, initial_state(app), "swap", Value())
+    # -- Assert --
+    assert_true(result.applied)
+    assert_eq(result.state["left"], Value.text("B"))
+    assert_eq(result.state["right"], Value.text("A"))
+
+
+def test_unknown_transition_preserves_input() -> None:
+    # -- Arrange --
+    app = sample()
+    before = initial_state(app)
+    # -- Act --
+    result = reduce(app, before, "missing", Value())
+    # -- Assert --
+    assert_false(result.applied)
+    assert_eq(result.state, before)
+
+
+def test_duplicate_surface_ids_are_rejected() -> None:
+    # -- Arrange --
+    mut app = sample()
+    app.root = group("root", [text_node("same", "One"), text_node("same", "Two")])
+    # -- Act --
+    diagnostics = validate(app)
+    # -- Assert --
+    assert_true("\n".join(diagnostics).contains("Duplicate or empty surface"))
+
+
+def test_typed_expressions_check_unselected_branches() -> None:
+    # -- Arrange --
+    mut app = sample()
+    app.presentations = [Presentation(
+        node="label",
+        kind=PresentationKind.Content,
+        value=choose(literal(Value.flag(true)), literal(Value.text("ok")), literal(Value.number(7))),
+    )]
+    # -- Act --
+    diagnostics = validate(app)
+    # -- Assert --
+    assert_true("\n".join(diagnostics).contains("matching branch types"))
+
+
+def test_presentation_payload_cannot_exist_without_an_event() -> None:
+    # -- Arrange --
+    mut app = sample()
+    app.presentations = [Presentation(node="label", kind=PresentationKind.Content, value=payload())]
+    # -- Act --
+    diagnostics = validate(app)
+    # -- Assert --
+    assert_true("\n".join(diagnostics).contains("Payload is unavailable"))
+
+
+def test_local_transition_cannot_skip_semantic_ownership() -> None:
+    # -- Arrange --
+    mut app = sample()
+    app.semantics.flows = []
+    # -- Act --
+    diagnostics = validate(app)
+    # -- Assert --
+    assert_true("\n".join(diagnostics).contains("Transition has no semantic flow"))
+
+
+def test_static_content_is_published_without_runtime() -> None:
+    # -- Arrange --
+    fields: list[StateField] = []
+    transitions: list[Transition] = []
+    app = Experience(
+        name="Article",
+        title="Article",
+        root=text_node("text", "<script>alert('x')</script>"),
+        semantics=local_contract("Article", fields, transitions),
+    )
+    # -- Act --
+    result = lower_web(app, false)
+    # -- Assert --
+    assert_true(result.valid)
+    assert_eq(len(result.files), 3)
+    assert_true(result.files[0].content.contains("&lt;script&gt;"))
+    assert_false(result.files[0].content.contains("type=\"module\""))
+
+
+def test_dom_event_attributes_are_rejected() -> None:
+    # -- Arrange --
+    mut app = sample()
+    app.root.attributes = {"onclick": "alert(1)"}
+    # -- Act --
+    result = lower_web(app, true)
+    # -- Assert --
+    assert_false(result.valid)
+    assert_true("\n".join(result.diagnostics).contains("Unsupported attribute"))
+
+
+def test_overflow_rolls_back_prior_assignments() -> None:
+    # -- Arrange --
+    fields = [StateField(name="label", kind=ValueKind.Text, initial=Value.text("before")), StateField(
+        name="counter",
+        kind=ValueKind.Number,
+        initial=Value.number(9_007_199_254_740_991),
+    )]
+    action = Transition(
+        name="overflow",
+        mutations=[Mutation(state="label", value=literal(Value.text("after"))), Mutation(
+            state="counter",
+            value=add(state("counter"), literal(Value.number(1))),
+        )],
+    )
+    semantics = local_contract("Overflow", fields.clone(), [action.clone()])
+    app = Experience(
+        name="Overflow",
+        title="Overflow",
+        root=text_node("text", "Overflow"),
+        fields=fields,
+        transitions=[action],
+        semantics=semantics,
+    )
+    before = initial_state(app)
+    # -- Act --
+    result = reduce(app, before, "overflow", Value())
+    # -- Assert --
+    assert_false(result.applied)
+    assert_eq(result.state, before)
+    assert_true(result.error.contains("overflow"))
+
+
+def test_json_preserves_controls_without_script_breakout() -> None:
+    # -- Arrange --
+    source = "</script>\n\t\"\\"
+    # -- Act --
+    encoded = quote(source)
+    # -- Assert --
+    assert_false(encoded.contains("</script>"))
+    assert_true(encoded.contains("\\u003c"))
+    assert_true(encoded.contains("\\n"))
+
+
+def test_initial_presentation_overflow_is_a_diagnostic() -> None:
+    # -- Arrange --
+    mut app = sample()
+    app.presentations = [Presentation(
+        node="pick",
+        kind=PresentationKind.Disabled,
+        value=equal(
+            add(literal(Value.number(9_007_199_254_740_991)), literal(Value.number(1))),
+            literal(Value.number(0)),
+        ),
+    )]
+    # -- Act --
+    result = lower_web(app, true)
+    # -- Assert --
+    assert_false(result.valid)
+    assert_true("\n".join(result.diagnostics).contains("overflow"))
+
+
+def test_nested_controls_are_rejected_before_browser_tree_repair() -> None:
+    # -- Arrange --
+    mut app = sample()
+    app.root = SurfaceNode(
+        id="root",
+        kind=NodeKind.Button,
+        content="Outer",
+        children=[button("pick", "Inner"), text_node("label", "Text")],
+    )
+    # -- Act --
+    result = lower_web(app, true)
+    # -- Assert --
+    assert_false(result.valid)
+    assert_true("\n".join(result.diagnostics).contains("Nested interactive"))
+
+
+def test_browser_target_cannot_claim_server_placement_for_local_runtime() -> None:
+    # -- Arrange --
+    mut app = sample()
+    app.semantics.targets = [target_v2("server-browser", ProjectionTarget.Browser, ExecutionPlacement.Server, [], [])]
+    # -- Act --
+    result = lower_web(app, true)
+    # -- Assert --
+    assert_false(result.valid)
+    assert_true("\n".join(result.diagnostics).contains("placement"))
+
+
+def test_duplicate_semantic_state_declarations_are_rejected() -> None:
+    # -- Arrange --
+    mut app = sample()
+    app.semantics.states.append(app.semantics.states[0])
+    # -- Act --
+    diagnostics = validate(app)
+    # -- Assert --
+    assert_true("\n".join(diagnostics).contains("Duplicate semantic state"))
+
+
+def test_table_tree_cannot_silently_reparent_content() -> None:
+    # -- Arrange --
+    mut app = sample()
+    app.root = SurfaceNode(id="root", kind=NodeKind.Table, children=[button("pick", "Pick"), text_node("label", "Text")])
+    # -- Act --
+    output = lower_web(app, true)
+    # -- Assert --
+    assert_false(output.valid)
+    assert_true("\n".join(output.diagnostics).contains("Invalid table composition"))

@@ -1,0 +1,412 @@
+"""Behavior tests for Pallay's typed surface artifact and static projection spike."""
+
+from std.testing import assert_eq, assert_false, assert_true
+from core.surface import (
+    ConstraintArtifact,
+    ConstraintKind,
+    SurfaceArtifact,
+    action,
+    action_valid_surface,
+    action_missing_required_input_surface,
+    action_missing_target_surface,
+    can_project_static_web,
+    emit_static_web_files,
+    hello_world_html,
+    hello_world_inspection,
+    hello_world_surface,
+    heading,
+    inspect_surface,
+    interaction,
+    invalid_region_surface,
+    layout,
+    page,
+    page_with_interactions,
+    projection,
+    region,
+    required_input,
+    render_static_web,
+    surface,
+    surface_with_governance,
+    text,
+)
+
+
+def test_hello_world_surface_artifact_shape() -> None:
+    """The smallest valid surface should preserve its typed identity and projection facts."""
+    # -- Arrange --
+    surface = hello_world_surface()
+
+    # -- Act --
+    page = surface.pages[0]
+    projection = surface.projections[0]
+
+    # -- Assert --
+    assert_eq(surface.name, "HelloWorld", "surface name should identify the artifact")
+    assert_eq(page.route, "/", "hello world should render at the root route")
+    assert_eq(projection.name, "web", "projection should use the intent-shaped name")
+    assert_eq(projection.target, "static-web", "projection should preserve the concrete target")
+    assert_eq(len(surface.diagnostics), 0, "valid hello world should not emit diagnostics")
+
+
+def test_hello_world_inspection_reports_artifact_facts() -> None:
+    """Inspection should expose the canonical HelloWorld artifact facts."""
+    # -- Arrange --
+
+    # -- Act --
+    report = hello_world_inspection()
+
+    # -- Assert --
+    assert_true(report.contains("SurfaceArtifact: HelloWorld"), "inspection should name the surface artifact")
+    assert_true(report.contains("Base"), "inspection should include base information")
+    assert_true(report.contains("Layouts"), "inspection should include layout information")
+    assert_true(report.contains("Home"), "inspection should include the generated page")
+    assert_true(report.contains("web -> static-web"), "inspection should include projection mapping")
+
+
+def test_hello_world_static_web_projection_preserves_trace_markers() -> None:
+    """Static HTML should retain source artifact trace markers."""
+    # -- Arrange --
+
+    # -- Act --
+    html = hello_world_html()
+
+    # -- Assert --
+    assert_true(html.contains("data-pallay-surface=\"HelloWorld\""), "HTML should preserve surface trace metadata")
+    assert_true(html.contains("data-pallay-page=\"Home\""), "HTML should preserve page trace metadata")
+    assert_true(html.contains("data-pallay-region=\"body\""), "HTML should preserve region trace metadata")
+    assert_true(html.contains("<h1>Hello, Pallay</h1>"), "HTML should render the heading node")
+
+
+def test_hello_world_static_web_emit_returns_expected_files() -> None:
+    """Static publication should emit the route document and inspectable artifacts."""
+    # -- Arrange --
+    surface = hello_world_surface()
+
+    # -- Act --
+    files = emit_static_web_files(surface)
+
+    # -- Assert --
+    assert_eq(len(files), 3, "static web projection should emit HTML plus artifact reports")
+    assert_eq(files[0].path, "index.html", "first emitted file should be the route document")
+    assert_eq(files[1].path, "pallay-artifacts/surface.txt", "surface inspection should be emitted")
+    assert_eq(files[2].path, "pallay-artifacts/routes.txt", "route inspection should be emitted")
+    assert_true(files[1].content.contains("SurfaceArtifact: HelloWorld"), "surface artifact should name the surface")
+    assert_true(files[2].content.contains("Home -> /"), "routes artifact should include root route")
+
+
+def test_invalid_region_surface_reports_surface_diagnostic() -> None:
+    """An undeclared layout region should produce the stable structural diagnostic."""
+    # -- Arrange --
+
+    # -- Act --
+    surface = invalid_region_surface()
+    report = inspect_surface(surface)
+
+    # -- Assert --
+    assert_eq(len(surface.diagnostics), 1, "invalid surface should emit one structural diagnostic")
+    diagnostic = surface.diagnostics[0]
+    assert_eq(diagnostic.code, "PLY-E002", "unknown layout region should use a stable diagnostic code")
+    assert_eq(diagnostic.severity, "error", "invalid region should block projection")
+    assert_true(diagnostic.message.contains("region sidebar"), "diagnostic should name the invalid region")
+    assert_true(report.contains("[error] PLY-E002"), "inspection should expose the diagnostic code")
+    assert_true(report.contains("Declare the region on the layout"), "inspection should include author-facing help")
+
+
+def test_invalid_region_surface_does_not_emit_index_projection() -> None:
+    """Projection errors should block HTML while preserving inspection artifacts."""
+    # -- Arrange --
+    surface = invalid_region_surface()
+
+    # -- Act --
+    files = emit_static_web_files(surface)
+
+    # -- Assert --
+    assert_false(can_project_static_web(surface), "surface errors should block static web projection")
+    assert_eq(len(files), 2, "invalid projection should emit only inspectable artifacts")
+    assert_eq(files[0].path, "pallay-artifacts/surface.txt", "surface inspection should still be emitted")
+    assert_eq(files[1].path, "pallay-artifacts/routes.txt", "route inspection should still be emitted")
+    assert_true(files[0].content.contains("[error] PLY-E002"), "surface artifact should preserve diagnostics")
+
+
+def test_helper_authoring_produces_canonical_surface_artifact() -> None:
+    """Typed Incan helpers should feed the canonical validation and projection path."""
+    # -- Arrange --
+
+    # -- Act --
+    artifact = surface(
+        "HelperSurface",
+        "Helper Surface",
+        "/",
+        [layout("SimplePage", ["body"])],
+        [page(
+            "Home",
+            "/",
+            "Helper Surface",
+            "SimplePage",
+            [region("body", [heading("Helper Surface"), text("Built through helper primitives.")])],
+        )],
+        [projection("web", "static-web")],
+    )
+
+    # -- Assert --
+    assert_eq(artifact.name, "HelperSurface", "helper authoring should produce a surface artifact")
+    assert_eq(len(artifact.diagnostics), 0, "helper authoring should use the same validation path")
+    assert_true(
+        render_static_web(artifact).contains("data-pallay-surface=\"HelperSurface\""),
+        "helper-authored surfaces should project through the same renderer",
+    )
+
+
+def test_action_valid_surface_collects_required_evidence() -> None:
+    """A governed action should project when its interaction collects required evidence."""
+    # -- Arrange --
+
+    # -- Act --
+    surface = action_valid_surface()
+    report = inspect_surface(surface)
+
+    # -- Assert --
+    assert_eq(len(surface.diagnostics), 0, "valid action surface should satisfy required evidence")
+    assert_true(report.contains("EscalateCase"), "inspection should include the governed action")
+    assert_true(report.contains("required input explanation"), "inspection should include typed input constraint")
+    assert_true(report.contains("evidence: escalation.explanation"), "inspection should include evidence key")
+
+
+def test_action_missing_required_input_reports_diagnostic() -> None:
+    """A governed action should fail when its required evidence is not collected."""
+    # -- Arrange --
+
+    # -- Act --
+    surface = action_missing_required_input_surface()
+
+    # -- Assert --
+    assert_eq(len(surface.diagnostics), 1, "missing required evidence should emit one diagnostic")
+    diagnostic = surface.diagnostics[0]
+    assert_eq(diagnostic.code, "PLY-E102", "missing required evidence should use a stable code")
+    assert_true(
+        diagnostic.message.contains("required evidence escalation.explanation"),
+        "diagnostic should name evidence",
+    )
+    assert_false(can_project_static_web(surface), "missing required evidence should block projection")
+
+
+def test_action_missing_target_reports_diagnostic() -> None:
+    """An interaction should fail when it references an undeclared action."""
+    # -- Arrange --
+
+    # -- Act --
+    surface = action_missing_target_surface()
+
+    # -- Assert --
+    assert_eq(len(surface.diagnostics), 1, "unknown action target should emit one diagnostic")
+    diagnostic = surface.diagnostics[0]
+    assert_eq(diagnostic.code, "PLY-E101", "unknown action target should use a stable code")
+    assert_true(diagnostic.message.contains("unknown action MissingAction"), "diagnostic should name the missing action")
+    assert_false(can_project_static_web(surface), "unknown action target should block projection")
+
+
+def test_action_static_projection_disables_constrained_interaction() -> None:
+    """A static target should display but disable an interaction that needs runtime evidence."""
+    # -- Arrange --
+    surface = action_valid_surface()
+
+    # -- Act --
+    html = render_static_web(surface)
+
+    # -- Assert --
+    assert_true(html.contains("data-pallay-interaction=\"Escalate\""), "HTML should preserve interaction trace metadata")
+    assert_true(html.contains("data-pallay-action=\"EscalateCase\""), "HTML should preserve action trace metadata")
+    assert_true(html.contains("data-pallay-evidence=\"escalation.explanation\""), "HTML should preserve evidence key")
+    assert_true(
+        html.contains("disabled data-pallay-disabled-reason=\"requires evidence: escalation.explanation\""),
+        "static projection should disable constrained action",
+    )
+
+
+def test_unknown_layout_reports_e001() -> None:
+    """Unknown layout references should produce the stable structural diagnostic."""
+    # -- Arrange --
+    artifact = surface(
+        "UnknownLayout",
+        "Unknown Layout",
+        "/",
+        [],
+        [page("Home", "/", "Home", "Missing", [region("body", [heading("Home")])])],
+        [projection("web", "static-web")],
+    )
+
+    # -- Act & Assert --
+    assert_true(_has_diagnostic(artifact, "PLY-E001"), "unknown layout should emit PLY-E001")
+
+
+def test_duplicate_route_reports_e003() -> None:
+    """Two pages may not claim the same canonical route."""
+    # -- Arrange --
+    artifact = surface(
+        "DuplicateRoutes",
+        "Duplicate Routes",
+        "/",
+        [layout("SimplePage", ["body"])],
+        [page("First", "/", "First", "SimplePage", [region("body", [heading("First")])]), page(
+            "Second",
+            "/",
+            "Second",
+            "SimplePage",
+            [region("body", [heading("Second")])],
+        )],
+        [projection("web", "static-web")],
+    )
+
+    # -- Act & Assert --
+    assert_true(_has_diagnostic(artifact, "PLY-E003"), "duplicate route should emit PLY-E003")
+
+
+def test_route_lowering_rejects_canonical_collisions_and_traversal() -> None:
+    """Route validation should prevent colliding files and output-root traversal."""
+    # -- Arrange --
+    artifact = surface(
+        "UnsafeRoutes",
+        "Unsafe Routes",
+        "/",
+        [layout("SimplePage", ["body"])],
+        [page("Guide", "/guide", "Guide", "SimplePage", [region("body", [heading("Guide")])]), page(
+            "GuideSlash",
+            "/guide/",
+            "Guide Slash",
+            "SimplePage",
+            [region("body", [heading("Guide Slash")])],
+        ), page("Escape", "/../escape", "Escape", "SimplePage", [region("body", [heading("Escape")])])],
+        [projection("web", "static-web")],
+    )
+
+    # -- Act & Assert --
+    assert_true(_has_diagnostic(artifact, "PLY-E003"), "slash-equivalent routes should emit PLY-E003")
+    assert_true(_has_diagnostic(artifact, "PLY-E005"), "traversal routes should emit PLY-E005")
+    assert_false(can_project_static_web(artifact), "unsafe routes should block static emission")
+
+
+def test_empty_surface_reports_e004_without_rendering() -> None:
+    """A page-based projection should diagnose an empty page collection without indexing it."""
+    # -- Arrange --
+    artifact = surface("Empty", "Empty", "/", [], [], [projection("web", "static-web")])
+
+    # -- Act --
+    html = render_static_web(artifact)
+    files = emit_static_web_files(artifact)
+
+    # -- Assert --
+    assert_true(_has_diagnostic(artifact, "PLY-E004"), "empty surface should emit PLY-E004")
+    assert_eq(html, "", "invalid empty surface should not render HTML")
+    assert_eq(len(files), 2, "invalid surface should emit inspectable artifacts only")
+
+
+def test_static_projection_requires_declared_target() -> None:
+    """Static HTML emission should require an explicit static-web projection."""
+    # -- Arrange --
+    artifact = surface(
+        "NativeOnly",
+        "Native Only",
+        "/",
+        [layout("SimplePage", ["body"])],
+        [page("Home", "/", "Home", "SimplePage", [region("body", [heading("Home")])])],
+        [projection("native", "native-desktop")],
+    )
+
+    # -- Act --
+    files = emit_static_web_files(artifact)
+
+    # -- Assert --
+    assert_false(can_project_static_web(artifact), "another target must not imply static-web emission")
+    assert_eq(len(files), 2, "absent target should emit inspectable artifacts only")
+
+
+def test_multiple_pages_emit_route_mapped_files() -> None:
+    """Every valid page should materialize through the declared static projection."""
+    # -- Arrange --
+    artifact = surface(
+        "MultiPage",
+        "Multi Page",
+        "/",
+        [layout("SimplePage", ["body"])],
+        [page("Home", "/", "Home", "SimplePage", [region("body", [heading("Home")])]), page(
+            "Guide",
+            "/guide",
+            "Guide",
+            "SimplePage",
+            [region("body", [heading("Guide")])],
+        )],
+        [projection("web", "static-web")],
+    )
+
+    # -- Act --
+    files = emit_static_web_files(artifact)
+
+    # -- Assert --
+    assert_eq(len(files), 4, "two pages should emit two HTML files and two inspection artifacts")
+    assert_eq(files[0].path, "index.html", "root route should map to the root index")
+    assert_eq(files[1].path, "guide/index.html", "nested route should map to a nested index")
+    assert_true(files[1].content.contains("data-pallay-page=\"Guide\""), "nested output should render its own page")
+
+
+def test_constraint_validation_covers_e103_through_e106() -> None:
+    """Constraint ownership and required fields should retain stable diagnostics."""
+    # -- Arrange --
+    constraints = [ConstraintArtifact(
+        kind=ConstraintKind.RequiredInput,
+        applies_to="interaction:Elsewhere",
+        field="",
+        label="Explanation",
+        min_length=0,
+        evidence_key="",
+    )]
+    artifact = surface_with_governance(
+        "InvalidConstraint",
+        "Invalid Constraint",
+        "/",
+        [action("EscalateCase", "case.escalate", "")],
+        [layout("SimplePage", ["body"])],
+        [page_with_interactions(
+            "Review",
+            "/review",
+            "Review",
+            "SimplePage",
+            [region("body", [heading("Review")])],
+            [interaction("Escalate", "EscalateCase", constraints)],
+        )],
+        [projection("web", "static-web")],
+    )
+
+    # -- Act & Assert --
+    assert_true(_has_diagnostic(artifact, "PLY-E103"), "mistargeted constraint should emit PLY-E103")
+    assert_true(_has_diagnostic(artifact, "PLY-E104"), "empty field should emit PLY-E104")
+    assert_true(_has_diagnostic(artifact, "PLY-E105"), "empty evidence key should emit PLY-E105")
+    assert_true(_has_diagnostic(artifact, "PLY-E106"), "non-positive minimum should emit PLY-E106")
+
+
+def test_html_attributes_are_escaped() -> None:
+    """Public helper text should not break quoted HTML boundaries."""
+    # -- Arrange --
+    artifact = surface(
+        "Surface\"<&",
+        "Escaped title",
+        "/",
+        [layout("SimplePage", ["body\"<&"])],
+        [page("Page\"<&", "/", "Page <title>", "SimplePage", [region("body\"<&", [text("Safe")])])],
+        [projection("web", "static-web")],
+    )
+
+    # -- Act --
+    html = render_static_web(artifact)
+
+    # -- Assert --
+    assert_true(html.contains("data-pallay-surface=\"Surface&quot;&lt;&amp;\""), "surface attribute should be escaped")
+    assert_true(html.contains("data-pallay-page=\"Page&quot;&lt;&amp;\""), "page attribute should be escaped")
+    assert_true(html.contains("data-pallay-region=\"body&quot;&lt;&amp;\""), "region attribute should be escaped")
+
+
+def _has_diagnostic(surface_value: SurfaceArtifact, code: str) -> bool:
+    """Return whether a surface exposes one stable diagnostic code."""
+    for diagnostic in surface_value.diagnostics:
+        if diagnostic.code == code:
+            return true
+    return false

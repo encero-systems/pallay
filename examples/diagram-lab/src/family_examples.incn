@@ -1,0 +1,54 @@
+"""New families are authored as typed Incan records, then exported to editable text."""
+from records import Diagram, Phase, StateTransition, Example
+from authoring import actor, event, request, response, sketch
+
+
+pub def order_sequence() -> Diagram:
+    fetch = request("fetch","client","api","Get order")
+    read = request("read","api","cache","Read cached order")
+    return Diagram(
+        title="An order lookup", family="sequence", theme="steel",
+        description="A client requests an order; the API checks its cache, verifies permission and emits an audit event before replying.",
+        nodes=[
+            actor("client","Client","Internal portal"),
+            actor("api","Order API","Request handler"),
+            actor("cache","Cache","Read model"),
+            actor("audit","Audit","Event consumer"),
+        ],
+        messages=[
+            fetch,
+            read,
+            response("cached",read,"Order found"),
+            request("permission","api","api","Check permissions"),
+            event("accessed","api","audit","Order accessed"),
+            response("result",fetch,"200 OK"),
+        ],
+    )
+
+
+pub def worker_lifecycle() -> Diagram:
+    return Diagram(
+        title="Worker lifecycle", family="state", theme="paper",
+        description="Queued work runs, retries after backoff, or reaches a terminal success or failure state. Guards describe the retry limit.",
+        phases=[
+            Phase(id="queued",title="Queued",subtitle="Waiting for capacity",initial=true),
+            Phase(id="running",title="Running",subtitle="Attempt in progress"),
+            Phase(id="waiting",title="Waiting",subtitle="Exponential backoff"),
+            Phase(id="done",title="Succeeded",terminal=true),
+            Phase(id="failed",title="Failed",terminal=true),
+        ],
+        transitions=[
+            StateTransition(id="pickup",source="queued",target="running",event="Worker available"),
+            StateTransition(id="success",source="running",target="done",event="Completed"),
+            StateTransition(id="retry",source="running",target="waiting",event="Transient failure",guard="attempt < 3",effect="increment attempt"),
+            StateTransition(id="resume",source="waiting",target="running",event="Backoff elapsed"),
+            StateTransition(id="failure",source="running",target="failed",event="Failed",guard="attempt >= 3"),
+        ],
+    )
+
+
+pub def family_examples() -> list[Example]:
+    return [
+        Example(id="sequence",title="Sequence · Order lookup",focus="Ordered messages, paired responses and activation bars. Events use open arrowheads; self-messages stay attached to their actor.",source=sketch(order_sequence())),
+        Example(id="state",title="State · Worker lifecycle",focus="An initial state, guarded transitions, a retry path and two terminal states. Every state and transition is preserved.",source=sketch(worker_lifecycle())),
+    ]

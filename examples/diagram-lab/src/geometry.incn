@@ -1,0 +1,108 @@
+"""Shared geometry records; SVG generation consumes these instead of laying out."""
+from records import Component, Diagnostic, Diagram
+
+
+pub model Point:
+    pub x: int
+    pub y: int
+
+
+pub model Bounds:
+    pub x: int
+    pub y: int
+    pub w: int
+    pub h: int
+
+
+pub model Box:
+    pub node: Component
+    pub x: int
+    pub y: int
+    pub w: int = 184
+    pub h: int = 84
+    pub names: list[str] = []
+    pub subtitles: list[str] = []
+    pub unit: str = ""
+
+
+pub model GroupBox:
+    pub id: str
+    pub title: str
+    pub bounds: Bounds
+    pub header: Bounds
+
+
+pub model Route:
+    pub source: str
+    pub target: str
+    pub points: list[Point]
+    pub label: str = ""
+    pub labels: list[str] = []
+    pub label_bounds: Bounds = Bounds(x=0,y=0,w=0,h=0)
+    pub kind: str = "data"
+    pub feedback: bool = false
+    pub emphasis: bool = false
+    pub dashed: bool = false
+    pub open_head: bool = false
+    pub id: str = ""
+
+
+pub model Activation:
+    pub x: int
+    pub y: int
+    pub h: int
+    pub actor: str
+
+
+pub model Layout:
+    pub diagram: Diagram
+    pub boxes: list[Box]
+    pub width: int
+    pub height: int
+    pub bottom: int
+    pub feedback: list[bool] = []
+    pub groups: list[GroupBox] = []
+    pub routes: list[Route] = []
+    pub diagnostics: list[Diagnostic] = []
+    pub activations: list[Activation] = []
+    pub legend_y: int = 0
+    pub annotations: list[Annotation] = []
+
+
+pub def overlaps(a: Bounds, b: Bounds, gap: int = 0) -> bool:
+    return a.x < b.x+b.w+gap and a.x+a.w+gap > b.x and a.y < b.y+b.h+gap and a.y+a.h+gap > b.y
+
+
+pub def bounds(box: Box) -> Bounds:
+    return Bounds(x=box.x,y=box.y,w=box.w,h=box.h)
+
+
+pub def segment_hits(a: Point, b: Point, obstacle: Bounds, margin: int = 0) -> bool:
+    left = obstacle.x-margin
+    right = obstacle.x+obstacle.w+margin
+    top = obstacle.y-margin
+    bottom = obstacle.y+obstacle.h+margin
+    if a.y == b.y:
+        return a.y > top and a.y < bottom and min([a.x,b.x]) < right and max([a.x,b.x]) > left
+    return a.x > left and a.x < right and min([a.y,b.y]) < bottom and max([a.y,b.y]) > top
+
+
+pub def simplified(points: list[Point]) -> list[Point]:
+    mut out: list[Point] = []
+    for point in points:
+        if len(out) > 0 and out[len(out)-1].x == point.x and out[len(out)-1].y == point.y:
+            continue
+        if len(out) > 1:
+            a = out[len(out)-2]
+            b = out[len(out)-1]
+            if (a.x == b.x and b.x == point.x) or (a.y == b.y and b.y == point.y):
+                # Rebuild rather than mutating a nested value through a projection.
+                out = out[:len(out)-1]
+        out.append(point)
+    return out
+
+
+pub model Annotation:
+    pub target: str
+    pub lines: list[str]
+    pub bounds: Bounds

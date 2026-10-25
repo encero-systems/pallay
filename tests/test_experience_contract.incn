@@ -1,0 +1,335 @@
+"""Behavior tests for Pallay's executable experience-contract laboratory."""
+
+from std.testing import assert_eq, assert_false, assert_true
+from core.experience_contract import (
+    AssuranceLevel,
+    CompiledExperience,
+    ConcurrencySemantic,
+    ExecutionPlacement,
+    InspectionReport,
+    ObservationPosture,
+    OutcomeKind,
+    ProjectionTarget,
+    StateRole,
+    build_disclosure_package,
+    contract_lab_inspection,
+    experience_contract,
+    inspect_projection_plan,
+    interaction_contract,
+    interaction_placement,
+    reconcile_inspection_reports,
+    run_authenticated_workspace,
+    run_coconut_exchange,
+    run_incident_assignment_conflict,
+    run_offline_inspection_reconciliation,
+    state_contract,
+    target_contract,
+)
+
+
+def test_four_reference_scenarios_compile_without_contract_diagnostics() -> None:
+    """Reviewed fixtures should produce canonical contracts without hidden authority gaps."""
+    # -- Arrange --
+    runs = [run_authenticated_workspace(true), run_incident_assignment_conflict(), run_offline_inspection_reconciliation(), run_coconut_exchange()]
+
+    # -- Act --
+    mut diagnostic_count = 0
+    for run in runs:
+        diagnostic_count = diagnostic_count + len(run.compiled.diagnostics)
+
+    # -- Assert --
+    assert_eq(diagnostic_count, 0, "reference contracts should compile without diagnostics")
+
+
+def test_authoritative_state_requires_an_authority_binding() -> None:
+    """A visible authoritative claim should not compile without its issuing authority."""
+    # -- Arrange --
+    browser = target_contract("browser", ProjectionTarget.Browser, ExecutionPlacement.Client, false, [])
+
+    # -- Act --
+    compiled = experience_contract(
+        "MissingAuthority",
+        "Expose an unsupported authoritative claim.",
+        [state_contract("published", "publication.application", StateRole.Authoritative, "")],
+        [],
+        [browser],
+    )
+
+    # -- Assert --
+    assert_true(_has_diagnostic(compiled, "PLY-C003"), "authoritative state should require an authority")
+
+
+def test_governed_interaction_requires_authority_and_evidence() -> None:
+    """Governed enrichment should remain optional but complete when selected."""
+    # -- Arrange --
+    publish = interaction_contract(
+        "Publish",
+        "publication.publish",
+        "publication.application",
+        "",
+        AssuranceLevel.Governed,
+        ConcurrencySemantic.ExclusiveLinearization,
+        [],
+        ObservationPosture.GovernedEvidence,
+    )
+    browser = target_contract(
+        "browser",
+        ProjectionTarget.Browser,
+        ExecutionPlacement.Client,
+        false,
+        [interaction_placement("Publish", ExecutionPlacement.Server)],
+    )
+
+    # -- Act --
+    compiled = experience_contract("InvalidPublish", "Publish a revision.", [], [publish], [browser])
+
+    # -- Assert --
+    assert_true(_has_diagnostic(compiled, "PLY-C005"), "governed interaction should require authority")
+    assert_true(_has_diagnostic(compiled, "PLY-C006"), "governed interaction should require evidence")
+
+
+def test_projection_plan_keeps_client_and_authority_responsibilities_separate() -> None:
+    """Target planning should place stages without transferring application ownership to Pallay."""
+    # -- Arrange --
+    run = run_incident_assignment_conflict()
+
+    # -- Act --
+    plan = run.plans[0]
+    report = inspect_projection_plan(plan)
+
+    # -- Assert --
+    assert_true(report.contains("intent [client] Pallay projection"), "client should capture semantic intent")
+    assert_true(report.contains("authorization [server] incident.service"), "server authority should authorize")
+    assert_true(report.contains("projection [client] Pallay projection"), "client should present returned state")
+
+
+def test_target_requires_authority_placement_for_every_interaction() -> None:
+    """One target should not silently reuse a global authority placement across interactions."""
+    # -- Arrange --
+    save = interaction_contract(
+        "SaveDraft",
+        "workspace.save",
+        "workspace.application",
+        "workspace.service",
+        AssuranceLevel.Traceable,
+        ConcurrencySemantic.ExclusiveLinearization,
+        [],
+        ObservationPosture.BoundedTrace,
+    )
+    browser = target_contract("browser", ProjectionTarget.Browser, ExecutionPlacement.Client, false, [])
+
+    # -- Act --
+    compiled = experience_contract("MissingPlacement", "Save a draft.", [], [save], [browser])
+
+    # -- Assert --
+    assert_true(_has_diagnostic(compiled, "PLY-C008"), "each interaction authority should be placed explicitly")
+
+
+def test_target_rejects_duplicate_and_unknown_interaction_placements() -> None:
+    """Authority placement should behave like an exact interaction-keyed mapping."""
+    # -- Arrange --
+    save = interaction_contract(
+        "SaveDraft",
+        "workspace.save",
+        "workspace.application",
+        "workspace.service",
+        AssuranceLevel.Traceable,
+        ConcurrencySemantic.ExclusiveLinearization,
+        [],
+        ObservationPosture.BoundedTrace,
+    )
+    browser = target_contract(
+        "browser",
+        ProjectionTarget.Browser,
+        ExecutionPlacement.Client,
+        false,
+        [interaction_placement("SaveDraft", ExecutionPlacement.Server), interaction_placement(
+            "SaveDraft",
+            ExecutionPlacement.Client,
+        ), interaction_placement("TypoDraft", ExecutionPlacement.Server)],
+    )
+
+    # -- Act --
+    compiled = experience_contract("AmbiguousPlacement", "Save a draft.", [], [save], [browser])
+
+    # -- Assert --
+    assert_true(_has_diagnostic(compiled, "PLY-C009"), "duplicate placements should be rejected")
+    assert_true(_has_diagnostic(compiled, "PLY-C010"), "unknown interaction placements should be rejected")
+
+
+def test_workspace_requires_authentication_before_save_or_share() -> None:
+    """A missing session should reject the operation without inventing saved state."""
+    # -- Arrange --
+
+    # -- Act --
+    run = run_authenticated_workspace(false)
+
+    # -- Assert --
+    assert_true(run.outcome == OutcomeKind.Rejected, "missing authentication should be rejected")
+    assert_eq(run.visible_state, "sign_in_required", "projection should explain the recovery path")
+    assert_eq(len(run.facts), 0, "rejected operation should not manufacture workspace facts")
+
+
+def test_authenticated_workspace_preserves_save_share_decision_and_receipt() -> None:
+    """An accepted save and share flow should expose authoritative results and durable proof."""
+    # -- Arrange --
+
+    # -- Act --
+    run = run_authenticated_workspace(true)
+
+    # -- Assert --
+    assert_true(run.outcome == OutcomeKind.Accepted, "authenticated flow should succeed")
+    assert_eq(run.visible_state, "saved_and_shared", "projection should expose the accepted state")
+    assert_eq(len(run.decisions), 2, "save and share should remain distinct decisions")
+    assert_eq(len(run.receipts), 1, "share should produce one durable receipt")
+
+
+def test_incident_assignment_linearizes_competing_async_claims() -> None:
+    """James should win the authoritative ordering and Kevin should receive a typed conflict."""
+    # -- Arrange --
+
+    # -- Act --
+    run = run_incident_assignment_conflict()
+
+    # -- Assert --
+    assert_true(run.outcome == OutcomeKind.Conflict, "the losing claim should end as a conflict")
+    assert_true(run.visible_state.contains("assigned_to=James"), "authoritative holder should remain James")
+    assert_true(run.visible_state.contains("revision=8"), "accepted claim should advance the revision once")
+    assert_true(run.facts[1].contains("holder=James"), "conflict fact should expose the current holder")
+
+
+def test_offline_reports_accumulate_before_subject_assessment_reconciliation() -> None:
+    """Later arrival should not turn the second independently captured report into a loser."""
+    # -- Arrange --
+
+    # -- Act --
+    run = run_offline_inspection_reconciliation()
+
+    # -- Assert --
+    assert_true(run.outcome == OutcomeKind.Reconciled, "shared subject should trigger assessment reconciliation")
+    assert_eq(len(run.facts), 2, "both immutable reports should remain evidence")
+    assert_eq(run.facts[0], "R11-A", "first admitted report should remain present")
+    assert_eq(run.facts[1], "R11-B", "later admitted report should remain present")
+    assert_eq(len(run.receipts), 4, "local attestation and central admission should remain distinct for both reports")
+    assert_true(run.decisions[2].contains("R11-A+R11-B"), "assessment decision should cite both reports")
+
+
+def test_offline_fixture_derives_native_and_browser_server_plans() -> None:
+    """One canonical inspection contract should support two materially different placements."""
+    # -- Arrange --
+    run = run_offline_inspection_reconciliation()
+
+    # -- Act --
+    native_report = inspect_projection_plan(run.plans[0])
+    browser_report = inspect_projection_plan(run.plans[1])
+
+    # -- Assert --
+    assert_true(native_report.contains("local-process"), "native plan should keep local attestation local")
+    assert_true(browser_report.contains("server"), "browser plan should bind synchronization to the server")
+
+
+def test_reconciliation_does_not_merge_reports_for_distinct_subjects() -> None:
+    """Evidence should remain separate when governed identity does not resolve one subject."""
+    # -- Arrange --
+    first = InspectionReport(
+        report_id="R-A",
+        subject_id="Subject-A",
+        inspector="Inspector-A",
+        event_time="08:00",
+        knowledge_time="09:00",
+        decision_time="09:01",
+    )
+    second = InspectionReport(
+        report_id="R-B",
+        subject_id="Subject-B",
+        inspector="Inspector-B",
+        event_time="08:05",
+        knowledge_time="09:05",
+        decision_time="09:06",
+    )
+
+    # -- Act --
+    result = reconcile_inspection_reports(first, second)
+
+    # -- Assert --
+    assert_true(result.outcome == OutcomeKind.Accepted, "separate subjects should not require merged assessment")
+    assert_eq(result.assessment, "separate_subjects", "identity mismatch should preserve separation")
+    assert_eq(len(result.report_ids), 2, "both reports should still remain available")
+
+
+def test_disclosure_package_omits_restricted_fields_before_projection() -> None:
+    """Selective disclosure should remove private values rather than hide rendered output."""
+    # -- Arrange --
+    eligible = ["lot_id", "quantity", "region", "exact_location", "private_notes"]
+    permitted = ["lot_id", "quantity", "region"]
+
+    # -- Act --
+    package = build_disclosure_package("reserve", "exchange", eligible, permitted)
+
+    # -- Assert --
+    assert_eq(len(package.fields), 3, "only permitted fields should enter the package")
+    assert_false(_contains(package.fields, "exact_location"), "exact location should not enter the projection")
+    assert_true(_contains(package.omitted_fields, "private_notes"), "omission should remain inspectable")
+
+
+def test_coconut_exchange_combines_disclosure_with_exclusive_reservation() -> None:
+    """One product may disclose commutatively while reserving a scarce lot exclusively."""
+    # -- Arrange --
+
+    # -- Act --
+    run = run_coconut_exchange()
+    disclosure_plan = inspect_projection_plan(run.plans[0])
+    reservation_plan = inspect_projection_plan(run.plans[1])
+
+    # -- Assert --
+    assert_true(run.outcome == OutcomeKind.Conflict, "competing reservation should receive a conflict")
+    assert_true(run.facts[0].contains("lot_id,quantity,region"), "disclosure should contain permitted facts")
+    assert_true(run.facts[1].contains("exact_location,private_notes"), "restricted facts should remain omitted")
+    assert_true(run.visible_state.contains("reserved_by=Grower-A"), "first authoritative reservation should remain")
+    assert_eq(len(run.receipts), 1, "accepted reservation should produce one receipt")
+    assert_true(
+        run.trace[1].placement == ExecutionPlacement.LocalProcess,
+        "native intent should remain local before external authorization",
+    )
+    assert_true(
+        run.trace[3].placement == ExecutionPlacement.LocalProcess,
+        "external decisions should project back into the native process",
+    )
+    assert_true(
+        disclosure_plan.contains("authorization [local-process] user.consent"),
+        "local consent should not be sent to the reservation authority",
+    )
+    assert_true(
+        reservation_plan.contains("authorization [external-authority] exchange.service"),
+        "scarce-lot reservation should remain externally authoritative",
+    )
+
+
+def test_contract_lab_report_keeps_all_scenarios_inspectable() -> None:
+    """The executable entrypoint should expose every reference scenario in one report."""
+    # -- Arrange --
+
+    # -- Act --
+    report = contract_lab_inspection()
+
+    # -- Assert --
+    assert_true(report.contains("authenticated-save-and-share"), "report should include workspace scenario")
+    assert_true(report.contains("exclusive-incident-assignment"), "report should include incident scenario")
+    assert_true(report.contains("offline-inspection-reconciliation"), "report should include inspection scenario")
+    assert_true(report.contains("governed-coconut-exchange"), "report should include coconut scenario")
+
+
+def _has_diagnostic(compiled: CompiledExperience, code: str) -> bool:
+    """Return whether a compiled contract contains one stable diagnostic code."""
+    for diagnostic in compiled.diagnostics:
+        if diagnostic.code == code:
+            return true
+    return false
+
+
+def _contains(values: list[str], needle: str) -> bool:
+    """Return whether one string list contains an exact value."""
+    for value in values:
+        if value == needle:
+            return true
+    return false

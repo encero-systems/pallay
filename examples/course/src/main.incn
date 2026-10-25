@@ -1,0 +1,53 @@
+"""Independent package consumer: author Incan, publish through Pallay."""
+
+from std.environ import get_or
+from pub::pallay import BuildInput, BuildIdentity, publish_web, TraceCommand, Value
+from app import application
+
+
+def main() -> None:
+    identity = BuildIdentity(
+        compiler=get_or("PALLAY_COMPILER_ID", ""),
+        inputs=[BuildInput(name="consumer/main.incn", path="src/main.incn"), BuildInput(
+            name="consumer/app.incn",
+            path="src/app.incn",
+        ), BuildInput(name="consumer/manifest", path="incan.toml"), BuildInput(name="consumer/lock", path="incan.lock"), BuildInput(
+            name="pallay/facade",
+            path="../../src/lib.incn",
+        ), BuildInput(name="pallay/contracts", path="../../src/weave/contracts.incn"), BuildInput(
+            name="pallay/compiler",
+            path="../../src/weave/compiler.incn",
+        ), BuildInput(name="pallay/web", path="../../src/targets/web.incn"), BuildInput(
+            name="pallay/runtime",
+            path="../../src/targets/browser_runtime.incn",
+        ), BuildInput(name="pallay/publication", path="../../src/targets/publication.incn"), BuildInput(
+            name="pallay/semantics",
+            path="../../src/core/semantic_model_v2.incn",
+        ), BuildInput(name="pallay/contract", path="../../src/core/experience_contract.incn"), BuildInput(
+            name="pallay/manifest",
+            path="../../incan.toml",
+        ), BuildInput(name="pallay/lock", path="../../incan.lock"), BuildInput(
+            name="pallay/src/main.incn",
+            path="../../src/main.incn",
+        ), BuildInput(name="pallay/src/core/surface.incn", path="../../src/core/surface.incn"), BuildInput(
+            name="pallay/src/lab/surface_scenarios.incn",
+            path="../../src/lab/surface_scenarios.incn",
+        ), BuildInput(
+            name="pallay/src/lab/semantic_model_v2_scenarios.incn",
+            path="../../src/lab/semantic_model_v2_scenarios.incn",
+        )],
+    )
+    match publish_web(
+        application(),
+        get_or("PALLAY_OUTPUT", "dist"),
+        true,
+        identity,
+        [TraceCommand(transition="next", value=Value()), TraceCommand(transition="next", value=Value()), TraceCommand(
+            transition="previous",
+            value=Value(),
+        ), TraceCommand(transition="notes", value=Value()), TraceCommand(transition="next", value=Value.text("wrong"))],
+    ):
+        Ok(publication) => println(publication)
+        Err(error) =>
+            println(error)
+            assert false, "Pallay publication failed"

@@ -1,0 +1,14 @@
+[project]
+name = "pallay_diagram_lab"
+version = "0.1.0"
+description = "Experimental Incan-authored diagram vocabulary test drive"
+requires-incan = ">=0.6.0-0,<0.7.0"
+
+[project.scripts]
+main = "src/main.incn"
+
+[rust-dependencies]
+incan_web_macros = { path = "../../../../koheesio-native/incan-demo-toolchain/loaves/stdlib/derive/incan_web_macros" }
+
+[dependencies]
+pallay = { path = "../.." }

@@ -1,0 +1,144 @@
+"""Validate an explicit checked-metadata subset in Incan; never parse or execute source."""
+from std.json import JsonValue
+from reference.records import ApiReference, ReferenceDeclaration, ReferenceMember
+from targets.publication import digest_text
+
+
+from reference.metadata import required, string, array, number, flag, optional_text, member_description
+
+
+def empty_feature(value: JsonValue, key: str) -> Result[None, str]:
+    match value.get(key):
+        None => return Ok(None)
+        Some(item) =>
+            entries = item.expect_array().map_err((error) => key+": "+error.message())?
+            if len(entries) > 0:
+                return Err("unsupported nonempty "+key+" in this reference spike")
+    return Ok(None)
+
+
+def type_name(value: JsonValue) -> Result[str, str]:
+    if len(value.keys()) != 1:
+        return Err("expected one checked type constructor")
+    match value.get("Named"):
+        Some(named) => return string(named,"name")
+        None => pass
+    match value.get("Applied"):
+        Some(applied) =>
+            name = string(applied,"name")?
+            mut arguments: list[str] = []
+            for argument in array(applied,"args")?:
+                arguments.append(type_name(argument)?)
+            return Ok(name+"["+", ".join(arguments)+"]")
+        None => return Err("unsupported checked type constructor: "+", ".join(value.keys()))
+
+
+def declaration(value: JsonValue) -> Result[ReferenceDeclaration, str]:
+    kind = string(value,"kind")?
+    name = string(value,"name")?
+    if kind not in ["model","enum","function"]:
+        return Err(name+": unsupported declaration kind "+kind)
+    for feature in ["type_params","decorators","methods","variant_aliases"]:
+        empty_feature(value,feature)?
+    anchor = required(value,"anchor")?
+    identity = string(anchor,"id")?
+    if identity == "" or identity.contains("#") or identity.contains(" ") or identity.contains("\n"):
+        return Err(name+": invalid compiler anchor")
+    span = required(anchor,"span")?
+    start = number(span,"start")?
+    end = number(span,"end")?
+    if start < 0 or end < start:
+        return Err(name+": invalid source offsets")
+    sections = required(value,"docstring_sections")?
+    mut result = ReferenceDeclaration(identity=identity,name=name,kind=kind,documentation=optional_text(value,"docstring")?,signature=kind+" "+name,start=start,end=end)
+    if kind == "model":
+        mut names: list[str] = []
+        for field in array(value,"fields")?:
+            field_name = string(field,"name")?
+            if field_name in names:
+                return Err(identity+": duplicate field "+field_name)
+            names.append(field_name)
+            checked_type = type_name(required(field,"ty")?)?
+            mut description = optional_text(field,"description")?
+            if description == "":
+                description = member_description(sections,"fields",field_name)?
+            alias = optional_text(field,"alias")?
+            if alias != "":
+                description += " (alias: "+alias+")"
+            result.fields.append(ReferenceMember(name=field_name,type_name=checked_type,description=description,has_default=flag(field,"has_default")?))
+    elif kind == "enum":
+        for variant in array(value,"variants")?:
+            empty_feature(variant,"fields")?
+            mut description = ""
+            match variant.get("value"):
+                Some(item) =>
+                    if not item.is_null():
+                        description = "Value: "+item.to_json().map_err((error) => error.message())?
+                None => pass
+            result.variants.append(ReferenceMember(name=string(variant,"name")?,description=description))
+    else:
+        mut signature: list[str] = []
+        for parameter in array(value,"params")?:
+            parameter_name = string(parameter,"name")?
+            if string(parameter,"kind")? != "normal":
+                return Err(identity+": unsupported parameter kind")
+            parameter_type = type_name(required(parameter,"ty")?)?
+            has_default = flag(parameter,"has_default")?
+            result.parameters.append(ReferenceMember(name=parameter_name,type_name=parameter_type,description=member_description(sections,"params",parameter_name)?,has_default=has_default))
+            mut part = parameter_name+": "+parameter_type
+            if has_default:
+                part += " = …"
+            signature.append(part)
+        result.return_type = type_name(required(value,"return_type")?)?
+        mut prefix = "def "
+        if flag(value,"is_async")?:
+            prefix = "async def "
+        result.signature = prefix+name+"("+", ".join(signature)+") -> "+result.return_type
+        match sections.get("returns"):
+            Some(item) =>
+                if not item.is_null():
+                    result.returns_description = optional_text(item,"description")?
+            None => pass
+    return Ok(result)
+
+
+def compile_checked(source: str, compiler: str, source_name: str, source_digest: str) -> Result[ApiReference, str]:
+    if compiler.strip() == "" or source_name.strip() == "" or source_digest == "":
+        return Err("producer and source provenance are required")
+    root = JsonValue.parse(source).map_err((error) => error.message())?
+    schema = number(root,"schema_version")?
+    if schema != 2:
+        return Err("unsupported metadata schema "+str(schema)+"; expected 2")
+    package = required(root,"package")?
+    modules = array(root,"modules")?
+    if len(modules) != 1:
+        return Err("this spike requires exactly one checked module; package references are not yet supported")
+    module = modules[0]
+    if number(module,"schema_version")? != schema:
+        return Err("module metadata schema does not match bundle schema")
+    mut path: list[str] = []
+    for part in array(module,"module_path")?:
+        path.append(part.expect_str().map_err((error) => error.message())?)
+    if len(path) == 0:
+        return Err("missing checked module identity")
+    mut declarations: list[ReferenceDeclaration] = []
+    mut identities: list[str] = []
+    for item in array(module,"declarations")?:
+        entry = declaration(item)?
+        if entry.identity in identities:
+            return Err("duplicate declaration identity: "+entry.identity)
+        identities.append(entry.identity)
+        declarations.append(entry)
+    if len(declarations) == 0:
+        return Err("checked module has no supported public declarations")
+    return Ok(ApiReference(metadata_schema=schema,package=string(package,"name")?,version=optional_text(package,"version")?,module_path=path,compiler=compiler,source_name=source_name,source_digest=source_digest,metadata_digest=digest_text(source),raw_metadata=source,declarations=declarations))
+
+
+pub def compile_api_reference(source: str, compiler: str, source_name: str, source_digest: str) -> Result[ApiReference, str]:
+    """Adapt schema-2 leaf metadata or reject it with a contextual diagnostic.
+
+    Models, fieldless enums and normal-parameter functions with Named/Applied types
+    are supported. Unsupported kinds/features fail the whole reference, never silently
+    publish a partial API. Compiler and exact source identity are supplied by the caller.
+    """
+    return compile_checked(source,compiler,source_name,source_digest).map_err((error) => "API reference: "+error)

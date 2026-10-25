@@ -1,0 +1,279 @@
+"""Adapt checked API/registry records, preserving aliases, defaults and public identities."""
+from std.json import JsonValue
+from reference.metadata import required, string, array, number, flag, optional_text, member_description
+from reference.catalog_records import CatalogMember, CatalogCallable, CatalogSymbol, ReferenceCatalog, CatalogCapability
+from targets.publication import digest_text
+
+
+def checked_type(value: JsonValue) -> Result[str, str]:
+    if value.is_str():
+        token = value.expect_str().map_err((error) => error.message())?
+        if token == "SelfType":
+            return Ok("Self")
+        return Err("unsupported checked type token: "+token)
+    for key in ["Named","Applied","RustPath","Ref","Tuple","TypeParam","Function"]:
+        match value.get(key):
+            None => pass
+            Some(item) =>
+                if key == "Named" or key == "TypeParam":
+                    name = string(item,"name")?
+                    if name == "Unit":
+                        return Ok("None")
+                    return Ok(name)
+                if key == "RustPath":
+                    return string(item,"path")
+                if key == "Ref":
+                    return Ok("Ref["+checked_type(required(item,"inner")?)?+"]")
+                if key == "Applied":
+                    mut args: list[str] = []
+                    for arg in array(item,"args")?:
+                        args.append(checked_type(arg)?)
+                    return Ok(string(item,"name")?+"["+", ".join(args)+"]")
+                if key == "Tuple":
+                    mut items: list[str] = []
+                    for part in array(item,"elements")?:
+                        items.append(checked_type(part)?)
+                    return Ok("("+", ".join(items)+")")
+                mut params: list[str] = []
+                for parameter in array(item,"params")?:
+                    params.append(checked_type(parameter)?)
+                return Ok("("+", ".join(params)+") -> "+checked_type(required(item,"return_type")?)?)
+    return Err("unsupported checked reference type: "+value.to_json().map_err((error) => error.message())?)
+
+
+def default_expression(value: JsonValue) -> Result[str, str]:
+    kind = string(value,"kind")?
+    if kind == "none":
+        return Ok("None")
+    if kind == "string":
+        return required(value,"value")?.to_json().map_err((error) => error.message())
+    if kind in ["int","float","bool"]:
+        return required(value,"value")?.to_json().map_err((error) => error.message())
+    if kind == "const_ref":
+        mut parts: list[str] = []
+        for part in array(value,"value")?:
+            parts.append(part.expect_str().map_err((error) => error.message())?)
+        return Ok(".".join(parts))
+    if kind == "list":
+        mut parts: list[str] = []
+        for part in array(value,"value")?:
+            rendered = default_expression(part)?
+            if rendered == "":
+                return Ok("")
+            parts.append(rendered)
+        return Ok("["+", ".join(parts)+"]")
+    if kind == "dict":
+        mut parts: list[str] = []
+        for pair in array(value,"value")?:
+            key = default_expression(required(pair,"key")?)?
+            val = default_expression(required(pair,"value")?)?
+            if key == "" or val == "":
+                return Ok("")
+            parts.append(key+": "+val)
+        return Ok("{"+", ".join(parts)+"}")
+    # Unsupported materialization is explicit; the raw expression remains inspectable.
+    return Ok("")
+
+
+def member(value: JsonValue, sections: JsonValue, group: str) -> Result[CatalogMember, str]:
+    name = string(value,"name")?
+    mut result = CatalogMember(name=name,type_name=checked_type(required(value,"ty")?)?,description=optional_text(value,"description")?,alias=optional_text(value,"alias")?,has_default=flag(value,"has_default")?)
+    if result.description == "" and not sections.is_null():
+        result.description = member_description(sections,group,name)?
+    match value.get("default"):
+        None => pass
+        Some(item) =>
+            result.default_text = default_expression(item)?
+            result.default_known = result.default_text != ""
+    match value.get("is_mut"):
+        None => pass
+        Some(item) =>
+            result.mutable = item.expect_bool().map_err((error) => error.message())?
+            result.mutability_known = true
+    return Ok(result)
+
+
+def callable(value: JsonValue) -> Result[CatalogCallable, str]:
+    name = string(value,"name")?
+    anchor = required(value,"anchor")?
+    sections = required(value,"docstring_sections")?
+    documentation = optional_text(value,"docstring")?
+    mut result = CatalogCallable(name=name,identity=string(anchor,"id")?,signature="",documentation=documentation,summary=documentation.strip().split("\n")[0],receiver=optional_text(value,"receiver")?,return_type=checked_type(required(value,"return_type")?)?)
+    mut parts: list[str] = []
+    if result.receiver != "":
+        mut receiver = "self"
+        if result.receiver == "Mutable":
+            receiver = "mut self"
+        parts.append(receiver)
+    for item in array(value,"params")?:
+        parameter = member(item,sections,"params")?
+        kind = string(item,"kind")?
+        if kind != "normal":
+            return Err(name+": unsupported parameter kind "+kind)
+        result.parameters.append(parameter)
+        mut part = parameter.name+": "+parameter.type_name
+        if parameter.mutable:
+            part = "mut "+part
+        if parameter.has_default:
+            if parameter.default_known:
+                part += " = "+parameter.default_text
+            else:
+                part += " = …"
+        parts.append(part)
+    result.type_parameters = generic_parameters(value)?
+    mut generic = ""
+    if len(result.type_parameters) > 0:
+        generic = "["+", ".join(result.type_parameters)+"]"
+    result.signature = name+generic+"("+", ".join(parts)+") -> "+result.return_type
+    if flag(value,"is_async")?:
+        result.signature = "async "+result.signature
+    match sections.get("returns"):
+        None => pass
+        Some(item) =>
+            if not item.is_null():
+                result.returns_description = optional_text(item,"description")?
+    return Ok(result)
+
+
+def generic_parameters(value: JsonValue) -> Result[list[str], str]:
+    mut result: list[str] = []
+    match value.get("type_params"):
+        None => pass
+        Some(items) =>
+            for item in items.expect_array().map_err((error) => error.message())?:
+                if item.is_str():
+                    result.append(item.expect_str().map_err((error) => error.message())?)
+                else:
+                    mut name = string(item,"name")?
+                    match item.get("bounds"):
+                        None => pass
+                        Some(bounds) =>
+                            mut names: list[str] = []
+                            for bound in bounds.expect_array().map_err((error) => error.message())?:
+                                if not bound.is_str():
+                                    return Err("Unsupported structured generic bound; exact metadata is retained")
+                                names.append(bound.expect_str().map_err((error) => error.message())?)
+                            if len(names) > 0:
+                                name += " with "+" + ".join(names)
+                    result.append(name)
+    return Ok(result)
+
+
+
+pub def compile_catalog_symbol(value: JsonValue) -> Result[CatalogSymbol, str]:
+    """Project one checked declaration; package and leaf profiles share this implementation."""
+    name = string(value,"name")?
+    kind = string(value,"kind")?
+    if kind not in ["model","class","enum","newtype","function"]:
+        return Err("Unsupported exposed catalog declaration: "+name+" ("+kind+")")
+    anchor = required(value,"anchor")?
+    span = required(anchor,"span")?
+    documentation = optional_text(value,"docstring")?
+    mut symbol = CatalogSymbol(name=name,identity=string(anchor,"id")?,kind=kind,summary=documentation.strip().split("\n")[0],documentation=documentation,start=number(span,"start")?,end=number(span,"end")?)
+    symbol.type_parameters = generic_parameters(value)?
+    sections = required(value,"docstring_sections")?
+    if kind == "function":
+        symbol.callable = callable(value)?
+    else:
+        match value.get("fields"):
+            None => pass
+            Some(items) =>
+                for field in items.expect_array().map_err((error) => error.message())?:
+                    symbol.fields.append(member(field,sections,"fields")?)
+        match value.get("methods"):
+            None => pass
+            Some(items) =>
+                for method in items.expect_array().map_err((error) => error.message())?:
+                    symbol.methods.append(callable(method)?)
+        match value.get("traits"):
+            None => pass
+            Some(items) =>
+                for trait_name in items.expect_array().map_err((error) => error.message())?:
+                    symbol.traits.append(trait_name.expect_str().map_err((error) => error.message())?)
+        if kind == "newtype":
+            symbol.underlying = checked_type(required(value,"underlying")?)?
+        if kind == "enum":
+            for variant in array(value,"variants")?:
+                if len(array(variant,"fields")?) > 0:
+                    return Err(name+": data-carrying enum variants need a richer projection")
+                symbol.variants.append(string(variant,"name")?)
+            for alias in array(value,"variant_aliases")?:
+                symbol.variant_aliases.append(string(alias,"name")?+" → "+string(alias,"target")?)
+    return Ok(symbol)
+
+pub def compile_reference_catalog(source: str, source_name: str, source_digest: str, producer: str) -> Result[ReferenceCatalog, str]:
+    """Select source declarations through the checked public namespace, never source-name scanning.
+
+    This module profile supports models, classes, newtypes, fieldless enums and functions.
+    Unsupported exposed shapes fail explicitly. Imported implementation aliases are retained
+    in raw metadata rather than advertised as public declarations.
+    """
+    root = JsonValue.parse(source).map_err((error) => error.message())?
+    if number(root,"schema_version")? != 2 or source_digest == "" or producer == "":
+        return Err("Catalog requires schema 2 and source/producer provenance")
+    modules = array(root,"modules")?
+    if len(modules) != 1:
+        return Err("Catalog module profile requires one checked module")
+    module = modules[0]
+    mut path: list[str] = []
+    for part in array(module,"module_path")?:
+        path.append(part.expect_str().map_err((error) => error.message())?)
+    mut exposed: list[str] = []
+    for namespace in array(root,"public_namespaces")?:
+        mut namespace_path: list[str] = []
+        for part in array(namespace,"path")?:
+            namespace_path.append(part.expect_str().map_err((error) => error.message())?)
+        if namespace_path == path:
+            for item in array(namespace,"members")?:
+                exposed.append(string(item,"name")?)
+    mut symbols: list[CatalogSymbol] = []
+    mut seen: list[str] = []
+    for value in array(module,"declarations")?:
+        name = string(value,"name")?
+        if name not in exposed:
+            continue
+        if name in seen:
+            return Err("Duplicate catalog declaration: "+name)
+        seen.append(name)
+        symbol = compile_catalog_symbol(value)?
+        symbols.append(symbol)
+    if len(seen) != len(exposed):
+        return Err("Public namespace contains unresolved declarations")
+    package = required(root,"package")?
+    return Ok(ReferenceCatalog(module="::".join(path),package=string(package,"name")?,version=optional_text(package,"version")?,source_name=source_name,source_digest=source_digest,producer=producer,metadata_digest=digest_text(source),raw_metadata=source,symbols=symbols))
+
+
+pub def compile_catalog_capability(source: str, key: str) -> Result[CatalogCapability, str]:
+    """Read one recognized feature descriptor as explicitly related documentation context."""
+    root = JsonValue.parse(source).map_err((error) => error.message())?
+    if number(root,"schema_version")? != 1 or string(root,"provenance")? != "checked":
+        return Err("Expected checked registry schema 1")
+    for entry in array(root,"entries")?:
+        descriptor = required(entry,"descriptor")?
+        value = required(descriptor,"value")?
+        if string(value,"name")? != "FeatureDescriptor":
+            continue
+        fields = array(value,"fields")?
+        mut identity = ""
+        mut result = CatalogCapability(subject=string(entry,"subject_identity")?,raw=entry.to_json().map_err((error) => error.message())?)
+        for field in fields:
+            name = string(field,"name")?
+            item = required(field,"value")?
+            if name == "id":
+                identity = string(required(required(item,"value")?,"value")?,"value")?
+            elif name in ["name","since","rfc"]:
+                text = string(item,"value")?
+                if name == "name":
+                    result.name = text.replace("`","")
+                elif name == "since":
+                    result.since = text
+                else:
+                    result.rfc = text
+            elif name == "stability":
+                parts = array(item,"value")?
+                if len(parts) != 2:
+                    return Err("Invalid feature stability identity")
+                result.stability = parts[1].expect_str().map_err((error) => error.message())?
+        if identity == key:
+            return Ok(result)
+    return Err("Related capability not found: "+key)
