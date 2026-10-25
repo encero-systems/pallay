@@ -3,6 +3,10 @@
 from core.experience_contract import ExecutionPlacement, ProjectionTarget
 from core.semantic_model_v2 import (
     ExperienceContractV2,
+    ExperienceStateContractV2,
+    ProjectionEffectContract,
+    InteractionContractV2,
+    ExperienceFlowContract,
     ExperienceStateLifetime,
     ExperienceStateAvailability,
     EffectKind,
@@ -330,10 +334,12 @@ pub def button(id: str, content: str) -> SurfaceNode:
 
 pub def local_contract(name: str, fields: list[StateField], transitions: list[Transition]) -> ExperienceContractV2:
     """Build session-only local projection semantics. Never synthesizes domain authority."""
-    mut states = []
-    mut effects = []
-    mut interactions = []
-    mut flows = []
+    # Explicit element types avoid the native inference gap until
+    # https://github.com/encero-systems/incan/issues/2428 is fixed.
+    mut states: list[ExperienceStateContractV2] = []
+    mut effects: list[ProjectionEffectContract] = []
+    mut interactions: list[InteractionContractV2] = []
+    mut flows: list[ExperienceFlowContract] = []
     for field in fields:
         states.append(
             experience_state_v2(
