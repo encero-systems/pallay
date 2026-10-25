@@ -49,6 +49,7 @@ def context() -> ActivityContext:
 
 
 def test_activity_plan_carries_only_literal_fields() -> None:
+    """Preserve literal field policy and keep the publication digest outside its own plan."""
     # -- Arrange --
     app = sample()
     # -- Act --
@@ -64,6 +65,7 @@ def test_activity_plan_carries_only_literal_fields() -> None:
 
 
 def test_observation_does_not_read_payload_or_state() -> None:
+    """Record only authored labels even when the transition receives private input."""
     # -- Arrange --
     app = sample()
     # -- Act --
@@ -84,6 +86,7 @@ def test_observation_does_not_read_payload_or_state() -> None:
 
 
 def test_invalid_activity_bindings_fail_lowering() -> None:
+    """Reject a missing transition before emitting any browser files."""
     # -- Arrange --
     mut app = sample()
     app.activities = [ActivityDeclaration(id="selection.changed", transition="unknown")]
@@ -97,6 +100,7 @@ def test_invalid_activity_bindings_fail_lowering() -> None:
 
 
 def test_duplicate_fields_and_nonportable_values_are_rejected() -> None:
+    """Report duplicate field identities and integers outside the portable range."""
     # -- Arrange --
     mut app = sample()
     app.activities = [ActivityDeclaration(
@@ -114,6 +118,7 @@ def test_duplicate_fields_and_nonportable_values_are_rejected() -> None:
 
 
 def test_presented_requires_a_real_projection() -> None:
+    """Require a declared projection and reject activity on a static target."""
     # -- Arrange --
     mut app = sample()
     app.activities = [ActivityDeclaration(id="selection.presented", projection="panel", stages=[ActivityStage.Presented])]
@@ -133,6 +138,7 @@ def test_presented_requires_a_real_projection() -> None:
 
 
 def test_context_rejects_aliases_queries_and_unknown_stages() -> None:
+    """Reject mutable publication aliases, query strings and undeclared stages."""
     # -- Arrange --
     mut query = context()
     query.route = "/search/?q=private"
@@ -151,6 +157,7 @@ def test_context_rejects_aliases_queries_and_unknown_stages() -> None:
 
 
 def test_declared_text_cannot_break_json_or_html_script_boundary() -> None:
+    """Escape authored text at the same script boundary as the existing browser plan."""
     # -- Arrange --
     mut app = sample()
     app.activities = [ActivityDeclaration(

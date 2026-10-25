@@ -18,7 +18,7 @@ function fixture(){
       fields:[{name:'section',kind:'text',value:'testing',minimization:'literal'}]}]};
 }
 const root={getElementById:()=>null};
-const mount=(plan,observe,extra={})=>api.mount(plan,root,{activity:{enabled:true,context,observe,...extra}});
+const mount=(plan,observe,extra={},surface=root)=>api.mount(plan,surface,{activity:{enabled:true,context,observe,...extra}});
 
 test('ordered lifecycle carries declared labels and publication, never raw input or state',async()=>{
   // Arrange
@@ -48,7 +48,9 @@ test('presented projection is emitted once and undeclared transitions are not co
   const plan=fixture(),observations=[];
   plan.activities.push({id:'lesson.visible',transition:'',projection:'lesson-panel',stages:['presented'],fields:[]});
   // Act
-  const runtime=mount(plan,value=>observations.push(value));
+  const panel={hidden:false,isConnected:true,getClientRects:()=>[{}]};
+  const surface={getElementById:id=>id==='lesson-panel'?panel:null};
+  const runtime=mount(plan,value=>observations.push(value),{},surface);
   runtime.dispatch('unknown');
   await settle();
   // Assert
@@ -170,4 +172,81 @@ test('typed literals remain typed and hostile adapter access disables observatio
   await settle();
   // Assert
   assert.deepEqual(records[0].fields,[{name:'version',kind:'number',value:6},{name:'stable',kind:'flag',value:true}]);
+});
+
+
+test('accessor-backed inputs are read once and only validated snapshots reach the observer',async()=>{
+  // Arrange
+  const plan=fixture(),seen=[],reads=new Map();
+  function accessor(object,key,first,second){
+    Object.defineProperty(object,key,{enumerable:true,get(){
+      const count=(reads.get(key)||0)+1;reads.set(key,count);return count===1?first:second;
+    }});
+  }
+  const input={route:context.route,publication:context.publication};
+  accessor(input,'site','incan.io','private@example.test');
+  const field={name:'version',kind:'number',minimization:'literal'};
+  accessor(field,'value',6,{secret:'private input'});
+  plan.activities[0].fields=[field];
+  accessor(plan.activities[0],'id','lesson.select','private@example.test');
+  const adapter={enabled:true,context:input};
+  accessor(adapter,'observe',value=>seen.push(value),()=>{throw Error('reread callback');});
+  // Act
+  const runtime=api.mount(plan,root,{activity:adapter});
+  runtime.dispatch('select','one');
+  await settle();
+  // Assert
+  assert.deepEqual(Object.fromEntries(reads),{site:1,observe:1,id:1,value:1});
+  assert.deepEqual(seen.map(value=>value.stage),['intent','applied']);
+  assert.ok(seen.every(value=>value.site==='incan.io'&&value.activity==='lesson.select'));
+  assert.deepEqual(seen[0].fields,[{name:'version',kind:'number',value:6}]);
+  assert.equal(JSON.stringify(seen).includes('private'),false);
+});
+
+test('a failed input snapshot disables observations without changing dispatch',async()=>{
+  // Arrange
+  const plan=fixture(),seen=[];
+  Object.defineProperty(plan.activities[0].fields[0],'value',{get(){throw Error('unavailable');}});
+  // Act
+  const runtime=mount(plan,value=>seen.push(value));
+  const result=runtime.dispatch('select','one');
+  await settle();
+  // Assert
+  assert.equal(result.applied,true);assert.equal(runtime.getState().selected,'one');
+  assert.equal(seen.length,0);
+});
+
+test('missing or unbound projections never emit Presented',async()=>{
+  // Arrange
+  const variants=[null];
+  const seen=[];
+  // Act
+  for(const panel of variants){
+    const plan=fixture();
+    plan.activities=[{id:'lesson.visible',transition:'',projection:'lesson-panel',stages:['presented'],fields:[]}];
+    const surface={getElementById:()=>panel};
+    const runtime=mount(plan,value=>seen.push(value),{},surface);
+    assert.equal(runtime.dispatch('select','one').applied,true);
+  }
+  const plan=fixture();
+  plan.activities=[{id:'lesson.visible',transition:'',projection:'lesson-panel',stages:['presented'],fields:[]}];
+  const outside={ownerDocument:{getElementById:()=>({})},contains:()=>false};
+  mount(plan,value=>seen.push(value),{},outside);
+  await settle();
+  // Assert
+  assert.equal(seen.length,0);
+});
+
+test('Presented describes mounted membership, not visibility or viewport exposure',async()=>{
+  // Arrange
+  const plan=fixture(),seen=[],panel={hidden:false,isConnected:true,getClientRects:()=>[{}]};
+  plan.activities=[{id:'lesson.visible',transition:'',projection:'lesson-panel',stages:['presented'],fields:[]}];
+  plan.presentations=[{node:'lesson-panel',kind:'visible',value:{op:'literal',value:false}}];
+  const surface={getElementById:()=>panel};
+  // Act
+  mount(plan,value=>seen.push(value),{},surface);
+  await settle();
+  // Assert
+  assert.equal(panel.hidden,true);assert.equal(seen.length,1);
+  assert.equal(seen[0].stage,'presented');
 });

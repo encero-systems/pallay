@@ -45,6 +45,7 @@ def paragraph(id: str, text: str) -> SurfaceNode:
 
 
 pub def application() -> Experience:
+    """Compose the query lesson and declare optional observations of its next transition."""
     fields = [StateField(name="step", kind=ValueKind.Number, initial=Value.number(0)), StateField(
         name="notes",
         kind=ValueKind.Flag,

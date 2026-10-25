@@ -6,6 +6,7 @@ from app import application
 
 
 def main() -> None:
+    """Publish this consumer with exact source inputs and a reducer conformance trace."""
     identity = BuildIdentity(
         compiler=get_or("PALLAY_COMPILER_ID", ""),
         inputs=[BuildInput(name="consumer/main.incn", path="src/main.incn"), BuildInput(

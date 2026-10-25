@@ -19,7 +19,7 @@ Pass `activities=[activity]` to `experience(...)`, or set `Experience.activities
 
 The default stages are `Intent`, `Applied` and `Rejected`. `Intent` records a dispatch attempt for the declared transition, including an invalid payload. The following stage records whether the local reducer applied or rejected it. Rejection records no raw payload or error text. An unknown, undeclared transition emits nothing.
 
-`Presented` is available explicitly through `stages=[ActivityStage.Presented]` with a declared projection node. It means that projection's experience has mounted successfully; it does not mean the node was visible in the viewport, read, or understood. A presented-only declaration need not name a transition. Static lowering rejects activity declarations because it cannot execute their lifecycle.
+`Presented` is available explicitly through `stages=[ActivityStage.Presented]` with a declared projection node. It means the declared node exists within the mounted experience after initial bindings render. Missing nodes and nodes outside the mounted root do not emit it. It does not claim visibility, viewport exposure, reading or understanding; a hidden node can still be mounted. A presented-only declaration need not name a transition. Static lowering rejects activity declarations because it cannot execute their lifecycle.
 
 ## Fields and context
 
@@ -46,7 +46,7 @@ const app = mount(plan, document, {
 
 Without explicit enablement, a callback and valid context, observation is a no-op. Invalid activity data also disables observation without changing dispatch. The generated `app.mjs` keeps collection disabled by calling `mount(plan, document)`.
 
-Delivery happens after synchronous dispatch. Callback invocations preserve local declaration/lifecycle order; completion order is the observer's responsibility. A throw, rejected promise or unresolved promise does not change reducer state or hold later callback invocations. Observations and their field records are frozen snapshots. Synchronous callbacks still share the browser event loop: this adapter does not isolate CPU-heavy or malicious host code.
+Delivery happens after synchronous dispatch. Callback invocations preserve local declaration/lifecycle order; completion order is the observer's responsibility. A throw, rejected promise or unresolved promise does not change reducer state or hold later callback invocations. Observer configuration, context, declarations and field values are read once into validated snapshots, including accessor-backed inputs. Observations and their field records are frozen. Synchronous callbacks still share the browser event loop: this adapter does not isolate CPU-heavy or malicious host code.
 
 The in-memory observer retains a bounded number of recent observations and exposes copied snapshots through `observations()` plus `clear()`. It performs no transport or persistence. There are no endpoint URLs, sessions, credentials, retries, storage or provider choices in the activity contract. Consent and site analytics policy remain separate; this slice does not enable production collection.
 
