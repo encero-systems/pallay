@@ -49,7 +49,7 @@ pub def compile_incan_record_contract(source: str, selected: list[str], producer
                 return Err("Shared Incan record adapter requires a nongeneric model without methods: "+identity)
             symbol = compile_catalog_symbol(item)?
             declaration_module = identity[0:len(identity)-len(symbol.name)-2]
-            mut declaration = ContractDeclaration(identity="incan::pallay::"+identity,name=symbol.name,module="pallay::"+declaration_module,kind="model",definition_language="incan",documentation=symbol.documentation,source="src/"+declaration_module.replace("::","/")+".incn",source_digest=source_digest,producer=producer,metadata_digest=digest_text(source))
+            mut declaration = ContractDeclaration(identity="incan::pallay::"+identity,name=symbol.name,module="pallay::"+declaration_module,kind="model",definition_language="incan",documentation=symbol.documentation,returns=ContractType(kind="unit"),source="src/"+declaration_module.replace("::","/")+".incn",source_digest=source_digest,producer=producer,metadata_digest=digest_text(source))
             for raw in array(item,"fields")?:
                 name = string(raw,"name")?
                 for field in symbol.fields:

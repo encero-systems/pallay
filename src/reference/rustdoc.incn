@@ -99,7 +99,7 @@ pub def compile_rustdoc_contract(source: str, selected_paths: list[str], produce
         name = string(item,"name")?
         module = selected[0:len(selected)-len(name)-2]
         docs = optional_text(item,"docs")?
-        mut declaration = ContractDeclaration(identity="rust::"+selected,name=name,module="rust::"+module,kind="",definition_language="rust",documentation=docs,source=string(span,"filename")?,source_line=begin[0].expect_int().map_err((error) => error.message())?,source_digest=source_digest,producer=producer,metadata_digest=digest_text(source))
+        mut declaration = ContractDeclaration(identity="rust::"+selected,name=name,module="rust::"+module,kind="",definition_language="rust",documentation=docs,returns=ContractType(kind="unit"),source=string(span,"filename")?,source_line=begin[0].expect_int().map_err((error) => error.message())?,source_digest=source_digest,producer=producer,metadata_digest=digest_text(source))
         inner = required(item,"inner")?
         mut kind = ""
         for key in ["function","struct","enum"]:
