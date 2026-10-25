@@ -10,3 +10,4 @@ main = "src/main.incn"
 
 [rust-dependencies]
 markdown = "=1.0.0"
+caseless = "=0.2.2"

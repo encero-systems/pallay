@@ -1,5 +1,6 @@
 """Incan documentation assembly, link diagnostics, search and publication."""
 from std.fs import Path
+from rust::caseless import canonical_caseless_match_str
 from std.hash import sha256
 from std.encoding.hex import hexlify
 from core.surface import GeneratedFile
@@ -260,28 +261,45 @@ pub def docs_index_json(site: DocsSite) -> str:
     return '{"schema":"pallay.docs-index.v1","documents":['+",".join(entries)+']}'
 
 
-def validate_output_paths(paths: list[str]) -> Result[None, str]:
-    """Check one declared file namespace, including the publisher-owned receipt.
+def output_paths_conflict(first: list[str], second: list[str]) -> bool:
+    """Detect equivalent files or an ancestor file using canonical caseless components.
 
-    A file cannot also serve as a directory for another output. Compare names
-    without case so a receipt cannot be overwritten on a case-insensitive host.
-    This validates declared paths; it does not make filesystem writes atomic.
+    Unicode normalization and case folding may change component length. Comparing
+    component sequences avoids mistaking a raw string prefix for a directory edge.
     """
-    mut names = ["receipt.json"]
+    for index in range(len(first)):
+        if index >= len(second):
+            return true
+        if not canonical_caseless_match_str(first[index], second[index]):
+            return false
+    return true
+
+
+def validate_output_paths(paths: list[str]) -> Result[None, str]:
+    """Reserve one conservative portable namespace without changing output spelling.
+
+    Files and assets share this namespace with the publisher-owned receipt.
+    Canonical caseless matching catches Unicode and case aliases across hosts;
+    this is not a complete filesystem sandbox or an atomic-write guarantee.
+    """
+    mut names: list[list[str]] = [["receipt.json"]]
+    devices = ["CON", "PRN", "AUX", "NUL", "COM¹", "COM²", "COM³", "LPT¹", "LPT²", "LPT³"] + ["COM"+str(number) for number in range(1, 10)] + ["LPT"+str(number) for number in range(1, 10)]
     for path in paths:
-        if path.contains("\\") or path.contains(":") or path.contains("?") or path.contains("#"):
-            return Err("Unsafe publication output: "+path)
-        for part in path.split("/"):
+        parts = path.split("/")
+        for part in parts:
             if part in ["", ".", ".."] or part.endswith(".") or part.endswith(" "):
                 return Err("Unsafe publication output: "+path)
+            # Windows device names stay reserved even before an extension and
+            # in directory components, so they cannot identify ordinary outputs.
+            if part.split(".")[0].upper() in devices:
+                return Err("Reserved device publication output: "+path)
         for character in path:
-            if character < " ":
+            if character < " " or character in ["\\", ":", "?", "#", "<", ">", '"', "|", "*"]:
                 return Err("Unsafe publication output: "+path)
-        name = path.lower()
         for previous in names:
-            if name == previous or name.startswith(previous+"/") or previous.startswith(name+"/"):
+            if output_paths_conflict(parts, previous):
                 return Err("Conflicting or reserved publication output: "+path)
-        names.append(name)
+        names.append(parts)
     return Ok(None)
 
 

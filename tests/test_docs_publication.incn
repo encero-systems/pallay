@@ -164,3 +164,81 @@ def test_rejection_preserves_an_existing_output_directory() -> Result[None, str]
         "previous receipt",
     )
     return Ok(None)
+
+
+def test_unicode_aliases_cannot_overwrite_publication_outputs() -> Result[None, str]:
+    """Canonically equivalent NFC/NFD paths must not become distinct receipt outputs."""
+    # -- Arrange --
+    composed = "café"
+    decomposed = "café"
+    # -- Act & Assert --
+    reject_publication([composed + ".html"], [decomposed + ".html"])?
+    reject_publication([decomposed + ".html"], [composed + ".html"])?
+    reject_publication([composed], [decomposed + "/index.html"])?
+    reject_publication([decomposed + "/index.html"], [composed])?
+    return Ok(None)
+
+
+def test_casefold_aliases_and_ancestors_fail_before_writes() -> Result[None, str]:
+    """Length-changing case folds apply to full components, including directory ancestors."""
+    # -- Arrange --
+    folded = "STRASSE"
+    original = "Straße"
+    # -- Act & Assert --
+    reject_publication([original + ".html"], [folded + ".html"])?
+    reject_publication([folded + ".html"], [original + ".html"])?
+    reject_publication([original], [folded + "/index.html"])?
+    reject_publication([folded + "/index.html"], [original])?
+    reject_publication(["Σ.html"], ["ς.html"])?
+    return Ok(None)
+
+
+def test_windows_devices_cannot_be_publication_outputs() -> Result[None, str]:
+    """Reserved device names cannot stand in for files or directories, even with extensions."""
+    # -- Arrange --
+    routes = ["CON", "con.txt", "NUL.tar.gz", "PRN", "aux", "COM1", "COM9.log", "LPT1", "LPT9.txt", "COM¹.txt", "LPT²", "chapter/NUL.txt", "NUL/chapter.html", "bad|name", "bad*name", "bad<name", "bad>name", "bad\"name"]
+    # -- Act & Assert --
+    for route in routes:
+        reject_publication(["early.html", route], [])?
+        reject_publication(["early.html"], [route])?
+    return Ok(None)
+
+
+def test_distinct_unicode_nested_paths_keep_their_spelling() -> Result[None, str]:
+    """Portable Unicode names stay intact, and partial component prefixes remain distinct."""
+    # -- Arrange --
+    temporary = TemporaryDirectory.try_new().map_err((error) => error.message())?
+    root = temporary.path()
+    input = root.joinpath("asset.txt")
+    input.write_text("asset", "utf-8", "strict", None).map_err((error) => error.message())?
+    data = input.read_bytes().map_err((error) => error.message())?
+    sources: list[DocsSource] = []
+    pages: list[DocsPage] = []
+    asset_route = "café/画像.bin"
+    site = DocsSite(
+        config=DocsConfig(name="Unicode", root=str(root), sources=sources),
+        pages=pages,
+        assets=[DocsAsset(source="asset.txt", route=asset_route, data=data)],
+    )
+    files = [GeneratedFile(path="café/über.html", content="Unicode page"), GeneratedFile(
+        path="Straße",
+        content="one",
+    ), GeneratedFile(path="STRASSEN/index.html", content="two"), GeneratedFile(
+        path="COM10/index.html",
+        content="not a device",
+    ), GeneratedFile(path="nulled.txt", content="not NUL")]
+    identity = BuildIdentity(compiler="fixture", builder="publication-safety", inputs=[])
+    output = root.joinpath("output")
+    # -- Act --
+    publish_docs(site, str(output), identity, files)?
+    receipt = output.joinpath("receipt.json").read_text("utf-8", "strict").map_err((error) => error.message())?
+    # -- Assert --
+    for file in files:
+        assert_eq(
+            output.joinpath(file.path).read_text("utf-8", "strict").map_err((error) => error.message())?,
+            file.content,
+        )
+        assert_true(receipt.contains("\"path\":\"" + file.path + "\""))
+    assert_eq(output.joinpath(asset_route).read_bytes().map_err((error) => error.message())?, data)
+    assert_true(receipt.contains("\"path\":\"" + asset_route + "\""))
+    return Ok(None)
