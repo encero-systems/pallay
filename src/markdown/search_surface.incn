@@ -59,6 +59,20 @@ def tags_with_id(node: DocumentNode, id: str) -> list[str]:
     return tags
 
 
+def overlapping_bindings(node: DocumentNode, identities: list[str], ancestor: str = "") -> list[str]:
+    """Find bound descendants that another binding's content replacement would remove."""
+    mut errors: list[str] = []
+    mut enclosing = ancestor
+    identity = node.attributes.get("id").unwrap_or("")
+    if identity in identities:
+        if ancestor != "":
+            errors.append("Static search binding subtrees must not overlap: " + ancestor + " contains " + identity)
+        enclosing = identity
+    for child in node.children:
+        errors.extend(overlapping_bindings(child, identities, enclosing))
+    return errors
+
+
 pub def validate_static_search(search: StaticSearch, body: DocumentNode) -> list[str]:
     """Check component policy and exact binding nodes before trusted resource lowering."""
     mut errors: list[str] = []
@@ -81,6 +95,7 @@ pub def validate_static_search(search: StaticSearch, body: DocumentNode) -> list
             errors.append("Static search results binding must name a list")
     if len(tags_with_id(body, "pallay-search-bootstrap")) > 0:
         errors.append("Static search reserves its bootstrap resource identity")
+    errors.extend(overlapping_bindings(body, seen))
     return errors
 
 

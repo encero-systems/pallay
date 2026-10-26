@@ -331,3 +331,54 @@ def test_shared_search_component_rejects_ambiguous_bindings() -> None:
                 assert false, "Invalid shared search must fail before output"
     ordinary = DocumentPage(title="Unchanged", body=content("Ordinary page"))
     assert len(validate_document(ordinary)) == 0
+
+
+def test_shared_search_component_rejects_overlapping_binding_subtrees() -> None:
+    """Every ordered pair is disjoint, including through an unbound wrapper."""
+    # -- Arrange --
+    bindings = SearchBindings(input="query", results="results", status="status", count="count")
+    search = StaticSearch(plan=docs_search_plan(search_site()), base="/corpus/", bindings=bindings)
+    tags = {"query": "input", "results": "ul", "status": "div", "count": "span"}
+    identities = ["query", "results", "status", "count"]
+    # -- Act & Assert --
+    for outer in identities:
+        for inner in identities:
+            if outer == inner:
+                continue
+            for wrapped in [false, true]:
+                mut child = element(tags[inner], {"id": inner}, [])
+                if wrapped:
+                    child = element("div", {}, [child])
+                mut nodes = [element(tags[outer], {"id": outer}, [child])]
+                for identity in identities:
+                    if identity not in [outer, inner]:
+                        nodes.append(element(tags[identity], {"id": identity}, []))
+                page = DocumentPage(title="Nested binding", body=element("section", {}, nodes), searches=[search])
+                errors = validate_document(page)
+                assert "\n".join(errors).contains("binding subtrees must not overlap"), outer + " contains " + inner
+                match lower_document(page):
+                    Err(_) => pass
+                    Ok(_) => assert false, "Overlapping bindings must fail before output"
+
+
+def test_shared_search_component_accepts_disjoint_bindings_with_shared_ancestors() -> Result[None, str]:
+    """Non-bound shell wrappers do not constrain where independent bindings live."""
+    # -- Arrange --
+    bindings = SearchBindings(input="query", results="results", status="status", count="count")
+    search = StaticSearch(plan=docs_search_plan(search_site()), base="/corpus/", bindings=bindings)
+    body = element("section", {}, [
+        element("div", {}, [
+            element("form", {}, [element("input", {"id": "query"}, [])]),
+            element("div", {}, [element("p", {"id": "status"}, [content("Browse")])]),
+            element("span", {"id": "count"}, []),
+        ]),
+        element("main", {}, [element("ol", {"id": "results"}, [])]),
+    ])
+    page = DocumentPage(title="Independent bindings", body=body, searches=[search])
+    # -- Act --
+    errors = validate_document(page)
+    html = lower_document(page)?
+    # -- Assert --
+    assert len(errors) == 0
+    assert html.contains("id=\"results\"")
+    return Ok(None)

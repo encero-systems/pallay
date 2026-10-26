@@ -12,12 +12,15 @@
     if(value.status!=='results')return value.hits.length===0;
     return value.hits.length>0 && new Set(value.hits.map(hit=>hit && hit.route)).size===value.hits.length && value.hits.every(hit=>hit && route(hit.route) && scalarText(hit.title) && scalarText(hit.excerpt) && Array.from(hit.excerpt).length<=bootstrap.excerptLength && typeof hit.score==='number' && Number.isFinite(hit.score) && hit.score>=0);
   }
-  function mount(bootstrap,document){
+  function mount(bootstrap,document,initial=null){
     const binding=bootstrap && bootstrap.bindings;
     if(!binding || !['input','results','status','count'].every(key=>typeof binding[key]==='string' && binding[key]) || new Set(['input','results','status','count'].map(key=>binding[key])).size!==4 || !binding.messages || !['idle','empty','invalid','unavailable','results','preparing','searching'].every(key=>typeof binding.messages[key]==='string'))return null;
     const input=document.getElementById(binding.input),results=document.getElementById(binding.results),status=document.getElementById(binding.status),count=document.getElementById(binding.count);
-    if(!input || input.tagName!=='INPUT' || !results || !status || !count)return null;
+    if(!input || input.tagName!=='INPUT' || !results || !['UL','OL'].includes(results.tagName) || !status || !count)return null;
+    const nodes=[input,results,status,count],identified=Array.from(document.querySelectorAll('[id]'));
+    if(nodes.some(node=>identified.filter(candidate=>candidate.id===node.id).length!==1) || nodes.some(node=>nodes.some(other=>other!==node && node.contains(other))))return null;
     const previousBinding=mountedInputs.get(input);if(previousBinding)previousBinding.dispose();
+    if(typeof initial==='string')input.value=initial;
     const fallback=Array.from(results.childNodes),form=input.form,button=form && form.querySelector('button[type=submit],button:not([type])');
     const generation=String(bootstrap.digest)+':'+(++sequence),messages=binding.messages;
     let state=sessions.start(generation,bootstrap.maxQuery),worker=null,selected='',anchors=[],fallbackVisible=true;
@@ -88,6 +91,6 @@
   host.PallayStaticSearch={mount};
   if(host.document){
     const node=host.document.getElementById('pallay-search-bootstrap');
-    if(node){try{const bootstrap=JSON.parse(node.textContent),input=host.document.getElementById(bootstrap.bindings.input),initial=new URLSearchParams(host.location.search).get('q');if(input && initial!==null)input.value=initial;mount(bootstrap,host.document);}catch(_){/* Published browse links and fallback text remain intact. */}}
+    if(node){try{const bootstrap=JSON.parse(node.textContent),initial=new URLSearchParams(host.location.search).get('q');mount(bootstrap,host.document,initial);}catch(_){/* Published browse links and fallback text remain intact. */}}
   }
 })(globalThis);

@@ -48,11 +48,11 @@ test('worker refuses mismatched bytes, unsupported identity, fetch failure and m
  const other=harness(plan);other.send({...other.message,plan:'https://evil.test/corpus/search-plan.json'});await waitFor(()=>other.messages.length);assert.equal(other.messages[0].kind,'failed');assert.equal(other.fetched.length,0);
 });
 
-function page({blocked=false,auto=false}={}){
+function page({blocked=false,auto=false,arrange=null}={}){
  const config=bootstrap(plan),html='<form><label for="query">Search</label><input id="query" disabled><button disabled>Search</button></form><p id="status">Browse</p><span id="count"></span><ul id="results"><li><a href="/corpus/guide to oven/#build">Browse heading</a></li></ul>'+(auto?'<script type="application/json" id="pallay-search-bootstrap">'+JSON.stringify(config)+'</script>':'');
  const dom=new JSDOM(html,{url:'https://example.test/corpus/search/?q=STRASSE',runScripts:'outside-only'}),requests=[],workers=[];
  class Worker{constructor(url){if(blocked)throw Error('CSP denies worker');this.url=url;this.listeners={};this.terminated=false;workers.push(this);}addEventListener(kind,fn){this.listeners[kind]=fn;}postMessage(message){requests.push(clean(message));}terminate(){this.terminated=true;}emit(value){this.listeners.message({data:value});}error(){this.listeners.error({});}}
- dom.window.Worker=Worker;dom.window.eval(selection);dom.window.eval(session);dom.window.eval(client);
+ dom.window.Worker=Worker;if(arrange)arrange(dom.window.document);dom.window.eval(selection);dom.window.eval(session);dom.window.eval(client);
  const document=dom.window.document,mounted=auto?null:dom.window.PallayStaticSearch.mount(config,document),worker=workers[0];
  const reply=(kind,extra={})=>worker.emit({schema:config.protocol,generation:requests[0].generation,digest:config.digest,kind,...extra});
  return {dom,document,mounted,worker,requests,reply,config};
@@ -114,4 +114,40 @@ test('remount disposes the prior binding and ignores its late replies',()=>{
  p.reply('result',{revision:p.requests.at(-1).revision,outcome:{status:'results',hits:[{route:'/old/',title:'Old',excerpt:'',score:1}]}});
  const newer=p.dom.window.PallayStaticSearch.mount(p.config,p.document);assert.equal(p.mounted.getState().phase,'disposed');assert.equal(p.worker.terminated,true);assert.equal(p.document.querySelector('#results a'),original);
  p.reply('failed');assert.equal(newer.getState().phase,'preparing');assert.equal(input.disabled,false);newer.dispose();p.dom.window.close();
+});
+
+test('binding admission refuses every overlapping subtree without mutation or worker startup',()=>{
+ const roles=['input','results','status','count'],tags={input:'input',results:'ul',status:'div',count:'span'};
+ for(const outer of roles)for(const inner of roles)if(outer!==inner)for(const wrapped of [false,true])for(const auto of [false,true]){
+  const config=bootstrap(plan),dom=new JSDOM('',{url:'https://example.test/corpus/search/?q=replaced',runScripts:'outside-only'}),doc=dom.window.document,nodes={};let starts=0;
+  for(const role of roles){const node=doc.createElement(tags[role]);node.id=bindings[role];doc.body.append(node);nodes[role]=node;}
+  nodes.input.value='original';const link=doc.createElement('a');link.href='/corpus/guide/';link.textContent='Browse';nodes.results.append(link);
+  if(wrapped){const wrapper=doc.createElement('div');nodes[outer].append(wrapper);wrapper.append(nodes[inner]);}else nodes[outer].append(nodes[inner]);
+  if(auto){const script=doc.createElement('script');script.type='application/json';script.id='pallay-search-bootstrap';script.textContent=JSON.stringify(config);doc.body.append(script);}
+  dom.window.Worker=class{constructor(){starts++;}};
+  const before=doc.body.innerHTML;
+  dom.window.eval(selection);dom.window.eval(session);dom.window.eval(client);
+  if(!auto)assert.equal(dom.window.PallayStaticSearch.mount(config,doc),null,outer+' contains '+inner);
+  assert.equal(doc.body.innerHTML,before,outer+' contains '+inner+' must preserve markup');
+  assert.equal(nodes.input.value,'original','invalid auto-mount must not assign query');
+  assert.equal(starts,0);assert.equal(link.isConnected,true);for(const node of Object.values(nodes))assert.equal(node.isConnected,true);
+  dom.window.close();
+ }
+});
+
+test('binding admission rejects duplicate identities and non-list results before mutation',()=>{
+ for(const kind of ['duplicate','wrong-tag']){
+  const dom=new JSDOM('<input id="query"><div id="shared"><p id="status">Browse</p><span id="count"></span></div><ul id="results"><li>Browse</li></ul>',{url:'https://example.test/corpus/',runScripts:'outside-only'}),doc=dom.window.document;
+  if(kind==='duplicate'){const extra=doc.createElement('input');extra.id='query';doc.body.append(extra);}else{const wrong=doc.createElement('div');wrong.id='results';doc.getElementById('results').replaceWith(wrong);}
+  const before=doc.body.innerHTML;let starts=0;dom.window.Worker=class{constructor(){starts++;}};
+  dom.window.eval(selection);dom.window.eval(session);dom.window.eval(client);
+  assert.equal(dom.window.PallayStaticSearch.mount(bootstrap(plan),doc),null);assert.equal(doc.body.innerHTML,before);assert.equal(starts,0);dom.window.close();
+ }
+});
+
+test('disjoint sibling bindings mount through shared non-bound wrappers',()=>{
+ const p=page({arrange(doc){const group=doc.createElement('section'),list=doc.createElement('main');doc.body.append(group,list);group.append(doc.querySelector('form'),doc.getElementById('status'),doc.getElementById('count'));list.append(doc.getElementById('results'));}});
+ assert(p.mounted);assert.equal(p.requests[0].kind,'prepare');const input=p.document.getElementById('query');input.value='test';p.mounted.refresh();p.reply('ready');
+ p.reply('result',{revision:p.requests.at(-1).revision,outcome:{status:'results',hits:[{route:'/corpus/guide/',title:'Guide',excerpt:'test',score:1}]}});
+ assert.equal(p.document.getElementById('query'),input);assert.equal(p.document.querySelector('#results a').textContent,'Guide');assert.equal(p.document.getElementById('count').textContent,'1');p.mounted.dispose();p.dom.window.close();
 });
