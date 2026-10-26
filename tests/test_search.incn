@@ -304,7 +304,7 @@ def test_shared_search_component_preserves_the_consumer_shell() -> Result[None, 
 def test_shared_search_component_rejects_ambiguous_bindings() -> None:
     # -- Arrange --
     site = search_site()
-    search = StaticSearch(plan=docs_search_plan(site), base="/corpus/")
+    search = StaticSearch(plan=docs_search_plan(site), base="/corpus/", bindings=SearchBindings())
     body = docs_search_body(site)
     duplicate = element("div", {}, [body, element("input", {"id": "pallay-search-query"}, [])])
     missing = content("No binding nodes")
