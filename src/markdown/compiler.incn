@@ -83,16 +83,22 @@ def fence_line(value: str) -> str:
 
 def expand_fence(
     body: list[str],
+    authored: list[str],
     origin: str,
     snippets: Dict[str, str],
     profile: str,
 ) -> Result[Tuple[str, list[str]], str]:
-    """Expand only the existing book-profile code-include syntax."""
+    """Expand exact authored column-zero includes, then retain display indentation.
+
+    Fence indentation is removed from body for presentation, but that must not
+    turn an indented example in authored into a build-input directive.
+    """
     mut expanded: list[str] = []
     mut dependencies: list[str] = []
-    for line in body:
-        if profile == "incan-book" and line.startswith("--8<-- "):
-            name = unquote(line[7:])
+    for index, line in enumerate(body):
+        authored_line = authored[index]
+        if profile == "incan-book" and authored_line.startswith("--8<-- "):
+            name = unquote(authored_line[7:])
             if name not in snippets:
                 return Err(origin + ": code snippet was not declared as a build input: " + name)
             dependencies.append(name)
@@ -238,7 +244,7 @@ def fragment(
                 if info == "mermaid":
                     match mermaid:
                         Some(renderer) =>
-                            expanded, includes = expand_fence(body, origin, snippets, profile)?
+                            expanded, includes = expand_fence(body, raw[1:-1], origin, snippets, profile)?
                             dependencies.extend(includes)
                             include_digests = {name: digest_text(snippets[name]) for name in chain + includes}
                             node, diagram = deferred_mermaid(
@@ -257,7 +263,7 @@ def fragment(
                             origin + ": Mermaid is shown as source; automatic Mermaid conversion is not implemented",
                         )
                 if profile == "incan-book":
-                    expanded, includes = expand_fence(body, origin, snippets, profile)?
+                    expanded, includes = expand_fence(body, raw[1:-1], origin, snippets, profile)?
                     dependencies.extend(includes)
                     assembly.sources.append(expanded)
                     language = info.split(" ")[0]

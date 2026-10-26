@@ -206,6 +206,53 @@ def test_three_space_fences_keep_include_and_definition_text_literal() -> Result
     return Ok(None)
 
 
+def test_indented_fences_preserve_authored_include_columns() -> Result[None, str]:
+    """Fence presentation indentation must not activate an authored code example."""
+    # -- Arrange --
+    directive = '--8<-- "undeclared.md"'
+    for marker in ["```", "~~~"]:
+        for opening_indent in ["", " ", "  ", "   "]:
+            for authored_indent in [" ", "  ", "   "]:
+                source = "# Guide\n\n" + opening_indent + marker + "markdown\n" + authored_indent + directive + "\n    " + marker + "\n " + directive + "\n   " + marker + marker[0] + "\n\nAfter."
+                # -- Act --
+                page = parse_markdown(source, "guide.md", {}, [], "incan-book")?
+                # -- Assert --
+                assert_true(page.text.contains(directive))
+                assert_true(page.text.contains("After."))
+                assert_eq(page.includes, [])
+    return Ok(None)
+
+
+def test_indented_fences_keep_declared_column_zero_code_includes() -> Result[None, str]:
+    """Exact authored column-zero includes keep working inside either fence style."""
+    # -- Arrange --
+    snippets = {"code.incn": 'println("included")'}
+    for marker in ["```", "~~~"]:
+        for indentation in ["", " ", "  ", "   "]:
+            source = "# Guide\n\n" + indentation + marker + "incan\n--8<-- \"code.incn\"\n --8<-- \"undeclared.md\"\n" + marker
+            # -- Act --
+            page = parse_markdown(source, "guide.md", snippets, [], "incan-book")?
+            # -- Assert --
+            assert_true(page.text.contains('println("included")'))
+            assert_true(page.text.contains('--8<-- "undeclared.md"'))
+            assert_eq(page.includes, ["code.incn"])
+    return Ok(None)
+
+
+def test_four_space_code_keeps_include_markers_literal() -> Result[None, str]:
+    """Four-space code remains code rather than a fence or an include request."""
+    # -- Arrange --
+    for marker in ["```", "~~~"]:
+        source = "# Guide\n\n    " + marker + "markdown\n    --8<-- \"undeclared.md\"\n    " + marker + "\n\nAfter."
+        # -- Act --
+        page = parse_markdown(source, "guide.md", {}, [], "incan-book")?
+        # -- Assert --
+        assert_true(page.text.contains('--8<-- "undeclared.md"'))
+        assert_true(page.text.contains("After."))
+        assert_eq(page.includes, [])
+    return Ok(None)
+
+
 def attribute_values(node: DocumentNode, name: str) -> list[str]:
     """Inspect actual parsed identities and links without depending on HTML attribute order."""
     mut values: list[str] = []

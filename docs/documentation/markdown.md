@@ -80,6 +80,8 @@ Duplicate or unknown keys, malformed values, deeper nesting and unsupported YAML
 
 Snippets must be explicitly declared as build inputs; unknown and cyclic includes fail.
 
+Inside `incan-book` code fences, only an include marker at column zero in the authored code body is expanded. Indented markers remain displayed code, even when fence indentation is removed for presentation. Presentation indentation cannot turn an example into a build input.
+
 [^scope]: See the [documentation overview](README.md) for current publication boundaries.
 
 [architecture]: architecture.md
