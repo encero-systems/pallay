@@ -80,7 +80,49 @@ def test_boost_accepts_zero_fractional_and_large_finite_values() -> Result[None,
 
 def test_invalid_headers_are_refused_with_origin() -> None:
     # -- Arrange --
-    headers = ["title: first\ntitle: second", "search:\n  boost: 1\n  boost: 2", "search:\n  exclude: true", "search: {boost: 2}", "search:\n    boost: 2", "search:\n\tboost: 2", "search:", "search:\n  boost: -1", "search:\n  boost: NaN", "search:\n  boost: Infinity", "search:\n  boost: 1e9999", "search:\n  boost: true", "search:\n  boost: \"2\"", "search:\n  boost: [2]", "tags: [one,]", "tags: [one]]", "tags: [[one]]", "tags: [\"unclosed]", "tags:\n  -", "tags: [one]\n  - two", "tags: &anchor", "tags: *anchor", "title: 'unclosed", "title: \"unclosed", "title: \"quoted\" extra", "title: |\n  hidden", "title: plain # unsupported comment", "title: Guide\t# unsupported comment", "title: Guide: overview", "title: Guide:\tindex", "title: Guide:", "title:\n  nested: text", "draft: yes", "draft: false\n  other: true", "hide: [all]", "hide: [toc, toc]", "normative: no", "authors: a person", "authors:\n  - name: Danny", "unknown: value", "search:\n  boost: 1\n  other: 2"]
+    headers = [
+        "title: first\ntitle: second",
+        "search:\n  boost: 1\n  boost: 2",
+        "search:\n  exclude: true",
+        "search: {boost: 2}",
+        "search:\n    boost: 2",
+        "search:\n\tboost: 2",
+        "search:",
+        "search:\n  boost: -1",
+        "search:\n  boost: NaN",
+        "search:\n  boost: Infinity",
+        "search:\n  boost: 1e9999",
+        "search:\n  boost: true",
+        "search:\n  boost: \"2\"",
+        "search:\n  boost: [2]",
+        "tags: [one,]",
+        "tags: [one]]",
+        "tags: [[one]]",
+        "tags: [\"unclosed]",
+        "tags:\n  -",
+        "tags: [one]\n  - two",
+        "tags: &anchor",
+        "tags: *anchor",
+        "title: 'unclosed",
+        "title: \"unclosed",
+        "title: \"quoted\" extra",
+        "title: |\n  hidden",
+        "title: plain # unsupported comment",
+        "title: Guide\t# unsupported comment",
+        "title: Guide: overview",
+        "title: Guide:\tindex",
+        "title: Guide:",
+        "title:\n  nested: text",
+        "draft: yes",
+        "draft: false\n  other: true",
+        "hide: [all]",
+        "hide: [toc, toc]",
+        "normative: no",
+        "authors: a person",
+        "authors:\n  - name: Danny",
+        "unknown: value",
+        "search:\n  boost: 1\n  other: 2",
+    ]
     # -- Act & Assert --
     for header in headers:
         match parse_markdown("---\n" + header + "\n---\n# Guide", "refused.md", {}, [], "incan-book"):
@@ -117,12 +159,15 @@ def test_quoted_separators_and_plain_urls_remain_text() -> Result[None, str]:
 
 def test_sidebar_hiding_keeps_pages_in_publication_navigation_and_search() -> Result[None, str]:
     # -- Arrange --
-    sources = [DocsSource(path="14-release_notes__0_5.md", route="hidden/", section="Guide", profile="incan-book"), DocsSource(
-        path="01-comparisons__javascript_typescript.md",
-        route="visible/",
-        section="Guide",
-        profile="incan-book",
-    )]
+    sources = [
+        DocsSource(path="14-release_notes__0_5.md", route="hidden/", section="Guide", profile="incan-book"),
+        DocsSource(
+            path="01-comparisons__javascript_typescript.md",
+            route="visible/",
+            section="Guide",
+            profile="incan-book",
+        ),
+    ]
     config = DocsConfig(name="Guide", root="tests/fixtures/frontmatter", sources=sources)
     # -- Act --
     site = load_docs(config)?

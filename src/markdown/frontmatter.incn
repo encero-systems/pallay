@@ -151,7 +151,14 @@ pub def frontmatter(source: str, origin: str, profile: str = "") -> Result[Markd
         children, following = indented_lines(lines, index + 1, origin)?
         is_record = profile == "incan-book"
         record_text = key in ["id", "status", "type", "date", "review_target", "snapshot_date", "scope", "review_after"]
-        record_list = key in ["sources", "authors", "audience", "related_rfc", "research_context", "related_whitepapers"]
+        record_list = key in [
+            "sources",
+            "authors",
+            "audience",
+            "related_rfc",
+            "research_context",
+            "related_whitepapers",
+        ]
         if key in ["title", "description"] or (is_record and record_text):
             if len(children) != 0:
                 return Err(context + ": text values cannot have indented children")
