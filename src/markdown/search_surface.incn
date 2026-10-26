@@ -1,0 +1,103 @@
+"""Shared static search body and trusted resources for arbitrary Incan document shells."""
+
+from core.surface import GeneratedFile
+from document.tree import DocumentNode, element, content
+from markdown.records import DocsSite
+from markdown.search import SearchPlan, SearchBindings, search_plan_json, valid_search_plan, valid_search_route
+from markdown.search_session import search_bootstrap_json
+from targets.search_runtime import search_runtime, search_client, search_worker
+from targets.web import escape
+
+
+pub model StaticSearch:
+    """Declared shared search component; consumers provide a shell, not executable code."""
+
+    pub plan: SearchPlan
+    pub base: str
+    pub bindings: SearchBindings = SearchBindings()
+
+
+pub def docs_search_body(site: DocsSite, bindings: SearchBindings = SearchBindings()) -> DocumentNode:
+    """Compose the accessible search form and ordinary document/heading browse links."""
+    mut items: list[DocumentNode] = []
+    for page in site.pages:
+        link = element("a", {"href": site.config.base + page.source.route}, [content(page.document.metadata.title)])
+        mut children = [
+            element("h2", {}, [link]),
+            element("p", {}, [content(page.document.metadata.description)]),
+        ]
+        for heading in page.document.headings:
+            if heading.level > 1:
+                route = site.config.base + page.source.route + "#" + heading.id
+                children.append(element("a", {"href": route}, [content(heading.title)]))
+                children.append(content(" · "))
+        items.append(element("li", {}, children))
+    form = element("form", {"role": "search"}, [
+        element("label", {"for": bindings.input}, [content("Search documentation")]),
+        element("input", {"id": bindings.input, "type": "search", "name": "q", "autocomplete": "off", "disabled": ""}, []),
+        element("button", {"disabled": ""}, [content("Search")]),
+    ])
+    status = element("p", {"id": bindings.status, "role": "status", "aria-live": "polite"}, [
+        content("Browse the documentation below."),
+    ])
+    return element("section", {"class": "pallay-static-search"}, [
+        element("h1", {}, [content("Search documentation")]),
+        form,
+        status,
+        element("span", {"id": bindings.count, "hidden": ""}, []),
+        element("ul", {"id": bindings.results, "class": "results"}, items),
+    ])
+
+
+def tags_with_id(node: DocumentNode, id: str) -> list[str]:
+    mut tags: list[str] = []
+    if node.attributes.get("id").unwrap_or("") == id:
+        tags.append(node.tag)
+    for child in node.children:
+        for tag in tags_with_id(child, id):
+            tags.append(tag)
+    return tags
+
+
+pub def validate_static_search(search: StaticSearch, body: DocumentNode) -> list[str]:
+    """Check component policy and exact binding nodes before trusted resource lowering."""
+    mut errors: list[str] = []
+    if not valid_search_plan(search.plan):
+        errors.append("Static search requires a supported, valid ranked-search plan")
+    if not valid_search_route(search.base) or not search.base.endswith("/") or search.base.contains(".."):
+        errors.append("Static search base must be a root-relative publication directory")
+    bindings = search.bindings
+    mut seen: list[str] = []
+    for id in [bindings.input, bindings.results, bindings.status, bindings.count]:
+        if id == "" or id in seen or id in ["pallay-search-bootstrap", "pallay-document-plan"]:
+            errors.append("Static search requires four distinct nonempty binding identities")
+        seen.append(id)
+        tags = tags_with_id(body, id)
+        if len(tags) != 1:
+            errors.append("Static search requires exactly one binding node: " + id)
+        elif id == bindings.input and tags[0] != "input":
+            errors.append("Static search input binding must name an input element")
+        elif id == bindings.results and tags[0] not in ["ul", "ol"]:
+            errors.append("Static search results binding must name a list")
+    if len(tags_with_id(body, "pallay-search-bootstrap")) > 0:
+        errors.append("Static search reserves its bootstrap resource identity")
+    return errors
+
+
+pub def static_search_resources(search: StaticSearch) -> str:
+    """Lower only a validated shared component; executable author markup remains forbidden."""
+    return "<script type=\"application/json\" id=\"pallay-search-bootstrap\">" + search_bootstrap_json(
+        search.plan,
+        search.base,
+        search.bindings,
+    ) + "</script><script src=\"" + escape(search.base + "search-client.js") + "\" defer></script>"
+
+
+pub def static_search_files(search: StaticSearch) -> list[GeneratedFile]:
+    """Publish these exact shared assets alongside a page declaring the component."""
+    return [
+        GeneratedFile(path="search-plan.json", content=search_plan_json(search.plan, search.bindings)),
+        GeneratedFile(path="search-client.js", content=search_client()),
+        GeneratedFile(path="search-worker.js", content=search_worker()),
+        GeneratedFile(path="search-runtime.js", content=search_runtime()),
+    ]

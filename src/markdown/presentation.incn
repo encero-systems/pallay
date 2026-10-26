@@ -3,8 +3,8 @@ from core.surface import GeneratedFile
 from document.tree import render_tree, content
 from markdown.records import DocsSearchHit, DocsSite, DocsPage, DocsAsset, MarkdownPage
 from markdown.site import docs_index_json
-from markdown.search import docs_search_plan, search_plan_json
-from targets.search_runtime import search_runtime
+from markdown.search import docs_search_plan
+from markdown.search_surface import StaticSearch, docs_search_body, static_search_resources, static_search_files
 from targets.web import escape, quote
 from reference.catalog_layout import render_catalog_layout
 
@@ -242,15 +242,8 @@ pub def render_docs_search(site: DocsSite, query: str, hits: list[DocsSearchHit]
             body += '<li><h2><a href="'+escape(hit.route)+'">'+escape(hit.title)+'</a></h2><p>'+escape(hit.excerpt)+'</p></li>'
         body += '</ul>'
     else:
-        body += '<form role="search"><label for="pallay-search-query">Search documentation</label><input id="pallay-search-query" type="search" name="q" autocomplete="off" disabled><button disabled>Search</button></form><p id="pallay-search-status" role="status" aria-live="polite">Browse the documentation below.</p><span id="pallay-search-count" hidden></span><ul class="results" id="pallay-search-results">'
-        for page in site.pages:
-            body += '<li><h2><a href="'+site.config.base+page.source.route+'">'+escape(page.document.metadata.title)+'</a></h2><p>'+escape(page.document.metadata.description)+'</p>'
-            for heading in page.document.headings:
-                if heading.level > 1:
-                    body += '<a href="'+site.config.base+page.source.route+'#'+escape(heading.id)+'">'+escape(heading.title)+'</a> · '
-            body += '</li>'
-        body += '</ul>'
-        body += '<script type="application/json" id="pallay-search-plan">'+search_plan_json(docs_search_plan(site))+'</script><script src="'+escape(site.config.base+'search-runtime.js')+'" defer></script>'
+        search = StaticSearch(plan=docs_search_plan(site), base=site.config.base)
+        body = render_tree(docs_search_body(site))+static_search_resources(search)
     return shell(site,"Search",body,-1,"",live_search)
 
 
@@ -261,6 +254,7 @@ pub def docs_files(site: DocsSite) -> list[GeneratedFile]:
         files.append(GeneratedFile(path=site.pages[index].source.route+"index.html",content=render_docs_document(site.pages[index],navigation_index,index)))
     files.append(GeneratedFile(path="search/index.html",content=render_docs_search(site,"",[],false)))
     files.append(GeneratedFile(path="search-index.json",content=docs_index_json(site)))
-    files.append(GeneratedFile(path="search-runtime.js",content=search_runtime()))
+    for file in static_search_files(StaticSearch(plan=docs_search_plan(site), base=site.config.base)):
+        files.append(file)
     files.append(GeneratedFile(path="diagnostics.json",content='{"diagnostics":['+",".join([quote(item) for item in site.diagnostics])+']}'))
     return files

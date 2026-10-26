@@ -1,0 +1,355 @@
+[
+  {
+    "name": "preparation retains only the latest query",
+    "maxQuery": 200,
+    "events": [
+      {
+        "kind": "query",
+        "query": "old",
+        "expect": {
+          "phase": "preparing",
+          "revision": 1,
+          "sentRevision": -1,
+          "busy": false,
+          "pending": true,
+          "dispatch": false,
+          "status": "idle"
+        }
+      },
+      {
+        "kind": "query",
+        "query": "Straße 😀",
+        "expect": {
+          "phase": "preparing",
+          "revision": 2,
+          "sentRevision": -1,
+          "busy": false,
+          "pending": true,
+          "dispatch": false,
+          "status": "idle"
+        }
+      },
+      {
+        "kind": "ready",
+        "expect": {
+          "phase": "ready",
+          "revision": 2,
+          "sentRevision": 2,
+          "sentQuery": "Straße 😀",
+          "busy": true,
+          "pending": false,
+          "dispatch": true,
+          "status": "idle"
+        }
+      },
+      {
+        "kind": "result",
+        "revision": 2,
+        "status": "empty",
+        "expect": {
+          "phase": "ready",
+          "revision": 2,
+          "sentRevision": 2,
+          "busy": false,
+          "pending": false,
+          "dispatch": false,
+          "status": "empty"
+        }
+      }
+    ]
+  },
+  {
+    "name": "busy queries coalesce and stale completions cannot render",
+    "maxQuery": 200,
+    "events": [
+      {
+        "kind": "ready"
+      },
+      {
+        "kind": "query",
+        "query": "first"
+      },
+      {
+        "kind": "query",
+        "query": "second"
+      },
+      {
+        "kind": "query",
+        "query": "third"
+      },
+      {
+        "kind": "result",
+        "revision": 0,
+        "status": "empty",
+        "expect": {
+          "phase": "ready",
+          "revision": 3,
+          "sentRevision": 1,
+          "busy": true,
+          "pending": true,
+          "dispatch": false,
+          "status": "idle"
+        }
+      },
+      {
+        "kind": "result",
+        "revision": 1,
+        "status": "unavailable",
+        "expect": {
+          "phase": "ready",
+          "revision": 3,
+          "sentRevision": 3,
+          "sentQuery": "third",
+          "busy": true,
+          "pending": false,
+          "dispatch": true,
+          "status": "idle"
+        }
+      },
+      {
+        "kind": "result",
+        "revision": 1,
+        "status": "empty",
+        "expect": {
+          "phase": "ready",
+          "revision": 3,
+          "sentRevision": 3,
+          "busy": true,
+          "pending": false,
+          "dispatch": false,
+          "status": "idle"
+        }
+      },
+      {
+        "kind": "result",
+        "revision": 3,
+        "status": "empty",
+        "expect": {
+          "phase": "ready",
+          "revision": 3,
+          "sentRevision": 3,
+          "busy": false,
+          "pending": false,
+          "dispatch": false,
+          "status": "empty"
+        }
+      }
+    ]
+  },
+  {
+    "name": "clearing during a request stays idle",
+    "maxQuery": 200,
+    "events": [
+      {
+        "kind": "ready"
+      },
+      {
+        "kind": "query",
+        "query": "first"
+      },
+      {
+        "kind": "query",
+        "query": ""
+      },
+      {
+        "kind": "result",
+        "revision": 1,
+        "status": "empty",
+        "expect": {
+          "phase": "ready",
+          "revision": 2,
+          "sentRevision": 1,
+          "busy": false,
+          "pending": false,
+          "dispatch": false,
+          "status": "idle"
+        }
+      }
+    ]
+  },
+  {
+    "name": "query bounds count Unicode scalars",
+    "maxQuery": 2,
+    "events": [
+      {
+        "kind": "query",
+        "query": "😀ß",
+        "expect": {
+          "phase": "preparing",
+          "revision": 1,
+          "sentRevision": -1,
+          "busy": false,
+          "pending": true,
+          "dispatch": false,
+          "status": "idle"
+        }
+      },
+      {
+        "kind": "ready"
+      },
+      {
+        "kind": "query",
+        "query": "😀ßx",
+        "expect": {
+          "phase": "ready",
+          "revision": 2,
+          "sentRevision": 1,
+          "busy": true,
+          "pending": false,
+          "dispatch": false,
+          "status": "invalid"
+        }
+      },
+      {
+        "kind": "result",
+        "revision": 1,
+        "status": "empty",
+        "expect": {
+          "phase": "ready",
+          "revision": 2,
+          "sentRevision": 1,
+          "busy": false,
+          "pending": false,
+          "dispatch": false,
+          "status": "invalid"
+        }
+      }
+    ]
+  },
+  {
+    "name": "foreign generation is ignored",
+    "maxQuery": 200,
+    "events": [
+      {
+        "kind": "ready",
+        "generation": "stale"
+      },
+      {
+        "kind": "failed",
+        "generation": "stale"
+      },
+      {
+        "kind": "query",
+        "generation": "stale",
+        "query": "ignored",
+        "expect": {
+          "phase": "preparing",
+          "revision": 0,
+          "sentRevision": -1,
+          "busy": false,
+          "pending": false,
+          "dispatch": false,
+          "status": "idle"
+        }
+      }
+    ]
+  },
+  {
+    "name": "failure does not silently restart on another keystroke",
+    "maxQuery": 200,
+    "events": [
+      {
+        "kind": "ready"
+      },
+      {
+        "kind": "query",
+        "query": "first"
+      },
+      {
+        "kind": "failed"
+      },
+      {
+        "kind": "query",
+        "query": "retry"
+      },
+      {
+        "kind": "ready"
+      },
+      {
+        "kind": "result",
+        "revision": 1,
+        "status": "empty",
+        "expect": {
+          "phase": "unavailable",
+          "revision": 1,
+          "sentRevision": 1,
+          "busy": false,
+          "pending": false,
+          "dispatch": false,
+          "status": "unavailable"
+        }
+      }
+    ]
+  },
+  {
+    "name": "disposal ignores late completion",
+    "maxQuery": 200,
+    "events": [
+      {
+        "kind": "ready"
+      },
+      {
+        "kind": "query",
+        "query": "first"
+      },
+      {
+        "kind": "dispose"
+      },
+      {
+        "kind": "result",
+        "revision": 1,
+        "status": "empty",
+        "expect": {
+          "phase": "disposed",
+          "revision": 1,
+          "sentRevision": 1,
+          "busy": false,
+          "pending": false,
+          "dispatch": false,
+          "status": "idle"
+        }
+      }
+    ]
+  },
+  {
+    "name": "unavailable query retains a ready worker for a different query",
+    "maxQuery": 200,
+    "events": [
+      {
+        "kind": "ready"
+      },
+      {
+        "kind": "query",
+        "query": "overflow"
+      },
+      {
+        "kind": "result",
+        "revision": 1,
+        "status": "unavailable",
+        "expect": {
+          "phase": "ready",
+          "revision": 1,
+          "sentRevision": 1,
+          "busy": false,
+          "pending": false,
+          "dispatch": false,
+          "status": "unavailable"
+        }
+      },
+      {
+        "kind": "query",
+        "query": "other",
+        "expect": {
+          "phase": "ready",
+          "revision": 2,
+          "sentRevision": 2,
+          "sentQuery": "other",
+          "busy": true,
+          "pending": false,
+          "dispatch": true,
+          "status": "idle"
+        }
+      }
+    ]
+  }
+]

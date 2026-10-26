@@ -3,6 +3,14 @@
 from std.fs import Path
 from std.json import JsonValue
 from pub::pallay import (
+    StaticSearch,
+    SearchBindings,
+    DocumentPage,
+    element,
+    lower_document,
+    validate_document,
+    docs_search_body,
+    static_search_files,
     SearchDocument,
     SearchPlan,
     PreparedSearch,
@@ -169,17 +177,31 @@ def test_static_projection_contains_real_corpus_and_target() -> None:
     assert encoded.contains("\"schema\":\"pallay.ranked-search.v1\"")
     mut found_page = false
     mut found_runtime = false
+    mut found_plan = false
+    mut found_client = false
+    mut found_worker = false
     for file in files:
         if file.path == "search/index.html":
             found_page = true
             assert file.content.contains("id=\"pallay-search-query\"")
-            assert file.content.contains("\"text\":\"test alpha\"")
-            assert file.content.contains("src=\"/corpus/search-runtime.js\"")
+            assert not file.content.contains("\"text\":\"test alpha\"")
+            assert file.content.contains("pallay.search-bootstrap.v1")
+            assert file.content.contains("src=\"/corpus/search-client.js\"")
             assert file.content.contains("href=\"/corpus/guide/#test\"")
+        if file.path == "search-plan.json":
+            found_plan = true
+            assert file.content == encoded
+        if file.path == "search-client.js":
+            found_client = true
+            assert file.content.contains("PallayStaticSearch")
+            assert not file.content.contains("PallaySearchUnicode=")
+        if file.path == "search-worker.js":
+            found_worker = true
+            assert file.content.contains("importScripts('./search-runtime.js')")
         if file.path == "search-runtime.js":
             found_runtime = true
             assert file.content.contains("PallaySearchUnicode")
-    assert found_page and found_runtime
+    assert found_page and found_runtime and found_plan and found_client and found_worker
 
 
 def test_projection_escapes_embedded_script_delimiters() -> None:
@@ -248,3 +270,64 @@ def test_nonfinite_boost_rejects_native_and_serializes_invalid_sentinel() -> Non
         # -- Assert --
         assert outcome.status == SearchStatus.Unavailable
         assert projection.contains("\"boost\":null")
+
+
+def test_shared_search_component_preserves_the_consumer_shell() -> Result[None, str]:
+    """The consumer supplies ordinary nodes and styles; shared assets own all search behavior."""
+    # -- Arrange --
+    site = search_site()
+    bindings = SearchBindings(input="brand-query", results="brand-results", status="brand-status", count="brand-count")
+    search = StaticSearch(plan=docs_search_plan(site), base="/corpus/", bindings=bindings)
+    body = element("div", {"class": "approved-shell"}, [
+        element("header", {}, [content("Approved brand")]),
+        element("main", {}, [docs_search_body(site, bindings)]),
+        element("footer", {}, [content("Built with INCAN | by ENCERO")]),
+    ])
+    page = DocumentPage(title="Search", body=body, stylesheet=".approved-shell { color: gold; }", searches=[search])
+    # -- Act --
+    html = lower_document(page)?
+    files = static_search_files(search)
+    # -- Assert --
+    assert len(validate_document(page)) == 0
+    assert html.contains("approved-shell") and html.contains("Built with INCAN | by ENCERO")
+    assert html.contains("id=\"brand-query\"") and html.contains("id=\"brand-results\"")
+    assert html.contains("src=\"/corpus/search-client.js\"")
+    assert html.contains("href=\"/corpus/guide/#test\"")
+    assert not html.contains("\"text\":\"test alpha\"")
+    assert len(files) == 4
+    for file in files:
+        if file.path == "search-plan.json":
+            assert file.content == search_plan_json(search.plan, bindings)
+    return Ok(None)
+
+
+def test_shared_search_component_rejects_ambiguous_bindings() -> None:
+    # -- Arrange --
+    site = search_site()
+    search = StaticSearch(plan=docs_search_plan(site), base="/corpus/")
+    body = docs_search_body(site)
+    duplicate = element("div", {}, [body, element("input", {"id": "pallay-search-query"}, [])])
+    missing = content("No binding nodes")
+    mut invalid = search
+    invalid.base = "//outside.example/"
+    mut invalid_plan = search
+    invalid_plan.plan.normalization = "unsupported"
+    # -- Act --
+    pages = [
+        DocumentPage(title="Multiple", body=body, searches=[search, search]),
+        DocumentPage(title="Duplicate", body=duplicate, searches=[search]),
+        DocumentPage(title="Missing", body=missing, searches=[search]),
+        DocumentPage(title="Resource collision", body=body, data={"pallay-search-bootstrap": "{}"}, searches=[search]),
+        DocumentPage(title="Binding resource collision", body=body, data={"pallay-search-query": "{}"}, searches=[search]),
+        DocumentPage(title="External base", body=body, searches=[invalid]),
+        DocumentPage(title="Unsupported plan", body=body, searches=[invalid_plan]),
+    ]
+    # -- Assert --
+    for page in pages:
+        assert len(validate_document(page)) > 0
+        match lower_document(page):
+            Err(_) => pass
+            Ok(_) =>
+                assert false, "Invalid shared search must fail before output"
+    ordinary = DocumentPage(title="Unchanged", body=content("Ordinary page"))
+    assert len(validate_document(ordinary)) == 0

@@ -129,16 +129,7 @@ authorization of the copyright holder.
   }
   // Compatibility helper for one-shot callers; mounted search retains prepare's handle.
   function evaluate(plan, query) { return evaluatePrepared(prepare(plan), query); }
-  function transition(result, selected, operation) {
-    const empty = {selected:'',navigate:''};
-    if (!result || result.status !== 'results' || !Array.isArray(result.hits) || !result.hits.length || operation === 'clear') return empty;
-    const routes = result.hits.map(hit=>hit.route);
-    if (!routes.every(route) || !['next','previous','activate'].includes(operation)) return empty;
-    let index = routes.indexOf(selected);
-    if (operation === 'activate') return index >= 0 ? {selected,navigate:selected} : empty;
-    index = operation === 'next' ? Math.min(index+1,routes.length-1) : Math.max(0,index-1);
-    return {selected:routes[index],navigate:''};
-  }
+  const transition=host.PallaySearchSelection;
   function mount(plan, document) {
     const bindings = plan && plan.bindings;
     if (!bindings || !['input','results','status','count'].every(key=>typeof bindings[key]==='string' && bindings[key])) return null;
@@ -188,15 +179,4 @@ authorization of the copyright holder.
     return {getOutcome:()=>current,getSelection:()=>selected,refresh:render};
   }
   host.PallaySearch={prepare,evaluatePrepared,evaluate,transition,mount};
-  if(host.document) {
-    const node=host.document.getElementById('pallay-search-plan');
-    if(node) {
-      try {
-        const plan=JSON.parse(node.textContent), input=host.document.getElementById(plan.bindings.input);
-        const initial=new URLSearchParams(host.location.search).get('q');
-        if(input && initial!==null) input.value=initial;
-        mount(plan,host.document);
-      } catch (_) { /* Existing browse links remain available if the plan cannot load. */ }
-    }
-  }
 })(globalThis,globalThis.PallaySearchUnicode,globalThis.PallaySearchUnicodeIdentity);

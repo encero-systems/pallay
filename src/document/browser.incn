@@ -6,6 +6,7 @@ selection updates and presentation parameters are authored here, never in consum
 from std.json import JsonValue
 from document.tree import DocumentNode, validate_tree, render_tree
 from targets.web import escape
+from markdown.search_surface import StaticSearch, validate_static_search, static_search_resources
 from targets.document_runtime import document_runtime, graph_runtime
 
 
@@ -145,6 +146,7 @@ pub model DocumentPage:
     pub commands: list[ViewCommand] = []
     pub docks: list[DetailDock] = []
     pub inspectors: list[RowInspector] = []
+    pub searches: list[StaticSearch] = []
 
 
 def edit_json(edit: ViewEdit) -> JsonValue:
@@ -182,6 +184,16 @@ def local_endpoint(value: str) -> bool:
 pub def validate_document(page: DocumentPage) -> list[str]:
     """Reject incomplete bindings and executable author markup before publishing a page."""
     mut errors = validate_tree(page.body, page.title)
+    if len(page.searches) > 1:
+        errors.append("This browser profile supports one static search component per document")
+    for search in page.searches:
+        for error in validate_static_search(search, page.body):
+            errors.append(error)
+        for id in [search.bindings.input, search.bindings.results, search.bindings.status, search.bindings.count]:
+            if id in page.data:
+                errors.append("Static search binding collides with a JSON resource: "+id)
+    if len(page.searches) > 0 and "pallay-search-bootstrap" in page.data:
+        errors.append("Static search reserves its bootstrap resource identity")
     mut ids: list[str] = []
     mut inspector_ids: list[str] = []
     for item in page.inspectors:
@@ -260,6 +272,8 @@ pub def lower_document(page: DocumentPage) -> Result[str, str]:
     mut resources = ""
     for key in sorted([str(key) for key in page.data.keys()]):
         resources += '<script type="application/json" id="' + escape(key) + '">' + page.data[key].replace("<", "\\u003c") + '</script>'
+    for search in page.searches:
+        resources += static_search_resources(search)
     resources += '<script type="application/json" id="pallay-document-plan">' + document_plan(page).replace("<", "\\u003c") + '</script>'
     mut runtime = document_runtime()
     if len(page.graphs) > 0:

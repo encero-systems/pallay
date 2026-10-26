@@ -1,0 +1,130 @@
+"""Shared worker/native lifecycle fixtures and the exact static asset identity."""
+
+from std.fs import Path
+from std.json import JsonValue
+from pub::pallay import (
+    SearchPhase,
+    SearchEventKind,
+    SearchEvent,
+    SearchStatus,
+    SearchOutcome,
+    SearchPlan,
+    SearchBindings,
+    start_search_session,
+    advance_search_session,
+    search_bootstrap_json,
+    search_plan_json,
+    search_status_name,
+    digest_text,
+)
+
+
+def field(value: JsonValue, key: str) -> Result[JsonValue, str]:
+    return value.require(key).map_err((error) => error.message())
+
+
+def text(value: JsonValue, key: str) -> Result[str, str]:
+    return field(value, key)?.expect_str().map_err((error) => error.message())
+
+
+def number(value: JsonValue, key: str) -> Result[int, str]:
+    return field(value, key)?.expect_int().map_err((error) => error.message())
+
+
+def flag(value: JsonValue, key: str) -> Result[bool, str]:
+    return field(value, key)?.expect_bool().map_err((error) => error.message())
+
+
+def phase_name(phase: SearchPhase) -> str:
+    if phase == SearchPhase.Preparing:
+        return "preparing"
+    if phase == SearchPhase.Ready:
+        return "ready"
+    if phase == SearchPhase.Unavailable:
+        return "unavailable"
+    return "disposed"
+
+
+def test_native_browser_session_sequences() -> Result[None, str]:
+    # -- Arrange --
+    encoded = Path("tests/fixtures/search/session.json")
+        .read_text("utf-8", "strict")
+        .map_err((error) => error.message())?
+    fixtures = JsonValue.parse(encoded).map_err((error) => error.message())?.expect_array().map_err(
+        (error) => error.message(),
+    )?
+    # -- Act & Assert --
+    for fixture in fixtures:
+        mut state = start_search_session("current", number(fixture, "maxQuery")?)
+        events = field(fixture, "events")?.expect_array().map_err((error) => error.message())?
+        for item in events:
+            name = text(item, "kind")?
+            if name not in ["query", "ready", "result", "failed", "dispose"]:
+                return Err("Unknown fixture event: " + name)
+            mut kind = SearchEventKind.Query
+            if name == "ready":
+                kind = SearchEventKind.Ready
+            elif name == "result":
+                kind = SearchEventKind.Result
+            elif name == "failed":
+                kind = SearchEventKind.Failed
+            elif name == "dispose":
+                kind = SearchEventKind.Dispose
+            mut generation = "current"
+            if item.get("generation").is_some():
+                generation = text(item, "generation")?
+            mut query = ""
+            if item.get("query").is_some():
+                query = text(item, "query")?
+            mut revision = -1
+            if item.get("revision").is_some():
+                revision = number(item, "revision")?
+            mut status = SearchStatus.Idle
+            if item.get("status").is_some():
+                status_text = text(item, "status")?
+                if status_text not in ["idle", "empty", "unavailable"]:
+                    return Err("Unknown fixture outcome: " + status_text)
+                if status_text == "empty":
+                    status = SearchStatus.Empty
+                elif status_text == "unavailable":
+                    status = SearchStatus.Unavailable
+            state = advance_search_session(
+                state,
+                SearchEvent(
+                    kind=kind,
+                    generation=generation,
+                    query=query,
+                    revision=revision,
+                    outcome=SearchOutcome(status=status),
+                ),
+            )
+            if item.get("expect").is_some():
+                expected = field(item, "expect")?
+                assert phase_name(state.phase) == text(expected, "phase")?, text(fixture, "name")?
+                assert state.revision == number(expected, "revision")?
+                assert state.sent_revision == number(expected, "sentRevision")?
+                assert state.busy == flag(expected, "busy")?
+                assert state.pending == flag(expected, "pending")?
+                assert state.dispatch == flag(expected, "dispatch")?
+                assert search_status_name(state.outcome.status) == text(expected, "status")?
+                if expected.get("sentQuery").is_some():
+                    assert state.sent_query == text(expected, "sentQuery")?
+    return Ok(None)
+
+
+def test_bootstrap_binds_exact_plan_bytes_without_embedded_corpus() -> Result[None, str]:
+    # -- Arrange --
+    plan = SearchPlan(entries=[], normalization="normalizer-fixture")
+    bindings = SearchBindings(preparing_message="Preparing </script> safely")
+    # -- Act --
+    encoded = search_bootstrap_json(plan, "/corpus/", bindings)
+    value = JsonValue.parse(encoded).map_err((error) => error.message())?
+    # -- Assert --
+    assert text(value, "digest")? == digest_text(search_plan_json(plan, bindings))
+    assert text(value, "worker")? == "/corpus/search-worker.js"
+    assert text(value, "plan")? == "/corpus/search-plan.json"
+    assert not encoded.contains("</script>")
+    assert value.get("entries").is_none()
+    assert start_search_session("", 200).phase == SearchPhase.Unavailable
+    assert start_search_session("current", 0).phase == SearchPhase.Unavailable
+    return Ok(None)

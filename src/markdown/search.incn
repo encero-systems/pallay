@@ -80,6 +80,8 @@ pub model SearchBindings:
     pub invalid_message: str = "Use at most {limit} characters."
     pub unavailable_message: str = "Search is unavailable. Browse the links below."
     pub results_message: str = "{count} matching pages."
+    pub preparing_message: str = "Preparing search. Browse the links below."
+    pub searching_message: str = "Searching…"
 
 
 model SearchUnicode:
@@ -122,7 +124,7 @@ pub model PreparedSearch:
     @staticmethod
     def prepare(plan: SearchPlan) -> Result[Self, str]:
         """Validate and normalize once; retain sparse offset changes without enlarging JSON."""
-        if not valid_plan(plan):
+        if not valid_search_plan(plan):
             return Err("Unsupported search plan")
         rules = unicode_data()?
         mut entries: list[PreparedDocument] = []
@@ -324,7 +326,7 @@ def serialized_boost(value: float) -> JsonValue:
         Err(_) => return JsonValue.null()
 
 
-def valid_plan(plan: SearchPlan) -> bool:
+pub def valid_search_plan(plan: SearchPlan) -> bool:
     """Reject unsupported schemas, unsafe identities and invalid policy bounds."""
     if plan.schema != "pallay.ranked-search.v1" or plan.normalization != search_unicode_identity():
         return false
@@ -405,6 +407,31 @@ pub def select_search(outcome: SearchOutcome, selected: str, operation: SearchOp
     return SearchSelection(selected=routes[index])
 
 
+def bindings_value(bindings: SearchBindings) -> JsonValue:
+    return JsonValue.object(
+        {"input": JsonValue.string(bindings.input), "results": JsonValue.string(bindings.results), "status": JsonValue.string(
+            bindings.status,
+        ), "count": JsonValue.string(bindings.count), "messages": JsonValue.object(
+            {"idle": JsonValue.string(bindings.idle_message), "empty": JsonValue.string(bindings.empty_message), "invalid": JsonValue.string(
+                bindings.invalid_message,
+            ), "unavailable": JsonValue.string(bindings.unavailable_message), "results": JsonValue.string(
+                bindings.results_message,
+            ), "preparing": JsonValue.string(bindings.preparing_message), "searching": JsonValue.string(
+                bindings.searching_message,
+            )},
+        )},
+    )
+
+
+pub def search_bindings_json(bindings: SearchBindings = SearchBindings()) -> str:
+    """Serialize the shared accessible binding without the corpus or Unicode tables."""
+    match bindings_value(bindings).to_json():
+        Ok(encoded) => return encoded.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+        Err(error) =>
+            assert false, error.message()
+            return ""
+
+
 pub def search_plan_json(plan: SearchPlan, bindings: SearchBindings = SearchBindings()) -> str:
     """Serialize the same explicit policy consumed by the generated browser evaluator."""
     mut entries: list[JsonValue] = []
@@ -427,17 +454,7 @@ pub def search_plan_json(plan: SearchPlan, bindings: SearchBindings = SearchBind
             )},
         ), "maxQuery": JsonValue.int(plan.max_query), "limit": JsonValue.int(plan.limit), "excerptLength": JsonValue.int(
             plan.excerpt_length,
-        ), "contextLength": JsonValue.int(plan.context_length), "bindings": JsonValue.object(
-            {"input": JsonValue.string(bindings.input), "results": JsonValue.string(bindings.results), "status": JsonValue.string(
-                bindings.status,
-            ), "count": JsonValue.string(bindings.count), "messages": JsonValue.object(
-                {"idle": JsonValue.string(bindings.idle_message), "empty": JsonValue.string(bindings.empty_message), "invalid": JsonValue.string(
-                    bindings.invalid_message,
-                ), "unavailable": JsonValue.string(bindings.unavailable_message), "results": JsonValue.string(
-                    bindings.results_message,
-                )},
-            )},
-        )},
+        ), "contextLength": JsonValue.int(plan.context_length), "bindings": bindings_value(bindings)},
     )
     match projection.to_json():
         Ok(encoded) => return encoded.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")

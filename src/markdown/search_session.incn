@@ -1,0 +1,124 @@
+"""Preparation and query revisions for responsive, worker-backed static search."""
+
+from markdown.search import (
+    SearchPlan,
+    SearchBindings,
+    SearchOutcome,
+    SearchStatus,
+    search_plan_json,
+    search_bindings_json,
+)
+from targets.publication import digest_text
+from targets.web import quote
+
+
+pub enum SearchPhase:
+    """Preparation availability is separate from the result of a query."""
+
+    Preparing
+    Ready
+    Unavailable
+    Disposed
+
+
+pub enum SearchEventKind:
+    """Only these events can change a static search session."""
+
+    Query
+    Ready
+    Result
+    Failed
+    Dispose
+
+
+pub model SearchSession:
+    """Latest query, one in-flight request, and a command for this transition only."""
+
+    pub generation: str
+    pub max_query: int
+    pub phase: SearchPhase
+    pub outcome: SearchOutcome
+    pub query: str = ""
+    pub revision: int = 0
+    pub sent_revision: int = -1
+    pub sent_query: str = ""
+    pub busy: bool = false
+    pub pending: bool = false
+    pub dispatch: bool = false
+
+
+pub model SearchEvent:
+    """A tagged completion cannot overwrite a newer query or another generation."""
+
+    pub kind: SearchEventKind
+    pub generation: str
+    pub outcome: SearchOutcome
+    pub revision: int = -1
+    pub query: str = ""
+
+
+pub def start_search_session(generation: str, max_query: int = 200) -> SearchSession:
+    """Start without evaluating or loading any corpus on the caller's thread."""
+    mut phase = SearchPhase.Preparing
+    mut outcome = SearchOutcome(status=SearchStatus.Idle)
+    if generation == "" or max_query < 1 or max_query > 2000:
+        phase = SearchPhase.Unavailable
+        outcome = SearchOutcome(status=SearchStatus.Unavailable)
+    return SearchSession(generation=generation, max_query=max_query, phase=phase, outcome=outcome)
+
+
+pub def advance_search_session(state: SearchSession, event: SearchEvent) -> SearchSession:
+    """Coalesce queries while busy and accept only the outstanding completion."""
+    mut next = state
+    next.dispatch = false
+    if state.phase == SearchPhase.Disposed or event.generation != state.generation:
+        return next
+    if event.kind == SearchEventKind.Dispose:
+        next.phase = SearchPhase.Disposed
+        next.busy = false
+        next.pending = false
+        return next
+    if state.phase == SearchPhase.Unavailable:
+        return next
+    if event.kind == SearchEventKind.Failed:
+        next.phase = SearchPhase.Unavailable
+        next.busy = false
+        next.pending = false
+        next.outcome = SearchOutcome(status=SearchStatus.Unavailable)
+        return next
+    if event.kind == SearchEventKind.Query:
+        next.query = event.query
+        next.revision += 1
+        next.outcome = SearchOutcome(status=SearchStatus.Idle)
+        next.pending = event.query != ""
+        if len(event.query) > state.max_query:
+            next.pending = false
+            next.outcome = SearchOutcome(status=SearchStatus.Invalid)
+    elif event.kind == SearchEventKind.Ready:
+        if state.phase != SearchPhase.Preparing:
+            return next
+        next.phase = SearchPhase.Ready
+    elif event.kind == SearchEventKind.Result:
+        if state.phase != SearchPhase.Ready or not state.busy or event.revision != state.sent_revision:
+            return next
+        next.busy = false
+        if event.revision == state.revision:
+            next.outcome = event.outcome
+    if next.phase == SearchPhase.Ready and not next.busy and next.pending:
+        next.dispatch = true
+        next.busy = true
+        next.pending = false
+        next.sent_revision = next.revision
+        next.sent_query = next.query
+    return next
+
+
+pub def search_bootstrap_json(plan: SearchPlan, base: str, bindings: SearchBindings = SearchBindings()) -> str:
+    """Small binding projection; exact UTF-8 plan bytes are fetched and checked by the worker."""
+    return "{\"schema\":\"pallay.search-bootstrap.v1\",\"protocol\":\"pallay.search-worker.v1\",\"normalization\":" + quote(
+        plan.normalization,
+    ) + ",\"digest\":" + quote(digest_text(search_plan_json(plan, bindings))) + ",\"worker\":" + quote(
+        base + "search-worker.js",
+    ) + ",\"plan\":" + quote(base + "search-plan.json") + ",\"maxQuery\":" + str(plan.max_query) + ",\"limit\":" + str(
+        plan.limit,
+    ) + ",\"excerptLength\":" + str(plan.excerpt_length) + ",\"bindings\":" + search_bindings_json(bindings) + "}"
