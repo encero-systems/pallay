@@ -115,3 +115,30 @@ for(const order of ['document-first','search-first'])test('generated '+order+' c
  dom.window.PallayDocument.observeActivity({activity:{enabled:false}});dom.window.document.getElementById('go').click();await flush();assert.equal(seen.length,1);
  dom.window.close();
 });
+
+test('canonical serializer matches independent byte fixtures and rejects extra fields',async()=>{
+ const api=host().PallayComponentActivity,cases=JSON.parse(await readFile(new URL('./fixtures/component-activity/encoding.json',import.meta.url),'utf8'));
+ for(const item of cases){
+  const record={schema:'pallay.component-observation.v1',...context,route:item.route,component:'doc',kind:'document',stage:'presented',outcome:'presented',displayedCount:null,totalCount:null,content:'testing'};
+  assert.equal(api.serialize(record),item.expected,item.name);
+  assert.deepEqual(JSON.parse(api.serialize(record)),record);
+  assert.throws(()=>api.serialize({...record,rawQuery:'PRIVATE'}));
+  const alias={...record,displayed_count:null};delete alias.displayedCount;assert.throws(()=>api.serialize(alias));
+  assert.throws(()=>api.serialize({...record,totalCount:NaN}));
+  assert.throws(()=>api.serialize({...record,route:'\ud800'}));
+  const hidden={...record};Object.defineProperty(hidden,'rawQuery',{value:'PRIVATE'});assert.throws(()=>api.serialize(hidden));
+ }
+});
+
+test('serializer upgrade retains the earlier compatible runtime cleanup registry',async()=>{
+ const {createRequire}=await import('node:module');const {JSDOM}=createRequire(import.meta.url)(process.env.PALLAY_JSDOM_PATH || 'jsdom');
+ const old=await readFile(new URL('./fixtures/component-activity/runtime-v1.js',import.meta.url),'utf8');
+ const dom=new JSDOM('<button id="go">Go</button>',{runScripts:'outside-only'}),seen=[];
+ dom.window.eval(old);const previous=dom.window.PallayComponentActivity;
+ const plan={activities:[{declaration:{component:'doc',kind:'document',contents:['testing']},presented:[],activations:[{node:'go',content:'testing'}]}]};
+ previous.mountDocument(plan,dom.window.document,{activity:{enabled:true,context,observe:value=>seen.push(value)}});
+ dom.window.eval(source);const current=dom.window.PallayComponentActivity;
+ assert.equal(current.mountDocument,previous.mountDocument);assert.equal(typeof current.serialize,'function');
+ current.mountDocument(plan,dom.window.document,{activity:{enabled:false}});dom.window.document.getElementById('go').click();await flush();assert.equal(seen.length,0);
+ dom.window.eval(source);assert.equal(dom.window.PallayComponentActivity,current);dom.window.close();
+});

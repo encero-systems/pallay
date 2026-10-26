@@ -1,0 +1,24 @@
+"""Actual native byte fixture for the unchanged component encoder."""
+
+from std.fs import Path
+from std.json import JsonValue
+from pub::pallay import ActivityContext, ComponentActivity, ComponentKind, ComponentOutcome, observe_component, component_observation_json
+
+
+def text(value: JsonValue, key: str) -> Result[str, str]:
+    """Read independently authored expected bytes and route strings."""
+    return value.require(key).map_err((error) => error.message())?.expect_str().map_err((error) => error.message())
+
+
+def test_native_component_encoding_matches_independent_bytes() -> Result[None, str]:
+    """Native canonical JSON preserves Unicode and escapes controls and HTML delimiters."""
+    # -- Arrange --
+    encoded = Path("tests/fixtures/component-activity/encoding.json").read_text("utf-8", "strict").map_err((error) => error.message())?
+    cases = JsonValue.parse(encoded).map_err((error) => error.message())?.expect_array().map_err((error) => error.message())?
+    activity = ComponentActivity(id="doc", kind=ComponentKind.Document, contents=["testing"])
+    # -- Act & Assert --
+    for item in cases:
+        source = ActivityContext(site="incan.io", route=text(item, "route")?, publication="sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+        observed = observe_component(source, activity, ComponentOutcome.Presented, content=Some("testing"))?
+        assert component_observation_json(observed) == text(item, "expected")?
+    return Ok(None)

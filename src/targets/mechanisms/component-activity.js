@@ -2,7 +2,27 @@
 (function(host){
   'use strict';
   const runtimeVersion='pallay.component-observation.v1';
-  if(host.PallayComponentActivity?.runtimeVersion===runtimeVersion)return;
+  function serialize(record){
+    const fields=['schema','site','route','publication','component','kind','stage','outcome','displayedCount','totalCount','content'];
+    if(!record || typeof record!=='object' || Array.isArray(record) || Reflect.ownKeys(record).length!==fields.length || fields.some(key=>!Object.hasOwn(record,key)))throw TypeError('Invalid component observation shape');
+    const output={};
+    for(const key of fields){
+      const value=record[key];
+      if(key==='displayedCount' || key==='totalCount'){
+        if(value!==null && !Number.isSafeInteger(value))throw TypeError('Invalid component observation count');
+      }else if(key==='content'){
+        if(value!==null && typeof value!=='string')throw TypeError('Invalid component observation content');
+      }else if(typeof value!=='string')throw TypeError('Invalid component observation string');
+      if(typeof value==='string' && /[\uD800-\uDFFF]/u.test(value))throw TypeError('Invalid Unicode component observation string');
+      output[key]=value;
+    }
+    return JSON.stringify(output).replaceAll('<','\\u003c').replaceAll('>','\\u003e').replaceAll('&','\\u0026');
+  }
+  const existing=host.PallayComponentActivity;
+  if(existing?.runtimeVersion===runtimeVersion){
+    if(typeof existing.serialize!=='function')host.PallayComponentActivity=Object.freeze({...existing,serialize});
+    return;
+  }
   const identity=value=>typeof value==='string' && /^[A-Za-z0-9_.-]{1,128}$/.test(value);
   const integer=value=>Number.isSafeInteger(value) && value>=0 && value<=1000000;
   function summary(kind,outcome,displayedCount=null,totalCount=null,content=null,contents=[]){
@@ -107,5 +127,5 @@
       mountedDocuments.set(document,controller);return controller;
     }catch(_){return empty;}
   }
-  host.PallayComponentActivity=Object.freeze({runtimeVersion,create,summary,searchCompletion,mountDocument});
+  host.PallayComponentActivity=Object.freeze({runtimeVersion,create,summary,searchCompletion,mountDocument,serialize});
 })(globalThis);

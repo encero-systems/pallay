@@ -35,3 +35,21 @@ Document and search targets may carry the same component mechanism. Its initiali
 reuses the compatible version already loaded, including the document controller
 registry. Loading either target again therefore preserves cleanup: a disabled
 remount removes the existing observer, and an enabled remount replaces it.
+
+### Canonical capture encoding
+
+`PallayComponentActivity.serialize(record)` matches the native
+`component_observation_json` field order and JSON escaping. It emits one compact
+object with the documented11 fields, escapes `<`, `>` and `&` as `\u003c`,
+`\u003e` and `\u0026`, preserves Unicode, and uses ordinary JSON control escapes.
+Capture hosts must use this serializer instead of assuming `JSON.stringify` has
+the same bytes. Extra keys, aliases, missing fields and unsupported primitive types
+are refused, rather than discarded or coerced. This is serialization of a typed
+observation, not declaration admission or producer authentication.
+
+Canonical capture text is separate from HTML embedding: it is the retained record
+string, not an HTML fragment. The local adapter can verify those exact bytes before
+encoding the Analytics event. This adds no collector, transport or storage policy.
+The compatible runtime upgrade adds the serializer without replacing existing
+observer/controller closures. Independent byte fixtures cover `/a&b/`, `<`/`>`,
+Unicode and escaped controls; actual native execution is a separate acceptance gate.
