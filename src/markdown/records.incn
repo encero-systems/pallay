@@ -49,6 +49,8 @@ pub model MarkdownPage:
 
 
 pub model MarkdownFragment:
+    """Prepared extension output with its source-ordered Markdown reference context."""
+    pub reference_source: str = ""
     pub nodes: list[DocumentNode] = []
     pub includes: list[str] = []
     pub diagnostics: list[str] = []

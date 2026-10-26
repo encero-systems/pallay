@@ -39,3 +39,15 @@ Before writing output, `publish_docs` rereads the source, verifies the declared 
 The download declaration owns its route. Do not also provide a `GeneratedFile` for the same output: the publisher refuses that collision. Consumers already copying their full source tree must omit declared downloads from that separate copy list.
 
 The focused fixtures are `test_markdown_structure.incn` and `test_docs_downloads.incn`. Full-corpus publication remains a separate acceptance gate; these interfaces do not waive unresolved-link or input-integrity failures.
+
+## Explicit reader components
+
+A consumer can pass `components` to `parse_markdown` or `load_docs`. Each `MarkdownComponent` binds an exact block to its original page path or snippet include key, a typed `DocumentNode`, and an optional Markdown body. Matching occurs only at a block boundary outside fenced code. A declaration for one snippet cannot admit similar controls in another source. Duplicate declarations, unsafe output nodes, unsupported nested Markdown, and the final document safety checks still fail the build.
+
+This seam lets a consumer recognize its own legacy component syntax without putting project names or CSS conventions in shared Markdown policy. The consumer must retain its original source bytes and include dependencies in the publication receipt; it owns source-shape recognition and content preservation. The default structural profile continues to refuse forms, buttons and inputs.
+
+`TableFilter` declares filter labels, empty feedback, status column, and presentation classes in Incan. `table_filter` and `filter_table` connect one named control to one table host; the shared browser mechanism applies text/status filtering, counts, badges and Escape clearing within that host. `disclosure_table` and `disclosure_button` bind row buttons to existing native `details` IDs. The mechanism preserves those nodes and their links, keeps one row open at a time, and records the active fragment. Native summaries remain available without scripting. Consumers supply no JavaScript callbacks.
+
+The component seam is separate from general `parse_template`; executable elements/attributes remain invalid. The shared template validator also checks `formaction` as a URL attribute.
+
+Reference-link definitions have page scope across includes, extension chunks and explicit Markdown wrappers. A preparation pass retains the expanded Markdown's logical source order and code barriers; each parsed chunk uses that context through the existing Markdown mechanism. The first definition wins, including duplicate definitions in different includes. Definition-looking fenced code, indented code and raw structural HTML do not declare links. This does not change page/source identities or remove include dependencies from receipts.

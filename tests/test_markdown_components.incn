@@ -1,0 +1,204 @@
+"""Explicit component imports retain source identity and final document safety."""
+
+from std.testing import assert_eq, assert_false, assert_true
+from pub::pallay import (
+    MarkdownComponent,
+    TableFilter,
+    table_filter,
+    filter_table,
+    element,
+    content,
+    parse_markdown,
+    parse_template,
+    render_tree,
+)
+
+
+def test_component_is_bound_to_exact_snippet_source_and_retains_table_body() -> Result[None, str]:
+    # -- Arrange --
+    source = "<div data-legacy-table=\"index\" markdown=\"1\">\n\n| Title | Status |\n| --- | --- |\n| [Guide](guide.md) | Done |\n\n</div>"
+    body = "\n\n| Title | Status |\n| --- | --- |\n| [Guide](guide.md) | Done |\n\n"
+    component = MarkdownComponent(
+        source_path="tables/index.md",
+        source=source,
+        node=filter_table("index", []),
+        body=Some(body),
+    )
+
+    # -- Act --
+    page = parse_markdown(
+        "# Index\n\n--8<-- \"tables/index.md\"",
+        "index.md",
+        {"tables/index.md": source},
+        [],
+        "incan-book",
+        None,
+        [component],
+    )?
+    html = render_tree(page.root)
+
+    # -- Assert --
+    assert_true(html.contains("data-table=\"index\""))
+    assert_true(html.contains("<a href=\"guide.md\">Guide</a>"))
+    assert_true(html.contains("<td>Done</td>"))
+    assert_eq(page.includes, ["tables/index.md"])
+    match parse_markdown(source, "other.md", {}, [], "incan-book", None, [component]):
+        Err(_) => pass
+        Ok(_) => assert_false(true, "Component leaked to an unrelated source path")
+    match parse_markdown(
+        source.replace("\"index\"", "\"unrelated\""),
+        "tables/index.md",
+        {},
+        [],
+        "incan-book",
+        None,
+        [component],
+    ):
+        Err(_) => pass
+        Ok(_) => assert_false(true, "Component admitted a nonmatching source block")
+    return Ok(None)
+
+
+def test_component_does_not_match_inside_code_or_weaken_default_html_policy() -> Result[None, str]:
+    # -- Arrange --
+    raw = "<input type=\"search\">"
+    component = MarkdownComponent(
+        source_path="guide.md",
+        source=raw,
+        node=element("p", {}, [content("Declared control")]),
+        body=None,
+    )
+
+    # -- Act --
+    page = parse_markdown("```html\n" + raw + "\n```", "guide.md", {}, [], "incan-book", None, [component])?
+
+    # -- Assert --
+    assert_true(render_tree(page.root).contains("&lt;input type=&quot;search&quot;&gt;"))
+    assert_false(page.text.contains("Declared control"))
+    match parse_markdown(raw, "guide.md", {}, [], "incan-book"):
+        Err(_) => pass
+        Ok(_) => assert_false(true, "Unrelated input was admitted")
+    return Ok(None)
+
+
+def test_declared_nodes_and_nested_markdown_keep_final_safety_validation() -> None:
+    # -- Arrange --
+    unsafe = [element("input", {"oninput": "run()"}, []), element("button", {"formaction": "javascript:run()"}, []), element(
+        "script",
+        {},
+        [content("run()")],
+    )]
+
+    # -- Act & Assert --
+    for node in unsafe:
+        component = MarkdownComponent(source_path="guide.md", source="LEGACY", node=node, body=None)
+        match parse_markdown("LEGACY", "guide.md", {}, [], "incan-book", None, [component]):
+            Err(_) => pass
+            Ok(_) => assert_false(true, "Unsafe declared component bypassed final validation")
+    component = MarkdownComponent(
+        source_path="guide.md",
+        source="LEGACY",
+        node=filter_table("index", []),
+        body=Some("<form action=\"https://example.test/\"></form>"),
+    )
+    match parse_markdown("LEGACY", "guide.md", {}, [], "incan-book", None, [component]):
+        Err(_) => pass
+        Ok(_) => assert_false(true, "Nested body admitted an unrelated form")
+    match parse_template("<button formaction=\"javascript:run()\">Run</button>", "template"):
+        Err(_) => pass
+        Ok(_) => assert_false(true, "Generic template accepted executable formaction")
+
+
+def test_filter_controls_declare_accessible_meaning_in_incan() -> None:
+    # -- Arrange --
+    spec = TableFilter(
+        key="index",
+        label="Filter entries: ",
+        placeholder="Search entries",
+        empty_text="No entries",
+        status_label="Filter by status",
+        all_label="All",
+        status_column=1,
+        chips_class="chips",
+        chip_class="chip",
+        status_class="status",
+        empty_class="empty",
+    )
+    # -- Act --
+    html = render_tree(table_filter(spec))
+    # -- Assert --
+    assert_true(html.contains("<label>Filter entries: <input"))
+    assert_true(html.contains("data-filter-table=\"index\""))
+    assert_true(html.contains("data-empty-text=\"No entries\""))
+    assert_true(html.contains("data-status-label=\"Filter by status\""))
+
+
+def test_page_reference_definitions_cross_includes_with_first_definition_precedence() -> Result[None, str]:
+    # -- Arrange --
+    snippets = {"use.md": "Read [shared] and [named][case label].", "first.md": "[shared]: /first/ \"First definition\"\n[Case   Label]:\n  /named/\n  \"Multiline title\"", "later.md": "[shared]: /wrong/"}
+    source = "# Guide\n\n--8<-- \"use.md\"\n\n--8<-- \"first.md\"\n\n--8<-- \"later.md\"\n\nOutside [shared]."
+
+    # -- Act --
+    page = parse_markdown(source, "guide.md", snippets)?
+    html = render_tree(page.root)
+
+    # -- Assert --
+    assert_eq(len(html.split("href=\"/first/\"")) - 1, 2)
+    assert_true(html.contains("href=\"/named/\" title=\"Multiline title\""))
+    assert_true(html.contains("title=\"First definition\""))
+    assert_false(html.contains("href=\"/wrong/\""))
+    assert_false(html.contains("PALLAYREFERENCECONTEXTBOUNDARYZ"))
+    assert_false(page.text.contains("-->"))
+    assert_eq(page.includes, ["use.md", "first.md", "later.md"])
+    return Ok(None)
+
+
+def test_reference_context_keeps_fenced_indented_and_raw_html_code_barriers() -> Result[None, str]:
+    # -- Arrange --
+    snippets = {"use.md": "[shared]\n\n[hidden]\n\n[comment]", "code.md": "```markdown\n[shared]: /fenced-wrong/\n```\n\n    [shared]: /indented-wrong/\n\n<div><p>[hidden]: /html-wrong/</p></div>\n\n<!--\n[comment]: /comment-wrong/\n-->\n\n[shared]: /correct/"}
+    source = "# Guide\n\n--8<-- \"use.md\"\n\n--8<-- \"code.md\""
+
+    # -- Act --
+    page = parse_markdown(source, "guide.md", snippets, [], "incan-book")?
+    html = render_tree(page.root)
+
+    # -- Assert --
+    assert_true(html.contains("href=\"/correct/\""))
+    for target in ["/fenced-wrong/", "/indented-wrong/", "/html-wrong/", "/comment-wrong/"]:
+        assert_false(html.contains("href=\"" + target + "\""))
+    assert_true(page.text.contains("[hidden]"))
+    assert_true(page.text.contains("[comment]"))
+    assert_true(html.contains("[shared]: /fenced-wrong/"))
+    assert_true(html.contains("[shared]: /indented-wrong/"))
+    return Ok(None)
+
+
+def test_reference_context_reaches_markdown_wrappers_and_unclosed_code_stays_literal() -> Result[None, str]:
+    # -- Arrange --
+    source = "# Guide\n\n<section markdown=\"1\">\n\nInside [shared].\n\n</section>\n\n[shared]: /correct/\n\n```markdown\n[other]: /wrong/"
+    # -- Act --
+    page = parse_markdown(source, "guide.md", {}, [], "incan-book")?
+    html = render_tree(page.root)
+    # -- Assert --
+    assert_true(html.contains("Inside <a href=\"/correct/\">shared</a>."))
+    assert_true(html.contains("[other]: /wrong/"))
+    assert_false(html.contains("href=\"/wrong/\""))
+    assert_false(page.text.contains("PALLAYREFERENCECONTEXTBOUNDARYZ"))
+    return Ok(None)
+
+
+def test_three_space_fences_keep_include_and_definition_text_literal() -> Result[None, str]:
+    # -- Arrange --
+    source = "# Guide\n\n[shared]\n\n[shared]: /correct/\n\n   ```markdown\n   --8<-- \"undeclared.md\"\n   [shared]: /wrong/"
+    # -- Act --
+    page = parse_markdown(source, "guide.md", {}, [], "incan-book")?
+    html = render_tree(page.root)
+    # -- Assert --
+    assert_true(html.contains("href=\"/correct/\""))
+    assert_true(page.text.contains("--8<-- \"undeclared.md\""))
+    assert_true(page.text.contains("[shared]: /wrong/"))
+    assert_false(html.contains("href=\"/wrong/\""))
+    assert_eq(page.includes, [])
+    return Ok(None)
+
+
