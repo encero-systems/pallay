@@ -100,14 +100,18 @@ def test_link_directives_refuse_executable_ambiguous_and_unsupported_forms() -> 
     # -- Act & Assert --
     for directive in directives:
         source = "```mermaid\nflowchart TD\n issue[Issue]\n" + directive + "\n```"
-        assert_true(parse_markdown(source, "guide.md", {}, [], "", Some(renderer())).is_err(), directive)
+        match parse_markdown(source, "guide.md", {}, [], "", Some(renderer())):
+            Err(_) => pass
+            Ok(_) => assert false, directive
     for body in [
         LINKED + "\nclick issue href \"https://example.test/other\"",
         "sequenceDiagram\nclick issue href \"https://example.test/a\"",
         "%%{init: {securityLevel: 'loose'}}%%\n" + LINKED,
         "---\nconfig: unsafe\n---\n" + LINKED,
     ]:
-        assert_true(parse_markdown("```mermaid\n" + body + "\n```", "guide.md", {}, [], "", Some(renderer())).is_err())
+        match parse_markdown("```mermaid\n" + body + "\n```", "guide.md", {}, [], "", Some(renderer())):
+            Err(_) => pass
+            Ok(_) => assert false, "Unsupported directive body must fail: " + body
     return Ok(None)
 
 
@@ -145,6 +149,8 @@ def test_forged_link_records_fail_exact_source_reconstruction() -> Result[None, 
             else:
                 link.label = "Other"
             diagram.links = [link]
-        assert_true(validate_mermaid_document(page.root, [diagram], Some(renderer())).is_err(), change)
+        match validate_mermaid_document(page.root, [diagram], Some(renderer())):
+            Err(_) => pass
+            Ok(_) => assert false, "Forged link record must fail: " + change
     assert_false(render_tree(page.root).contains("https://other.test/"))
     return Ok(None)
