@@ -11,7 +11,7 @@ from targets.publication import BuildIdentity, digest_text
 from targets.web import quote
 from markdown.search import docs_search_plan, evaluate_search
 from markdown.diagram_records import MermaidBrowser
-from markdown.mermaid import mermaid_assets, validate_mermaid_publication
+from markdown.mermaid import mermaid_assets, validate_mermaid_publication, mermaid_include_receipt
 
 
 pub def relative_path(parent: str, target: str) -> Result[str, str]:
@@ -303,9 +303,12 @@ pub def publish_docs(site: DocsSite, directory: str, identity: BuildIdentity, fi
         if input_digests[input_path] != page.digest:
             return Err("Documentation source changed after parsing: "+page.source.path)
         inputs.append('{"name":'+quote(page.source.path)+',"digest":'+quote(page.digest)+'}')
-    for source in identity.inputs + renderer_inputs:
+    for source in identity.inputs:
         data = Path(source.path).read_bytes().map_err((error) => error.message())?
         inputs.append('{"name":'+quote(source.name)+',"digest":'+quote("sha256:"+hexlify(sha256.digest(data)).lower())+'}')
+    for source in renderer_inputs:
+        data = Path(source.path).read_bytes().map_err((error) => error.message())?
+        inputs.append(mermaid_include_receipt(source,data)?)
     mut names: list[str] = []
     mut outputs: list[str] = []
     for file in files:

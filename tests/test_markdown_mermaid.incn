@@ -9,6 +9,7 @@ from pub::pallay import (
     MermaidBrowser,
     RendererAsset,
     RendererInput,
+    PublishedDiagram,
     MarkdownFence,
     content,
     element,
@@ -102,7 +103,7 @@ def test_static_fence_matches_original_source_before_browser_dispatch() -> Resul
         Some(parser_renderer()),
     )?
     # -- Assert --
-    assert_eq(page.diagrams, [])
+    assert_eq(len(page.diagrams), 0)
     assert_eq(page.diagnostics, [])
     assert_true(render_tree(page.root).contains("Static diagram"))
     return Ok(None)
@@ -145,7 +146,7 @@ def test_mermaid_failure_retry_and_resources_keep_declared_states() -> Result[No
     failed = diagram_transition(DiagramState.Deferred, DiagramEvent.RenderFailure)?
     retried = diagram_transition(failed, DiagramEvent.Retry)?
     head = mermaid_head(page.diagrams, renderer)
-    resources = mermaid_files(page.diagrams)
+    resources = mermaid_files([PublishedDiagram(route="guide/", diagram=diagram) for diagram in page.diagrams])
     # -- Assert --
     assert_eq(failed, DiagramState.Failed)
     assert_eq(retried, DiagramState.Deferred)

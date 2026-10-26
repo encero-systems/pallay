@@ -1,0 +1,234 @@
+"""
+Publication regressions with the exact retained Mermaid bundle and license.
+
+Set PALLAY_TEST_MERMAID_RUNTIME and PALLAY_TEST_MERMAID_LICENSE to the pinned
+inputs. Missing inputs fail explicitly; these tests never substitute a renderer.
+"""
+
+from std.environ import get_or
+from std.tempfile import TemporaryDirectory
+from std.testing import assert_eq, assert_false, assert_true
+from rust::std::string import String as RustString
+from pub::pallay import (
+    BuildIdentity,
+    BuildInput,
+    DocsConfig,
+    DocsPage,
+    DocsSite,
+    DocsSource,
+    GeneratedFile,
+    MermaidBrowser,
+    admit_mermaid_browser,
+    digest_text,
+    element,
+    load_docs,
+    mermaid_diagrams,
+    mermaid_files,
+    mermaid_head,
+    parse_markdown,
+    publish_docs,
+    render_tree,
+    validate_mermaid_document,
+)
+from pub::pallay.markdown.mermaid import mermaid_include_receipt, validate_mermaid_publication
+
+const SOURCE: str = "# Diagram\n\n```mermaid\nflowchart TD\n A --> B\n```"
+
+
+def renderer(includes: list[BuildInput] = []) -> Result[MermaidBrowser, str]:
+    runtime = get_or("PALLAY_TEST_MERMAID_RUNTIME", "")
+    license = get_or("PALLAY_TEST_MERMAID_LICENSE", "")
+    if runtime == "" or license == "":
+        return Err("Mermaid publication tests require the pinned runtime and license paths")
+    return admit_mermaid_browser(runtime, license, "/nested/project/", includes)
+
+
+def files(site: DocsSite, admitted: MermaidBrowser) -> list[GeneratedFile]:
+    mut result = mermaid_files(mermaid_diagrams(site))
+    for page in site.pages:
+        result.append(
+            GeneratedFile(
+                path=page.source.route + "index.html",
+                content="<!doctype html><html><head>" + mermaid_head(page.document.diagrams, admitted) + "</head><body>" + render_tree(
+                    page.document.root,
+                ) + "</body></html>",
+            ),
+        )
+    return result
+
+
+def identity() -> BuildIdentity:
+    return BuildIdentity(compiler="native-test", builder="mermaid-publication-regression", inputs=[])
+
+
+def completed(result: Result[None, str]) -> None:
+    # Keep setup failures visible even to test runners that discard Result values.
+    match result:
+        Ok(_) => pass
+        Err(error) => assert_false(true, error)
+
+
+def publish_equal_readmes(prepared: bool) -> Result[None, str]:
+    temporary = TemporaryDirectory.try_new().map_err((error) => error.message())?
+    root = temporary.path()
+    one = root.joinpath("one")
+    two = root.joinpath("two")
+    one.mkdir(true, true).map_err((error) => error.message())?
+    two.mkdir(true, true).map_err((error) => error.message())?
+    one.joinpath("README.md").write_text(SOURCE, "utf-8", "strict", None).map_err((error) => error.message())?
+    two.joinpath("README.md").write_text(SOURCE, "utf-8", "strict", None).map_err((error) => error.message())?
+    admitted = renderer()?
+    mut sources = [
+        DocsSource(path="README.md", root=one.0, route="one/", section="Guide"),
+        DocsSource(path="README.md", root=two.0, route="two/", section="Guide"),
+    ]
+    mut pages: list[DocsPage] = []
+    if prepared:
+        sources = [
+            DocsSource(path="README.md", root=one.0, route="one/", section="Guide", profile="prepared"),
+            DocsSource(path="README.md", root=one.0, route="two/", section="Guide", profile="prepared"),
+        ]
+        document = parse_markdown(SOURCE, "README.md", {}, [], "", Some(admitted))?
+        pages = [DocsPage(source=source, document=document, digest=digest_text(SOURCE)) for source in sources]
+    site = load_docs(DocsConfig(name="Two routes", root=root.0, sources=sources), {}, [], pages, Some(admitted))?
+    output = root.joinpath("output")
+
+    publish_docs(site, output.0, identity(), files(site, admitted))?
+
+    published = mermaid_diagrams(site)
+    assert_eq(len(published), 2)
+    assert_eq(published[0].diagram.id, published[1].diagram.id)
+    assert_eq(published[0].route, "one/")
+    assert_eq(published[1].route, "two/")
+    manifest = output.joinpath("diagrams.json").read_text("utf-8", "strict").map_err((error) => error.message())?
+    assert_eq(len(manifest.split("\"route\":\"one/\"")), 2)
+    assert_eq(len(manifest.split("\"route\":\"two/\"")), 2)
+    for route in ["one/", "two/"]:
+        html = output.joinpath(route + "index.html").read_text("utf-8", "strict").map_err((error) => error.message())?
+        assert_true(html.contains("id=\"" + published[0].diagram.id + "\""))
+        assert_true(html.contains("\"id\":\"" + published[0].diagram.id + "\""))
+        assert_true(html.contains("Diagram source"))
+    return Ok(None)
+
+
+def test_equal_readmes_from_distinct_roots_publish_at_distinct_routes() -> None:
+    completed(publish_equal_readmes(false))
+
+
+def test_one_prepared_source_publishes_at_two_routes() -> None:
+    completed(publish_equal_readmes(true))
+
+
+def duplicate_page_identity() -> Result[None, str]:
+    temporary = TemporaryDirectory.try_new().map_err((error) => error.message())?
+    root = temporary.path()
+    root.joinpath("README.md").write_text(SOURCE, "utf-8", "strict", None).map_err((error) => error.message())?
+    admitted = renderer()?
+    source = DocsSource(path="README.md", route="one/", section="Guide", profile="prepared")
+    mut document = parse_markdown(SOURCE, "README.md", {}, [], "", Some(admitted))?
+    original = document.root
+    diagram = document.diagrams[0]
+    document.root = element("div", {}, [original, original])
+    document.diagrams = [diagram, diagram]
+    prepared = DocsPage(source=source, document=document, digest=digest_text(SOURCE))
+    site = load_docs(DocsConfig(name="Duplicate", root=root.0, sources=[source]), {}, [], [prepared], Some(admitted))?
+    output = root.joinpath("output")
+
+    match publish_docs(site, output.0, identity(), files(site, admitted)):
+        Ok(_) => assert_false(true, "Repeated identity within one page was published")
+        Err(error) => assert_true(error.contains("Duplicate or invalid deferred diagram identity"), error)
+    assert_false(output.exists())
+    return Ok(None)
+
+
+def test_duplicate_page_identity_fails_before_output() -> None:
+    completed(duplicate_page_identity())
+
+
+def include_receipt_boundary() -> Result[None, str]:
+    temporary = TemporaryDirectory.try_new().map_err((error) => error.message())?
+    root = temporary.path()
+    include = root.joinpath("pipeline.mmd")
+    raw = "flowchart TD\r\n A --> B\r\n"
+    normalized = "flowchart TD\n A --> B\n"
+    include.write_bytes(RustString.from(raw).into_bytes()).map_err((error) => error.message())?
+    admitted = renderer([BuildInput(name="pipeline.mmd", path=include.0)])?
+    source_text = "```mermaid\n--8<-- \"pipeline.mmd\"\n```"
+    root.joinpath("README.md").write_text(source_text, "utf-8", "strict", None).map_err((error) => error.message())?
+    source = DocsSource(path="README.md", route="", section="Guide", profile="incan-book")
+    site = load_docs(
+        DocsConfig(name="Include", root=root.0, sources=[source]),
+        {"pipeline.mmd": normalized},
+        [],
+        [],
+        Some(admitted),
+    )?
+    generated = files(site, admitted)
+    snapshots = validate_mermaid_publication(site, generated)?
+    snapshot = snapshots[0]
+    assert_eq(snapshot.bytes_digest, digest_text(raw))
+    assert_eq(snapshot.text_digest, digest_text(normalized))
+    assert_false(snapshot.bytes_digest == snapshot.text_digest)
+    assert_eq(site.pages[0].document.diagrams[0].includes["pipeline.mmd"], snapshot.text_digest)
+    valid = mermaid_include_receipt(snapshot, include.read_bytes().map_err((error) => error.message())?)?
+    assert_true(valid.contains("\"digest\":\"" + snapshot.bytes_digest + "\""))
+    output = root.joinpath("valid")
+    publish_docs(site, output.0, identity(), generated)?
+    receipt = output.joinpath("receipt.json").read_text("utf-8", "strict").map_err((error) => error.message())?
+    assert_true(receipt.contains(valid))
+
+    # Change only newline bytes after validation. Decoded diagram text is unchanged.
+    include.write_bytes(RustString.from(normalized).into_bytes()).map_err((error) => error.message())?
+    final_bytes = include.read_bytes().map_err((error) => error.message())?
+    match mermaid_include_receipt(snapshot, final_bytes):
+        Ok(_) => assert_false(true, "Receipt accepted a new raw identity after validation")
+        Err(error) => assert_true(error.contains("changed before receipt"), error)
+    refused = root.joinpath("refused")
+    match publish_docs(site, refused.0, identity(), generated):
+        Ok(_) => assert_false(true, "Publication accepted an include changed after parsing")
+        Err(error) => assert_true(error.contains("changed after admission"), error)
+    assert_false(refused.exists())
+    return Ok(None)
+
+
+def test_final_include_read_preserves_raw_and_decoded_identities() -> None:
+    completed(include_receipt_boundary())
+
+
+def attachment_policy() -> Result[None, str]:
+    admitted = renderer()?
+    document = parse_markdown(SOURCE, "README.md", {}, [], "", Some(admitted))?
+    validate_mermaid_document(document.root, document.diagrams, Some(admitted))?
+    for mutation in ["mount", "runtime-route", "license-route", "digest", "integrity"]:
+        mut forged = admitted
+        if mutation == "mount":
+            forged.mount = "//elsewhere/"
+        elif mutation == "runtime-route":
+            forged.runtime.route = "other.js"
+        elif mutation == "license-route":
+            forged.license.route = "other-license"
+        elif mutation == "digest":
+            forged.runtime.digest = "sha256:changed"
+        else:
+            forged.runtime.integrity = "sha256-changed"
+        match validate_mermaid_document(document.root, document.diagrams, Some(forged)):
+            Ok(_) => assert_false(true, "Unsafe renderer projection passed: " + mutation)
+            Err(_) => pass
+    match validate_mermaid_document(document.root, [], None):
+        Ok(_) => assert_false(true, "Orphan diagram node was accepted")
+        Err(error) => assert_true(error.contains("records do not match"), error)
+    match validate_mermaid_document(document.root, document.diagrams, None):
+        Ok(_) => assert_false(true, "Missing renderer was accepted")
+        Err(error) => assert_true(error.contains("no admitted renderer"), error)
+    # An unused optional renderer neither reads files nor emits a runtime.
+    mut unused = admitted
+    unused.runtime.source = "absent-runtime"
+    validate_mermaid_document(element("div", {}, []), [], Some(unused))?
+    assert_eq(mermaid_head([], unused), "")
+    empty_site = DocsSite(config=DocsConfig(name="Empty", root="", sources=[]), pages=[], mermaid=Some(unused))
+    assert_eq(len(validate_mermaid_publication(empty_site, [])?), 0)
+    return Ok(None)
+
+
+def test_document_attachment_checks_projection_without_reading_files() -> None:
+    completed(attachment_policy())

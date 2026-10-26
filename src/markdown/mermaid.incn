@@ -2,7 +2,7 @@
 
 from std.fs import Path
 from std.hash import sha256
-from std.encoding.hex import hexlify
+from std.encoding.hex import hexlify, unhexlify
 from std.encoding.base64 import b64encode
 from rust::std::string import String as RustString
 from core.surface import GeneratedFile
@@ -15,6 +15,7 @@ from markdown.diagram_records import (
     RendererInput,
     MermaidBrowser,
     DeferredDiagram,
+    PublishedDiagram,
 )
 from targets.publication import BuildInput, digest_text
 from targets.web import escape, quote
@@ -86,8 +87,8 @@ pub def admit_mermaid_browser(
     return Ok(MermaidBrowser(runtime=runtime_asset, license=license_asset, mount=mount, includes=admitted))
 
 
-pub def validate_mermaid_browser(renderer: MermaidBrowser) -> Result[None, str]:
-    """Recheck bytes and routes before publication; never trust a stale input file."""
+def validate_mermaid_projection(renderer: MermaidBrowser) -> Result[None, str]:
+    """Reject forged resource coordinates before lowering, without reading files."""
     if not safe_mount(renderer.mount):
         return Err("Invalid Mermaid publication mount")
     for asset, route, expected in [
@@ -96,9 +97,19 @@ pub def validate_mermaid_browser(renderer: MermaidBrowser) -> Result[None, str]:
     ]:
         if asset.route != route or asset.digest != expected:
             return Err("Invalid admitted Mermaid asset: " + route)
+        digest = unhexlify(expected[7:]).map_err((error) => "Invalid pinned Mermaid digest")?
+        if asset.integrity != "sha256-" + b64encode(digest):
+            return Err("Invalid admitted Mermaid integrity: " + route)
+    return Ok(None)
+
+
+pub def validate_mermaid_browser(renderer: MermaidBrowser) -> Result[None, str]:
+    """Recheck bytes and routes before publication; never trust a stale input file."""
+    validate_mermaid_projection(renderer)?
+    for asset in [renderer.runtime, renderer.license]:
         current = Path(asset.source).read_bytes().map_err((error) => error.message())?
-        if bytes_digest(current) != expected or asset.integrity != "sha256-" + b64encode(sha256.digest(current)):
-            return Err("Mermaid asset changed after admission: " + route)
+        if bytes_digest(current) != asset.digest:
+            return Err("Mermaid asset changed after admission: " + asset.route)
     mut include_names: list[str] = []
     for input in renderer.includes:
         if input.name == "" or input.name in include_names:
@@ -288,7 +299,7 @@ pub def mermaid_styles() -> str:
     return '''.pallay-diagram{position:relative;margin:1.5rem 0;padding:1rem;border:1px solid #465254;border-radius:.3rem}.pallay-diagram [hidden]{display:none!important}.pallay-diagram-pending{position:absolute;inset:0;visibility:hidden;pointer-events:none}.pallay-diagram-preview{overflow:auto}.pallay-diagram-preview>svg{display:block;width:100%;height:auto;max-width:none!important}.pallay-diagram-controls{display:flex;gap:.5rem;align-items:center;margin:.5rem 0}.pallay-diagram-controls button,.pallay-diagram-retry{font:inherit;padding:.3rem .6rem}.pallay-diagram-source pre,.pallay-diagram-authored pre{white-space:pre;overflow:auto}.pallay-diagram-status{display:block;margin:.5rem 0;color:inherit}.pallay-diagram-source summary,.pallay-diagram-authored summary{cursor:pointer}.pallay-diagram-retry:focus-visible,.pallay-diagram-controls button:focus-visible{outline:2px solid currentColor;outline-offset:3px}'''
 
 
-pub def mermaid_files(diagrams: list[DeferredDiagram]) -> list[GeneratedFile]:
+pub def mermaid_files(diagrams: list[PublishedDiagram]) -> list[GeneratedFile]:
     """Return exact shared target resources and a truthful deferred-execution manifest."""
     return [
         GeneratedFile(path=MECHANISM_ROUTE, content=mermaid_runtime()),
@@ -297,7 +308,7 @@ pub def mermaid_files(diagrams: list[DeferredDiagram]) -> list[GeneratedFile]:
         GeneratedFile(
             path="diagrams.json",
             content="{\"schema\":\"pallay.deferred-diagrams.v1\",\"diagrams\":[" + ",".join(
-                [diagram_json(diagram) for diagram in diagrams],
+                ["{\"route\":" + quote(item.route) + ",\"diagram\":" + diagram_json(item.diagram) + "}" for item in diagrams],
             ) + "]}",
         ),
     ]
@@ -313,40 +324,63 @@ def diagram_nodes(root: DocumentNode) -> list[DocumentNode]:
     return nodes
 
 
-pub def validate_mermaid_publication(site: DocsSite, files: list[GeneratedFile]) -> Result[list[BuildInput], str]:
+pub def validate_mermaid_document(
+    body: DocumentNode,
+    diagrams: list[DeferredDiagram],
+    renderer: Option[MermaidBrowser],
+) -> Result[None, str]:
+    """
+    Check page-local bindings and exact retained sources without reading files.
+
+    Publication separately verifies the admitted renderer and include bytes.
+    This pure check also applies to a custom typed document shell.
+    """
+    nodes = diagram_nodes(body)
+    if len(nodes) != len(diagrams):
+        return Err("Diagram records do not match retained source nodes")
+    if len(diagrams) == 0:
+        return Ok(None)
+    match renderer:
+        None => return Err("Deferred diagrams have no admitted renderer")
+        Some(admitted) =>
+            validate_mermaid_projection(admitted)?
+            mut ids: list[str] = []
+            for diagram in diagrams:
+                if diagram.id in ids or diagram.occurrence < 0:
+                    return Err("Duplicate or invalid deferred diagram identity")
+                ids.append(diagram.id)
+            for diagram in diagrams:
+                expected_node, expected = deferred_mermaid(
+                    diagram.source,
+                    diagram.expanded,
+                    diagram.origin,
+                    diagram.occurrence,
+                    diagram.includes,
+                    admitted,
+                )?
+                if diagram_json(expected) != diagram_json(diagram):
+                    return Err("Deferred diagram identities changed: " + diagram.id)
+                matching = [node for node in nodes if node.attributes["data-pallay-diagram"] == diagram.id]
+                if len(matching) != 1 or render_tree(matching[0]) != render_tree(expected_node):
+                    return Err("Deferred diagram lost its exact readable source: " + diagram.id)
+    return Ok(None)
+
+
+pub def validate_mermaid_publication(site: DocsSite, files: list[GeneratedFile]) -> Result[list[RendererInput], str]:
     """Check source retention, complete renderer resources and input identities before writes."""
     diagrams = mermaid_diagrams(site)
+    mut routes: list[str] = []
+    for page in site.pages:
+        if page.source.route in routes:
+            return Err("Duplicate diagram publication page route: " + page.source.route)
+        routes.append(page.source.route)
+        validate_mermaid_document(page.document.root, page.document.diagrams, site.mermaid)?
+    if len(diagrams) == 0:
+        return Ok([])
     match site.mermaid:
-        None =>
-            if len(diagrams) > 0:
-                return Err("Deferred diagrams have no admitted renderer")
-            return Ok([])
+        None => return Err("Deferred diagrams have no admitted renderer")
         Some(renderer) =>
             validate_mermaid_browser(renderer)?
-            if len(diagrams) == 0:
-                return Ok([])
-            mut ids: list[str] = []
-            for page in site.pages:
-                nodes = diagram_nodes(page.document.root)
-                if len(nodes) != len(page.document.diagrams):
-                    return Err("Diagram records do not match retained source nodes: " + page.source.path)
-                for diagram in page.document.diagrams:
-                    if diagram.id in ids or diagram.occurrence < 0:
-                        return Err("Duplicate or invalid deferred diagram identity")
-                    ids.append(diagram.id)
-                    expected_node, expected = deferred_mermaid(
-                        diagram.source,
-                        diagram.expanded,
-                        diagram.origin,
-                        diagram.occurrence,
-                        diagram.includes,
-                        renderer,
-                    )?
-                    if diagram_json(expected) != diagram_json(diagram):
-                        return Err("Deferred diagram identities changed: " + diagram.id)
-                    matching = [node for node in nodes if node.attributes["data-pallay-diagram"] == diagram.id]
-                    if len(matching) != 1 or render_tree(matching[0]) != render_tree(expected_node):
-                        return Err("Deferred diagram lost its exact readable source: " + diagram.id)
             for expected_file in mermaid_files(diagrams):
                 matching = [file for file in files if file.path == expected_file.path]
                 if len(matching) != 1 or matching[0].content != expected_file.content:
@@ -355,12 +389,26 @@ pub def validate_mermaid_publication(site: DocsSite, files: list[GeneratedFile])
                 matching_assets = [asset for asset in site.assets if asset.route == expected_asset.route]
                 if len(matching_assets) != 1 or bytes_digest(matching_assets[0].data) != expected_asset.digest:
                     return Err("Missing or changed Mermaid asset: " + expected_asset.route)
-            return Ok([BuildInput(name="mermaid/include/" + input.name, path=input.path) for input in renderer.includes])
+            return Ok(renderer.includes)
 
 
-pub def mermaid_diagrams(site: DocsSite) -> list[DeferredDiagram]:
-    """Collect the site's deferred records in publication order."""
-    mut diagrams: list[DeferredDiagram] = []
+pub def mermaid_diagrams(site: DocsSite) -> list[PublishedDiagram]:
+    """Qualify local DOM bindings by output route without exposing filesystem roots."""
+    mut diagrams: list[PublishedDiagram] = []
     for page in site.pages:
-        diagrams.extend(page.document.diagrams)
+        diagrams.extend(
+            [PublishedDiagram(route=page.source.route, diagram=diagram) for diagram in page.document.diagrams],
+        )
     return diagrams
+
+
+pub def mermaid_include_receipt(input: RendererInput, data: bytes) -> Result[str, str]:
+    """
+    Bind the receipt's final read to the originally admitted raw bytes.
+
+    The caller passes the bytes it just read before output creation. Parsed-text
+    identity remains separate because Path.read_text normalizes line endings.
+    """
+    if bytes_digest(data) != input.bytes_digest:
+        return Err("Mermaid include changed before receipt: " + input.name)
+    return Ok("{\"name\":" + quote("mermaid/include/" + input.name) + ",\"digest\":" + quote(input.bytes_digest) + "}")

@@ -59,3 +59,10 @@ pub model DeferredDiagram:
     pub configuration_digest: str
     pub mechanism_digest: str
     pub state: DiagramState
+
+
+pub model PublishedDiagram:
+    """A page-local diagram qualified by its emitted directory route."""
+
+    pub route: str
+    pub diagram: DeferredDiagram
