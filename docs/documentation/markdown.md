@@ -83,3 +83,8 @@ Snippets must be explicitly declared as build inputs; unknown and cyclic include
 [^scope]: See the [documentation overview](README.md) for current publication boundaries.
 
 [architecture]: architecture.md
+
+## Existing source compatibility
+
+Explicit heading IDs, bounded structural HTML in the book profile, source-relative
+images and declared downloads are described in [Importing existing documentation](source-compatibility.md).

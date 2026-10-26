@@ -1,0 +1,157 @@
+"""Declared source downloads and image origins share strict publication checks."""
+from std.fs import Path
+from std.tempfile import TemporaryDirectory
+from std.testing import assert_eq, assert_false, assert_true
+from pub::pallay import BuildIdentity, DocsConfig, DocsDownload, DocsSource, GeneratedFile, digest_text, load_docs, publish_docs, render_tree
+
+
+def write(root: Path, name: str, text: str) -> Result[None, str]:
+    """Create a test-owned input without borrowing the caller's real corpus."""
+    path = root.joinpath(name)
+    path.parent().mkdir(true,true).map_err((error) => error.message())?
+    path.write_text(text,"utf-8","strict",None).map_err((error) => error.message())?
+    return Ok(None)
+
+
+def config(root: Path, sources: list[DocsSource], downloads: list[DocsDownload]) -> DocsConfig:
+    """Keep imported defaults explicit on the retained native compiler."""
+    return DocsConfig(name="Fixture",root=root.0,sources=sources,base="/preview/",strict=true,description="",resources=[],downloads=downloads)
+
+
+def page(path: str, route: str) -> DocsSource:
+    """Declare a book-profile page with no remote fallback."""
+    return DocsSource(path=path,route=route,section="Guide",root="",profile="incan-book",reference_base="")
+
+
+def test_source_download_is_published_with_exact_bytes_and_mounted_link() -> Result[None, str]:
+    # -- Arrange --
+    temporary = TemporaryDirectory.try_new().map_err((error) => error.message())?
+    root = temporary.path()
+    template = "# Proposal\n\nDescribe the idea.\n"
+    write(root,"templates/TEMPLATE.md",template)?
+    write(root,"guide.md","# Guide\n\n[Download](templates/TEMPLATE.md)")?
+    declared = DocsDownload(source="templates/TEMPLATE.md",route="sources/templates/TEMPLATE.md",digest=digest_text(template))
+    # -- Act --
+    site = load_docs(config(root,[page("guide.md","guide/")],[declared]))?
+    output = root.joinpath("output")
+    receipt = publish_docs(site,output.0,BuildIdentity(compiler="fixture",builder="download-test",inputs=[]),[GeneratedFile(path="guide/index.html",content=render_tree(site.pages[0].document.root))])?
+    # -- Assert --
+    assert_true(render_tree(site.pages[0].document.root).contains('href="/preview/sources/templates/TEMPLATE.md"'))
+    assert_eq(output.joinpath("sources/templates/TEMPLATE.md").read_text("utf-8","strict").map_err((error) => error.message())?,template)
+    assert_true(output.joinpath("receipt.json").read_text("utf-8","strict").map_err((error) => error.message())?.contains(digest_text(template)))
+    assert_true(receipt.startswith("sha256:"))
+    assert_eq(len(site.pages),1)
+    return Ok(None)
+
+
+def test_downloads_require_declaration_and_matching_digest() -> Result[None, str]:
+    # -- Arrange --
+    temporary = TemporaryDirectory.try_new().map_err((error) => error.message())?
+    root = temporary.path()
+    write(root,"TEMPLATE.md","# Template")?
+    write(root,"guide.md","# Guide\n\n[Download](TEMPLATE.md)")?
+    invalid = DocsDownload(source="TEMPLATE.md",route="sources/TEMPLATE.md",digest=digest_text("different"))
+    cases: list[list[DocsDownload]] = [[],[invalid]]
+    # -- Act & Assert --
+    for downloads in cases:
+        match load_docs(config(root,[page("guide.md","guide/")],downloads)):
+            Err(_) => pass
+            Ok(_) => assert_false(true,"Undeclared or changed download was accepted")
+    return Ok(None)
+
+
+def test_changed_or_missing_download_asset_fails_before_output() -> Result[None, str]:
+    # -- Arrange --
+    temporary = TemporaryDirectory.try_new().map_err((error) => error.message())?
+    root = temporary.path()
+    write(root,"TEMPLATE.md","# Template")?
+    write(root,"guide.md","# Guide\n\n[Download](TEMPLATE.md)")?
+    declared = DocsDownload(source="TEMPLATE.md",route="sources/TEMPLATE.md",digest=digest_text("# Template"))
+    mut site = load_docs(config(root,[page("guide.md","guide/")],[declared]))?
+    identity = BuildIdentity(compiler="fixture",builder="download-test",inputs=[])
+    # -- Act & Assert --
+    site.assets = []
+    missing_output = root.joinpath("missing-output")
+    match publish_docs(site,missing_output.0,identity,[GeneratedFile(path="guide/index.html",content="fixture")]):
+        Err(_) => pass
+        Ok(_) => assert_false(true,"Missing download asset was accepted")
+    assert_false(missing_output.exists())
+    site = load_docs(config(root,[page("guide.md","guide/")],[declared]))?
+    write(root,"TEMPLATE.md","# Changed")?
+    changed_output = root.joinpath("changed-output")
+    match publish_docs(site,changed_output.0,identity,[GeneratedFile(path="guide/index.html",content="fixture")]):
+        Err(_) => pass
+        Ok(_) => assert_false(true,"Changed download source was accepted")
+    assert_false(changed_output.exists())
+    return Ok(None)
+
+
+def test_download_route_and_source_ambiguities_are_refused() -> Result[None, str]:
+    # -- Arrange --
+    temporary = TemporaryDirectory.try_new().map_err((error) => error.message())?
+    root = temporary.path()
+    write(root,"TEMPLATE.md","# Template")?
+    write(root,"guide.md","# Guide")?
+    cases = [
+        DocsDownload(source="../TEMPLATE.md",route="sources/template.md",digest=digest_text("# Template")),
+        DocsDownload(source="TEMPLATE.md",route="../outside.md",digest=digest_text("# Template")),
+        DocsDownload(source="TEMPLATE.md",route="receipt.json",digest=digest_text("# Template")),
+        DocsDownload(source="guide.md",route="sources/guide.md",digest=digest_text("# Guide")),
+    ]
+    # -- Act & Assert --
+    for download in cases:
+        match load_docs(config(root,[page("guide.md","guide/")],[download])):
+            Err(_) => pass
+            Ok(_) => assert_false(true,"Ambiguous or escaping download was accepted")
+    repeated = DocsDownload(source="TEMPLATE.md",route="sources/template.md",digest=digest_text("# Template"))
+    match load_docs(config(root,[page("guide.md","guide/")],[repeated,repeated])):
+        Err(_) => pass
+        Ok(_) => assert_false(true,"Duplicate download was accepted")
+    return Ok(None)
+
+
+def test_markdown_and_html_images_keep_their_authored_origins() -> Result[None, str]:
+    # -- Arrange --
+    temporary = TemporaryDirectory.try_new().map_err((error) => error.message())?
+    root = temporary.path()
+    write(root,"_snippets/image.svg",'<svg xmlns="http://www.w3.org/2000/svg"></svg>')?
+    source = '# Editor\n\n![Markdown](../../_snippets/image.svg)\n\n<section><img src="../../../_snippets/image.svg" alt="HTML"></section>'
+    write(root,"tooling/how-to/editor_setup.md",source)?
+    # -- Act --
+    site = load_docs(config(root,[page("tooling/how-to/editor_setup.md","tooling/how-to/editor_setup/")],[]))?
+    html = render_tree(site.pages[0].document.root)
+    # -- Assert --
+    assert_eq(len(site.assets),1)
+    assert_eq(site.assets[0].source,"_snippets/image.svg")
+    assert_eq(len(html.split('src="/preview/'+site.assets[0].route+'"')),3)
+    assert_true(html.contains('alt="Markdown"'))
+    assert_true(html.contains('alt="HTML"'))
+    return Ok(None)
+
+
+def test_image_root_escape_is_refused_for_both_origins() -> Result[None, str]:
+    # -- Arrange --
+    temporary = TemporaryDirectory.try_new().map_err((error) => error.message())?
+    root = temporary.path()
+    sources = ['# Guide\n\n![Bad](../../outside.svg)','# Guide\n\n<section><img src="../../../outside.svg" alt="Bad"></section>']
+    # -- Act & Assert --
+    for source in sources:
+        write(root,"chapter/page.md",source)?
+        match load_docs(config(root,[page("chapter/page.md","chapter/page/")],[])):
+            Err(error) => assert_true(error.contains("escapes"),error)
+            Ok(_) => assert_false(true,"Image escaped the declared root")
+    return Ok(None)
+
+
+def test_download_fragment_links_are_refused() -> Result[None, str]:
+    # -- Arrange --
+    temporary = TemporaryDirectory.try_new().map_err((error) => error.message())?
+    root = temporary.path()
+    write(root,"TEMPLATE.md","# Template")?
+    write(root,"guide.md","# Guide\n\n[Download](TEMPLATE.md#template)")?
+    declared = DocsDownload(source="TEMPLATE.md",route="sources/TEMPLATE.md",digest=digest_text("# Template"))
+    # -- Act & Assert --
+    match load_docs(config(root,[page("guide.md","guide/")],[declared])):
+        Err(error) => assert_true(error.contains("anchors are not declared for download"))
+        Ok(_) => assert_false(true,"A raw download was treated as an HTML anchor target")
+    return Ok(None)

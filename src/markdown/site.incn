@@ -4,7 +4,7 @@ from rust::caseless import canonical_caseless_match_str
 from std.hash import sha256
 from std.encoding.hex import hexlify
 from core.surface import GeneratedFile
-from document.tree import DocumentNode, render_tree, validate_tree
+from document.tree import DocumentNode, DocumentUrlBase, render_tree, validate_tree
 from markdown.compiler import parse_markdown, plain
 from markdown.records import DocsAsset, DocsConfig, DocsPage, DocsSearchHit, DocsSite, MarkdownFence, MarkdownPage, DocsSource
 from targets.publication import BuildIdentity, digest_text
@@ -75,7 +75,9 @@ def resolve(node: DocumentNode, source: str, owner: DocsSource, links: list[Page
             mut relative_source = source
             # Markdown links use the source file location; existing directory
             # URLs use the rendered chapter directory (as authored for MkDocs).
-            if owner.profile == "incan-book" and not parts[0].endswith(".md") and not source.endswith("/index.md"):
+            rendered_image = attribute == "src" and node.url_base == DocumentUrlBase.RenderedDirectory
+            directory_link = attribute == "href" and not parts[0].endswith(".md") and (owner.profile == "incan-book" or node.url_base == DocumentUrlBase.RenderedDirectory)
+            if (rendered_image or directory_link) and not source.endswith("/index.md"):
                 relative_source = source[0:-3]+"/index.md"
             match relative_path(relative_source,parts[0]):
                 Err(error) =>
@@ -86,6 +88,16 @@ def resolve(node: DocumentNode, source: str, owner: DocsSource, links: list[Page
         if len(parts) > 1:
             suffix = "#"+"#".join(parts[1:])
         mut found = false
+        if attribute == "href" and owner.root in ["",config.root]:
+            for download in config.downloads:
+                if target == download.source or value == config.base+download.route+suffix:
+                    result.attributes[attribute] = config.base+download.route+suffix
+                    if suffix != "":
+                        diagnostics.append(source+": anchors are not declared for download "+value)
+                    found = true
+                    break
+        if found:
+            continue
         for link in links:
             mut alias = link.path[0:-3]
             if link.path.endswith("/index.md"):
@@ -148,6 +160,36 @@ def source_document(source: DocsSource, text: str, source_digest: str, prepared:
     return Err("Missing prepared documentation page: "+source.path)
 
 
+def download_assets(config: DocsConfig) -> Result[list[DocsAsset], str]:
+    """Load declared downloads from the primary source root and bind their exact bytes."""
+    mut sources: list[str] = []
+    mut routes: list[str] = []
+    mut assets: list[DocsAsset] = []
+    for download in config.downloads:
+        if download.source == "" or download.source in sources:
+            return Err("Duplicate or empty documentation download source: "+download.source)
+        if download.source.startswith("/") or "" in download.source.split("/") or "." in download.source.split("/"):
+            return Err("Noncanonical documentation download source: "+download.source)
+        for source in config.sources:
+            if source.path == download.source and source.root in ["",config.root]:
+                return Err("Documentation input cannot be both page and download: "+download.source)
+        if not download.digest.startswith("sha256:") or len(download.digest) != 71:
+            return Err("Documentation download requires an exact SHA256 digest: "+download.source)
+        for character in download.digest[7:]:
+            if character not in "0123456789abcdef":
+                return Err("Invalid documentation download digest: "+download.source)
+        path = checked_path(config.root,download.source)?
+        data = path.read_bytes().map_err((error) => error.message())?
+        digest = "sha256:"+hexlify(sha256.digest(data)).lower()
+        if digest != download.digest:
+            return Err("Documentation download source changed: "+download.source)
+        sources.append(download.source)
+        routes.append(download.route)
+        assets.append(DocsAsset(source=download.source,route=download.route,data=data))
+    validate_output_paths(routes)?
+    return Ok(assets)
+
+
 pub def load_docs(config: DocsConfig, snippets: Dict[str, str] = {}, fences: list[MarkdownFence] = [], prepared: list[DocsPage] = [], mermaid: Option[MermaidBrowser] = None) -> Result[DocsSite, str]:
     """Assemble authored Markdown and explicitly prepared, source-bound document trees.
 
@@ -200,8 +242,8 @@ pub def load_docs(config: DocsConfig, snippets: Dict[str, str] = {}, fences: lis
     # value semantics would otherwise copy every page for each recursive node.
     links = [PageLink(path=page.source.path,route=page.source.route,root=page.source.root,ids=anchors(page.document.root)) for page in pages]
     mut resolved: list[DocsPage] = []
-    mut assets: list[DocsAsset] = []
-    mut asset_paths: list[str] = []
+    mut assets = download_assets(config)?
+    mut asset_paths = [asset.route for asset in assets]
     for page in pages:
         changed, nested, images = resolve(page.document.root,page.source.path,page.source,links,config)
         mut document = page.document
@@ -209,6 +251,8 @@ pub def load_docs(config: DocsConfig, snippets: Dict[str, str] = {}, fences: lis
         resolved.append(DocsPage(source=page.source,document=document,digest=page.digest))
         diagnostics.extend(nested)
         for image in images:
+            if image.route in [download.route for download in config.downloads]:
+                return Err("Conflicting image and download output: "+image.route)
             if image.route not in asset_paths:
                 assets.append(image)
                 asset_paths.append(image.route)
@@ -289,6 +333,19 @@ pub def publish_docs(site: DocsSite, directory: str, identity: BuildIdentity, fi
     if identity.compiler == "" or identity.builder == "":
         return Err("Documentation publication requires compiler and builder identities")
     validate_output_paths([file.path for file in files]+[asset.route for asset in site.assets])?
+    # A caller may retain or alter a DocsSite after loading. Re-read download
+    # bytes before any output and require its declared asset to match as well.
+    for download in download_assets(site.config)?:
+        mut matches = 0
+        for asset in site.assets:
+            if asset.route == download.route:
+                actual_digest = hexlify(sha256.digest(asset.data)).lower()
+                expected_digest = hexlify(sha256.digest(download.data)).lower()
+                if asset.source != download.source or actual_digest != expected_digest:
+                    return Err("Documentation download asset differs from its source: "+download.source)
+                matches += 1
+        if matches != 1:
+            return Err("Declared documentation download is missing from publication: "+download.source)
     renderer_inputs = validate_mermaid_publication(site,files)?
     mut inputs: list[str] = []
     mut input_digests: Dict[str, str] = {}

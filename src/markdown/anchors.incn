@@ -1,0 +1,74 @@
+"""One anchor namespace for authored IDs and generated heading slugs."""
+from markdown.characters import control_character
+from document.tree import DocumentNode, DocumentUrlBase
+
+
+pub def valid_id(value: str) -> bool:
+    """Accept nonempty fragment identifiers without controls or markup delimiters."""
+    if value == "":
+        return false
+    for character in value:
+        if character <= " " or character in ['"',"'","<",">","#","{","}","\\"] or control_character(character):
+            return false
+    return true
+
+
+pub def heading_id(node: DocumentNode, origin: str) -> Result[DocumentNode, str]:
+    """Consume a trailing text attribute only, never an attribute inside inline code."""
+    mut result = node
+    mut tail = node.text
+    mut child_index = -1
+    if len(node.children) > 0:
+        child_index = len(node.children)-1
+        child = node.children[child_index]
+        if child.tag != "":
+            return Ok(node)
+        tail = child.text
+    parts = tail.split(" {#")
+    if len(parts) < 2 or not tail.endswith("}"):
+        return Ok(node)
+    identifier = parts[-1][0:-1]
+    if not valid_id(identifier):
+        return Err(origin+": invalid explicit heading ID: "+identifier)
+    if "id" in node.attributes:
+        return Err(origin+": heading declares more than one explicit ID")
+    mut title = " {#".join(parts[0:-1])
+    while title.endswith(" ") or title.endswith("\t"):
+        title = title[0:-1]
+    result.attributes["id"] = identifier
+    if child_index < 0:
+        result.text = title
+    else:
+        mut children = node.children
+        mut child = children[child_index]
+        child.text = title
+        children[child_index] = child
+        result.children = children
+    return Ok(result)
+
+
+pub def explicit_ids(node: DocumentNode, origin: str, used: list[str] = []) -> Result[list[str], str]:
+    """Reserve every explicit anchor before generated headings choose suffixes."""
+    mut identifiers = used
+    if "id" in node.attributes:
+        identifier = node.attributes["id"]
+        if not valid_id(identifier):
+            return Err(origin+": invalid document ID: "+identifier)
+        if identifier in identifiers:
+            return Err(origin+": duplicate explicit document ID: "+identifier)
+        identifiers.append(identifier)
+    for child in node.children:
+        identifiers = explicit_ids(child,origin,identifiers)?
+    return Ok(identifiers)
+
+
+pub def prepare_ids(node: DocumentNode, origin: str) -> Result[DocumentNode, str]:
+    """Normalize heading attributes before collecting explicit anchor reservations."""
+    mut result = node
+    if node.tag in ["h1","h2","h3","h4","h5","h6"] and node.url_base == DocumentUrlBase.Source:
+        result = heading_id(node,origin)?
+    mut children: list[DocumentNode] = []
+    for child in result.children:
+        children.append(prepare_ids(child,origin)?)
+    result.children = children
+    return Ok(result)

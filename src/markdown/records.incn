@@ -81,6 +81,17 @@ pub model DocsAsset:
     pub data: bytes
 
 
+pub model DocsDownload:
+    """An exact source file published at an explicit local download route.
+
+    The source is relative to DocsConfig.root. Its sha256-prefixed digest binds
+    both the loaded bytes and the final pre-publication read.
+    """
+    pub source: str
+    pub route: str
+    pub digest: str
+
+
 pub model DocsConfig:
     pub name: str
     pub root: str
@@ -89,6 +100,7 @@ pub model DocsConfig:
     pub strict: bool = true
     pub description: str = ""
     pub resources: list[str] = []
+    pub downloads: list[DocsDownload] = []
 
 
 pub model DocsSite:
