@@ -234,7 +234,7 @@ def test_ordinary_ampersands_survive_in_prose_and_query_attributes() -> Result[N
 
 def test_legacy_entity_prefixes_in_attributes_require_explicit_escaping() -> None:
     # -- Arrange --
-    sources = ['<p title="&copy">Copyright</p>', '<a href="https://example.test/?x=1&copy=2">Query</a>']
+    sources = ['<p title="&copy">Copyright</p>', '<p><a href="https://example.test/?x=1&copy=2">Query</a></p>']
     # -- Act & Assert --
     for source in sources:
         match parse_markdown(source,"guide.md",{},[],"incan-book"):
