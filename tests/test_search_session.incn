@@ -35,6 +35,13 @@ def flag(value: JsonValue, key: str) -> Result[bool, str]:
     return field(value, key)?.expect_bool().map_err((error) => error.message())
 
 
+def has_field(value: JsonValue, key: str) -> bool:
+    """Check optional fixture members through the standard Option variants."""
+    match value.get(key):
+        Some(_) => return true
+        None => return false
+
+
 def phase_name(phase: SearchPhase) -> str:
     if phase == SearchPhase.Preparing:
         return "preparing"
@@ -71,16 +78,16 @@ def test_native_browser_session_sequences() -> Result[None, str]:
             elif name == "dispose":
                 kind = SearchEventKind.Dispose
             mut generation = "current"
-            if item.get("generation").is_some():
+            if has_field(item, "generation"):
                 generation = text(item, "generation")?
             mut query = ""
-            if item.get("query").is_some():
+            if has_field(item, "query"):
                 query = text(item, "query")?
             mut revision = -1
-            if item.get("revision").is_some():
+            if has_field(item, "revision"):
                 revision = number(item, "revision")?
             mut status = SearchStatus.Idle
-            if item.get("status").is_some():
+            if has_field(item, "status"):
                 status_text = text(item, "status")?
                 if status_text not in ["idle", "empty", "unavailable"]:
                     return Err("Unknown fixture outcome: " + status_text)
@@ -98,7 +105,7 @@ def test_native_browser_session_sequences() -> Result[None, str]:
                     outcome=SearchOutcome(status=status),
                 ),
             )
-            if item.get("expect").is_some():
+            if has_field(item, "expect"):
                 expected = field(item, "expect")?
                 assert phase_name(state.phase) == text(expected, "phase")?, text(fixture, "name")?
                 assert state.revision == number(expected, "revision")?
@@ -107,7 +114,7 @@ def test_native_browser_session_sequences() -> Result[None, str]:
                 assert state.pending == flag(expected, "pending")?
                 assert state.dispatch == flag(expected, "dispatch")?
                 assert search_status_name(state.outcome.status) == text(expected, "status")?
-                if expected.get("sentQuery").is_some():
+                if has_field(expected, "sentQuery"):
                     assert state.sent_query == text(expected, "sentQuery")?
     return Ok(None)
 
@@ -124,7 +131,7 @@ def test_bootstrap_binds_exact_plan_bytes_without_embedded_corpus() -> Result[No
     assert text(value, "worker")? == "/corpus/search-worker.js"
     assert text(value, "plan")? == "/corpus/search-plan.json"
     assert not encoded.contains("</script>")
-    assert value.get("entries").is_none()
+    assert not has_field(value, "entries")
     assert start_search_session("", 200).phase == SearchPhase.Unavailable
     assert start_search_session("current", 0).phase == SearchPhase.Unavailable
     return Ok(None)
