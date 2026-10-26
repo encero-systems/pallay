@@ -94,7 +94,7 @@ def search_site() -> DocsSite:
     )
     source = DocsSource(path="guide.md", route="guide/", section="Learn")
     return DocsSite(
-        config=DocsConfig(name="Search fixture", root=".", sources=[source], base="/docs/"),
+        config=DocsConfig(name="Search fixture", root=".", sources=[source], base="/corpus/"),
         pages=[DocsPage(source=source, document=document)],
     )
 
@@ -113,7 +113,7 @@ def test_selection_and_legacy_delegation() -> None:
     assert outcome.status == SearchStatus.Results
     assert hits[0].score == 15
     assert hits[0].score == outcome.hits[0].score
-    assert active.navigate == "/docs/guide/"
+    assert active.navigate == "/corpus/guide/"
     assert select_search(outcome, "/forged/", SearchOperation.Activate).navigate == ""
     assert select_search(outcome, next.selected, SearchOperation.Clear).selected == ""
 
@@ -136,7 +136,8 @@ def test_static_projection_contains_real_corpus_and_target() -> None:
             found_page = true
             assert file.content.contains("id=\"pallay-search-query\"")
             assert file.content.contains("\"text\":\"test alpha\"")
-            assert file.content.contains("src=\"/docs/search-runtime.js\"")
+            assert file.content.contains("src=\"/corpus/search-runtime.js\"")
+            assert file.content.contains("href=\"/corpus/guide/#test\"")
         if file.path == "search-runtime.js":
             found_runtime = true
             assert file.content.contains("PallaySearchUnicode")

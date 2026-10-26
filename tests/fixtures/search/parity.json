@@ -489,5 +489,67 @@
     "query": "﻿",
     "status": "empty",
     "hits": []
+  },
+  {
+    "name": "non-root publication base",
+    "plan": {
+      "schema": "pallay.ranked-search.v1",
+      "normalization": "unicode16-nfd-fold-nfd-v1:f2881d0f2c5c959f0ad4635f727f1ca4a0e71d4802caf18808cb025c82807900",
+      "entries": [
+        {
+          "route": "/corpus/a/",
+          "title": "Test",
+          "text": "test alpha",
+          "headings": [
+            "Test"
+          ]
+        },
+        {
+          "route": "/corpus/b/",
+          "title": "Test",
+          "text": "test alpha",
+          "headings": [
+            "Test"
+          ]
+        },
+        {
+          "route": "/corpus/c/",
+          "title": "Alpha",
+          "text": "test alpha",
+          "headings": []
+        }
+      ],
+      "weights": {
+        "title": 10,
+        "body": 1,
+        "heading": 4
+      },
+      "maxQuery": 200,
+      "limit": 20,
+      "excerptLength": 240,
+      "contextLength": 80
+    },
+    "query": "test alpha",
+    "status": "results",
+    "hits": [
+      {
+        "route": "/corpus/a/",
+        "title": "Test",
+        "excerpt": "test alpha",
+        "score": 16
+      },
+      {
+        "route": "/corpus/b/",
+        "title": "Test",
+        "excerpt": "test alpha",
+        "score": 16
+      },
+      {
+        "route": "/corpus/c/",
+        "title": "Alpha",
+        "excerpt": "test alpha",
+        "score": 12
+      }
+    ]
   }
 ]

@@ -82,3 +82,15 @@ test('generated carriers retain the exact reviewed target and pinned data',async
  assert.equal(api.evaluate(plan([]),'\ud800').status,'unavailable');
  assert.equal(api.evaluate(plan([entry('/bad/','\ud800','')]),'x').status,'unavailable');
 });
+
+test('non-root publication binds initial query and retains prefixed link targets',async()=>{
+ const {createRequire}=await import('node:module');const {JSDOM}=createRequire(import.meta.url)(process.env.PALLAY_JSDOM_PATH || 'jsdom');
+ const p=plan([entry('/corpus/guide/','test','test',['test'])]);p.bindings=bindings;
+ const html='<input id="query" disabled><p id="status"></p><span id="count"></span><ul id="results"><li><a href="/corpus/guide/#test">Test heading</a></li></ul><script type="application/json" id="pallay-search-plan">'+JSON.stringify(p)+'</script>';
+ const dom=new JSDOM(html,{url:'https://example.test/corpus/search/?q=test',runScripts:'outside-only'});
+ assert.equal(dom.window.document.querySelector('#results a').href,'https://example.test/corpus/guide/#test','published heading anchor survives without target execution');
+ dom.window.PallaySearchUnicode=tables;dom.window.PallaySearchUnicodeIdentity=identity;dom.window.eval(source);
+ assert.equal(dom.window.document.getElementById('query').value,'test');assert.equal(dom.window.document.getElementById('query').disabled,false);
+ const link=dom.window.document.querySelector('#results a');assert.equal(link.getAttribute('href'),'/corpus/guide/');assert.equal(link.href,'https://example.test/corpus/guide/');
+ dom.window.close();
+});
