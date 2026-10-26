@@ -127,7 +127,7 @@ def provenance(catalog: ReferenceCatalog, guide: CatalogGuide) -> DocumentNode:
 
 
 def overview_rail(guide: CatalogGuide) -> DocumentNode:
-    mut tasks = [text("h2","Where to start")]
+    mut tasks = [text("h2","Where to start","ref-guidance-title")]
     for task in guide.tasks:
         parts = task.route.split("#")
         mut label = parts[0].split("/")[-2]
@@ -592,7 +592,7 @@ def function_rail(method: CatalogCallable, catalog: ReferenceCatalog, guide: Cat
     mut nodes = [text("p","Function contract","ref-caption"),element("dl",{},[
         text("dt","Parameters"),text("dd",str(len(method.parameters))+" total · "+str(required)+" required"),
         text("dt","Returns"),element("dd",{},[type_link(method.return_type,catalog,guide)]),
-    ]),text("h3","On this page"),element("nav",{"aria-label":"Function sections","class":"ref-function-nav"},links),ownership_detail(method,catalog,guide)]
+    ]),text("h3","On this page","ref-navigation-title"),element("nav",{"aria-label":"Function sections","class":"ref-function-nav"},links),ownership_detail(method,catalog,guide)]
     if len(guide.guides) > 0:
         nodes.append(text("h3","Related guides"))
         for item in guide.guides:
@@ -712,21 +712,24 @@ def search_text(node: DocumentNode) -> str:
 
     Syntax highlighting and emphasis split words across inline nodes, so inserting
     spaces between every child would corrupt names and type expressions. Only
-    structural blocks contribute separators. Navigation, controls and duplicate
-    inspector/provenance rails are omitted; member buttons still name API facts.
+    structural blocks and declaration labels contribute separators. Navigation and
+    provenance chrome are omitted. Inspector content remains searchable because
+    it can carry unique alias and ownership facts; member buttons also name facts.
     """
     classes = node.attributes.get("class").unwrap_or("").split(" ")
-    if node.tag in ["nav", "aside", "form", "input", "select", "script", "style", "figcaption"]:
+    if node.tag in ["nav", "form", "input", "select", "script", "style", "figcaption"]:
         return ""
     if node.tag == "button" and "ref-member-button" not in classes:
         return ""
-    for class_name in ["ref-provenance", "ref-source-link", "ref-inspection-back", "ref-kind", "ref-traits", "ref-catalog-controls", "ref-filters", "ref-result-count"]:
+    for class_name in ["ref-provenance", "ref-source-link", "ref-inspection-back", "ref-guidance-title", "ref-navigation-title", "ref-inspector-header", "ref-catalog-controls", "ref-filters", "ref-result-count"]:
         if class_name in classes:
             return ""
     if node.tag in ["br", "hr"]:
         return "\n"
     value = node.text + "".join([search_text(child) for child in node.children])
-    if node.tag in ["article", "section", "header", "div", "p", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "figure", "blockquote", "ul", "ol", "li", "dl", "dt", "dd", "table", "thead", "tbody", "tr", "th", "td", "details", "summary"]:
+    if "ref-kind" in classes or "ref-traits" in classes:
+        return "\n" + value.strip() + "\n"
+    if node.tag in ["article", "section", "header", "aside", "div", "p", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "figure", "blockquote", "ul", "ol", "li", "dl", "dt", "dd", "table", "thead", "tbody", "tr", "th", "td", "details", "summary"]:
         return "\n" + value.strip() + "\n"
     return value
 
