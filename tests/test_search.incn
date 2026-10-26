@@ -5,6 +5,7 @@ from std.json import JsonValue
 from pub::pallay import (
     SearchDocument,
     SearchPlan,
+    PreparedSearch,
     SearchStatus,
     SearchOperation,
     DocsSite,
@@ -197,11 +198,11 @@ def test_preparation_retains_validated_corpus() -> Result[None, str]:
     """Recurring callers retain the prepared corpus when the source plan is replaced."""
     # -- Arrange --
     mut plan = docs_search_plan(search_site())
-    prepared = prepare_search(plan)?
+    prepared = PreparedSearch.prepare(plan)?
     # -- Act --
     plan.entries = []
     plan.title_weight = 999
-    outcome = evaluate_prepared_search(prepared, "test")
+    outcome = prepared.evaluate("test")
     # -- Assert --
     assert outcome.status == SearchStatus.Results
     assert len(outcome.hits) == 1

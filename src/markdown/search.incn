@@ -119,6 +119,108 @@ pub model PreparedSearch:
     rules: SearchUnicode
     entries: list[PreparedDocument]
 
+    @staticmethod
+    def prepare(plan: SearchPlan) -> Result[Self, str]:
+        """Validate and normalize once; retain sparse offset changes without enlarging JSON."""
+        if not valid_plan(plan):
+            return Err("Unsupported search plan")
+        rules = unicode_data()?
+        mut entries: list[PreparedDocument] = []
+        for entry in plan.entries:
+            display = entry.text.replace("\n", " ")
+            text = normalized(display, rules)
+            mut positions: list[int] = []
+            mut origins: list[int] = []
+            mut index = 0
+            mut previous = -1
+            for origin in text.origins:
+                if origin != previous + 1:
+                    positions.append(index)
+                    origins.append(origin)
+                previous = origin
+                index += 1
+            entries.append(
+                PreparedDocument(
+                    route=entry.route,
+                    title=entry.title,
+                    display=display,
+                    boost=entry.boost,
+                    normalized_title=normalized(entry.title, rules).text,
+                    normalized_text=text.text,
+                    headings=[normalized(heading, rules).text for heading in entry.headings],
+                    positions=positions,
+                    origins=origins,
+                ),
+            )
+        return Ok(PreparedSearch(plan=plan, rules=rules, entries=entries))
+
+    def evaluate(self, query: str) -> SearchOutcome:
+        """Rank a retained corpus, preserving stable ties and original-scalar excerpts."""
+        plan = self.plan
+        if len(query) > plan.max_query:
+            return SearchOutcome(status=SearchStatus.Invalid)
+        terms = query_terms(query, self.rules)
+        if len(terms) == 0:
+            return SearchOutcome(status=SearchStatus.Idle)
+        mut candidates: list[SearchCandidate] = []
+        mut index = 0
+        for entry in self.entries:
+            mut matches = true
+            mut score = 0
+            for term in terms:
+                in_title = entry.normalized_title.contains(term)
+                in_body = entry.normalized_text.contains(term)
+                if not in_title and not in_body:
+                    matches = false
+                if in_title:
+                    score += plan.title_weight
+                if in_body:
+                    score += plan.body_weight
+                for heading in entry.headings:
+                    if heading.contains(term):
+                        score += plan.heading_weight
+            if matches:
+                weighted = float(score) * entry.boost
+                if not finite_number(weighted):
+                    return SearchOutcome(status=SearchStatus.Unavailable)
+                candidates.append(SearchCandidate(index=index, score=weighted))
+            index += 1
+        mut hits: list[DocsSearchHit] = []
+        while len(candidates) > 0 and len(hits) < plan.limit:
+            mut best = 0
+            for at in range(1, len(candidates)):
+                candidate = candidates[at]
+                current = candidates[best]
+                if candidate.score > current.score:
+                    best = at
+            winner = candidates[best]
+            entry = self.entries[winner.index]
+            pieces = entry.normalized_text.split(terms[0])
+            mut beginning = 0
+            if len(pieces) > 1:
+                prefix = pieces[0]
+                offset = len(prefix)
+                mut origin = offset
+                for at in range(len(entry.positions)):
+                    position = entry.positions[at]
+                    if position > offset:
+                        break
+                    origin = entry.origins[at] + offset - position
+                if origin > plan.context_length:
+                    beginning = origin - plan.context_length
+            hits.append(
+                DocsSearchHit(
+                    route=entry.route,
+                    title=entry.title,
+                    excerpt=entry.display[beginning:beginning + plan.excerpt_length],
+                    score=winner.score,
+                ),
+            )
+            candidates = candidates[0:best] + candidates[best + 1:]
+        if len(hits) == 0:
+            return SearchOutcome(status=SearchStatus.Empty)
+        return SearchOutcome(status=SearchStatus.Results, hits=hits)
+
 
 model SearchCandidate:
     """A ranked corpus position; excerpts are produced only for selected candidates."""
@@ -260,38 +362,8 @@ pub def docs_search_plan(site: DocsSite, limit: int = 20) -> SearchPlan:
 
 
 pub def prepare_search(plan: SearchPlan) -> Result[PreparedSearch, str]:
-    """Validate and normalize once; retain sparse offset changes without enlarging JSON."""
-    if not valid_plan(plan):
-        return Err("Unsupported search plan")
-    rules = unicode_data()?
-    mut entries: list[PreparedDocument] = []
-    for entry in plan.entries:
-        display = entry.text.replace("\n", " ")
-        text = normalized(display, rules)
-        mut positions: list[int] = []
-        mut origins: list[int] = []
-        mut index = 0
-        mut previous = -1
-        for origin in text.origins:
-            if origin != previous + 1:
-                positions.append(index)
-                origins.append(origin)
-            previous = origin
-            index += 1
-        entries.append(
-            PreparedDocument(
-                route=entry.route,
-                title=entry.title,
-                display=display,
-                boost=entry.boost,
-                normalized_title=normalized(entry.title, rules).text,
-                normalized_text=text.text,
-                headings=[normalized(heading, rules).text for heading in entry.headings],
-                positions=positions,
-                origins=origins,
-            ),
-        )
-    return Ok(PreparedSearch(plan=plan, rules=rules, entries=entries))
+    """Construct validated opaque state through its checked factory."""
+    return PreparedSearch.prepare(plan)
 
 
 pub def evaluate_search(plan: SearchPlan, query: str) -> SearchOutcome:
@@ -302,71 +374,8 @@ pub def evaluate_search(plan: SearchPlan, query: str) -> SearchOutcome:
 
 
 pub def evaluate_prepared_search(prepared: PreparedSearch, query: str) -> SearchOutcome:
-    """Rank a retained corpus, preserving stable ties and original-scalar excerpts."""
-    plan = prepared.plan
-    if len(query) > plan.max_query:
-        return SearchOutcome(status=SearchStatus.Invalid)
-    terms = query_terms(query, prepared.rules)
-    if len(terms) == 0:
-        return SearchOutcome(status=SearchStatus.Idle)
-    mut candidates: list[SearchCandidate] = []
-    mut index = 0
-    for entry in prepared.entries:
-        mut matches = true
-        mut score = 0
-        for term in terms:
-            in_title = entry.normalized_title.contains(term)
-            in_body = entry.normalized_text.contains(term)
-            if not in_title and not in_body:
-                matches = false
-            if in_title:
-                score += plan.title_weight
-            if in_body:
-                score += plan.body_weight
-            for heading in entry.headings:
-                if heading.contains(term):
-                    score += plan.heading_weight
-        if matches:
-            weighted = float(score) * entry.boost
-            if not finite_number(weighted):
-                return SearchOutcome(status=SearchStatus.Unavailable)
-            candidates.append(SearchCandidate(index=index, score=weighted))
-        index += 1
-    mut hits: list[DocsSearchHit] = []
-    while len(candidates) > 0 and len(hits) < plan.limit:
-        mut best = 0
-        for at in range(1, len(candidates)):
-            candidate = candidates[at]
-            current = candidates[best]
-            if candidate.score > current.score:
-                best = at
-        winner = candidates[best]
-        entry = prepared.entries[winner.index]
-        pieces = entry.normalized_text.split(terms[0])
-        mut beginning = 0
-        if len(pieces) > 1:
-            prefix = pieces[0]
-            offset = len(prefix)
-            mut origin = offset
-            for at in range(len(entry.positions)):
-                position = entry.positions[at]
-                if position > offset:
-                    break
-                origin = entry.origins[at] + offset - position
-            if origin > plan.context_length:
-                beginning = origin - plan.context_length
-        hits.append(
-            DocsSearchHit(
-                route=entry.route,
-                title=entry.title,
-                excerpt=entry.display[beginning:beginning + plan.excerpt_length],
-                score=winner.score,
-            ),
-        )
-        candidates = candidates[0:best] + candidates[best + 1:]
-    if len(hits) == 0:
-        return SearchOutcome(status=SearchStatus.Empty)
-    return SearchOutcome(status=SearchStatus.Results, hits=hits)
+    """Evaluate through the validated state's method without exposing its private fields."""
+    return prepared.evaluate(query)
 
 
 pub def select_search(outcome: SearchOutcome, selected: str, operation: SearchOperation) -> SearchSelection:
