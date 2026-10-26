@@ -4,7 +4,7 @@ The catalog profile keeps filtering, ranking, pagination and interaction state i
 
 `CatalogPlan` supplies selected entries, explicit facet vocabularies, source-projection identity and a versioned normalization policy. The website adapter remains responsible for choosing a version and validating registry provenance. A registry checkpoint or a catalog source digest is not the website publication receipt.
 
-`PreparedCatalog.prepare` validates the plan and normalizes text once. Entries use unique scoped ASCII identities, which give native and browser targets the same lexical tie order. Display descriptions and keywords remain Unicode. Destinations are canonical ordinary local routes. `evaluate` returns exact counts and ordered IDs; `entry` resolves only admitted IDs to their display records. No DOM text or arbitrary URL supplies package identity.
+`PreparedCatalog.prepare` validates the plan and normalizes text once. Entries use unique scoped ASCII identities (letters, digits, `.`, `_`, `-`, and `+` in each scope/name component), which give native and browser targets the same lexical tie order. Display descriptions and keywords remain Unicode. Destinations are canonical ordinary local routes. `evaluate` returns exact counts and ordered IDs; `entry` resolves only admitted IDs to their display records. No DOM text or arbitrary URL supplies package identity.
 
 ## Discovery rules
 
@@ -17,6 +17,8 @@ Pages contain 50 entries. Counts cover all matches before pagination; out-of-ran
 ## Deterministic text policy
 
 Catalog normalization uses Unicode17 default lowercase, including final-sigma context, and ECMAScript whitespace. FEFF is whitespace; NEL is not. Accents, ligatures and sharp-s remain distinct. Native and browser targets must use the emitted table identity rather than their host Unicode libraries.
+
+`CatalogTextRules.prepare` constructs private normalization tables from the embedded policy. Its `normalize`, `trim`, and `terms` methods expose operations without exposing mutable tables. Trimming traverses a scalar list so long whitespace runs do not repeatedly index UTF-8 text.
 
 The existing Unicode16 files are reused as a base. A 1941-byte audited delta projects official Unicode17 data; URLs, source hashes and the shared Unicode license are retained under `tools/unicode/`. Documentation search keeps its existing Unicode16 normalization. This is a deterministic catalog policy, not a claim that every historical browser used Unicode17. The current retained Node comparator uses Unicode17, and the frozen 1311-entry corpus also matched the prior 16 projection.
 

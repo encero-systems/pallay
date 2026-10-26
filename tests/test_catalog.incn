@@ -7,7 +7,7 @@ from pub::pallay import (
     validate_catalog_plan, catalog_unicode_identity, catalog_license_identifiers,
     parse_catalog_page, digest_text,
 )
-from pub::pallay.catalog.text import catalog_text_rules, catalog_normalize, catalog_terms, catalog_trim
+from pub::pallay.catalog.text import CatalogTextRules, catalog_text_rules, catalog_normalize, catalog_terms, catalog_trim
 
 
 def entry(id: str, description: str, versions: int, license: str, categories: list[str], targets: list[str], keywords: list[str]) -> CatalogEntry:
@@ -263,4 +263,43 @@ def test_prepared_catalog_retains_its_admitted_snapshot_and_closed_lookup() -> R
             assert_false(true, "Unknown entry was invented")
         case None:
             pass
+    return Ok(None)
+
+
+def test_scoped_plus_names_remain_admitted_and_searchable() -> Result[None, str]:
+    # -- Arrange --
+    source = plan([
+        entry("test/c++", "C++ tools", 1, "MIT", [], [], []),
+        entry("test/c", "C tools", 1, "MIT", [], [], []),
+    ])
+    mut state = default_catalog_state()
+    state.query = "C++"
+    # -- Act --
+    catalog = PreparedCatalog.prepare(source)?
+    result = catalog.evaluate(state)
+    # -- Assert --
+    assert_eq(catalog.evaluate(default_catalog_state()).ids, ["test/c", "test/c++"])
+    assert_eq(result.ids, ["test/c++"])
+    match catalog.entry("test/c++"):
+        case Some(item):
+            assert_eq(item.route, "/packages/test/c++/")
+        case None:
+            assert_false(true, "Admitted plus name must remain available")
+    return Ok(None)
+
+
+def test_text_methods_keep_private_policy_and_trim_long_scalar_sequences() -> Result[None, str]:
+    # -- Arrange --
+    rules = CatalogTextRules.prepare()?
+    padding = "".join(["\ufeff " for index in range(4096)])
+    value = padding + "𐐀  A\u0085" + padding
+    # -- Act --
+    trimmed = rules.trim(value)
+    normalized = rules.normalize(trimmed)
+    # -- Assert --
+    assert_eq(trimmed, "𐐀  A\u0085")
+    assert_eq(normalized, "𐐨  a\u0085")
+    assert_eq(rules.terms(normalized), ["𐐨", "a\u0085"])
+    assert_eq(rules.trim(padding), "")
+    assert_eq(rules.trim(""), "")
     return Ok(None)

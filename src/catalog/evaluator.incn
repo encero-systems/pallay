@@ -212,7 +212,7 @@ def valid_catalog_id(id: str) -> bool:
     parts = id.split("/")
     if len(parts) != 2:
         return false
-    allowed = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-"
+    allowed = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._+-"
     for part in parts:
         if part == "" or part == "." or part == "..":
             return false

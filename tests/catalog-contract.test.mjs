@@ -103,7 +103,7 @@ test('legacy numeric coercions are documented intentional migration cases',()=>{
 
 test('native tests cover independent expectations and declared session races',()=>{
  const evaluator=read('tests/test_catalog.incn'),session=read('tests/test_catalog_session.incn');
- assert.equal([...evaluator.matchAll(/^def test_/gm)].length,13);
+ assert.equal([...evaluator.matchAll(/^def test_/gm)].length,15);
  assert.equal([...session.matchAll(/^def test_/gm)].length,9);
  assert(!evaluator.includes('.is_err(')&&!session.includes('.is_err('));
  for(const body of [...evaluator.split(/^def test_/m).slice(1),...session.split(/^def test_/m).slice(1)]){
@@ -116,4 +116,12 @@ test('full frozen catalog text matches the retained normalization', {skip:!proce
  assert.equal(hash(bytes),process.env.PALLAY_CATALOG_COMPARATOR_SHA256,'Exact retained source required');
  const source=JSON.parse(bytes);assert.equal(source.length,1311);
  for(const item of source){const text=[item.name,item.description,...(item.keywords||[])].join(' ');assert.equal(pinnedLower(text),text.toLowerCase().replace(/[-_]/g,' '),item.name);}
+});
+
+
+test('retained scoped plus names remain searchable with ordinary routes',()=>{
+ const source=[entry('test/c++','C++ tools',1,'MIT',[],[]),entry('test/c','C tools',1,'MIT',[],[])];
+ assert.deepEqual(selectPackages(source,new URLSearchParams()).items.map(x=>x.name),['test/c','test/c++']);
+ assert.deepEqual(selectPackages(source,new URLSearchParams({q:'C++'})).items.map(x=>x.name),['test/c++']);
+ assert.equal(new URL('/packages/test/c++/','https://example.test').pathname,'/packages/test/c++/');
 });
