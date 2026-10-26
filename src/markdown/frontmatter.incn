@@ -20,8 +20,12 @@ def text_value(value: str, context: str) -> Result[str, str]:
         if inner.replace("''", "").contains("'"):
             return Err(context + ": invalid single-quoted text")
         return Ok(inner.replace("''", "'"))
-    if value[0] in "[{&*!|>#" or value in ["true", "false", "null", "~"] or value.contains(" #"):
+    if value[0] in "[{&*!|>#" or value in ["true", "false", "null", "~"]:
         return Err(context + ": expected plain or quoted text")
+    if value.contains(" #") or value.contains("\t#"):
+        return Err(context + ": inline comments are unsupported; quote literal text")
+    if value.contains(": ") or value.contains(":\t") or value.endswith(":"):
+        return Err(context + ": mapping separators require quoted text")
     return Ok(value)
 
 
@@ -147,14 +151,7 @@ pub def frontmatter(source: str, origin: str, profile: str = "") -> Result[Markd
         children, following = indented_lines(lines, index + 1, origin)?
         is_record = profile == "incan-book"
         record_text = key in ["id", "status", "type", "date", "review_target", "snapshot_date", "scope", "review_after"]
-        record_list = key in [
-            "sources",
-            "authors",
-            "audience",
-            "related_rfc",
-            "research_context",
-            "related_whitepapers",
-        ]
+        record_list = key in ["sources", "authors", "audience", "related_rfc", "research_context", "related_whitepapers"]
         if key in ["title", "description"] or (is_record and record_text):
             if len(children) != 0:
                 return Err(context + ": text values cannot have indented children")
