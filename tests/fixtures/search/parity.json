@@ -1,0 +1,493 @@
+[
+  {
+    "name": "ranking and corpus ties",
+    "plan": {
+      "schema": "pallay.ranked-search.v1",
+      "normalization": "unicode16-nfd-fold-nfd-v1:f2881d0f2c5c959f0ad4635f727f1ca4a0e71d4802caf18808cb025c82807900",
+      "entries": [
+        {
+          "route": "/a/",
+          "title": "Test",
+          "text": "test alpha",
+          "headings": [
+            "Test"
+          ]
+        },
+        {
+          "route": "/b/",
+          "title": "Test",
+          "text": "test alpha",
+          "headings": [
+            "Test"
+          ]
+        },
+        {
+          "route": "/c/",
+          "title": "Alpha",
+          "text": "test alpha",
+          "headings": []
+        }
+      ],
+      "weights": {
+        "title": 10,
+        "body": 1,
+        "heading": 4
+      },
+      "maxQuery": 200,
+      "limit": 20,
+      "excerptLength": 240,
+      "contextLength": 80
+    },
+    "query": "test alpha",
+    "status": "results",
+    "hits": [
+      {
+        "route": "/a/",
+        "title": "Test",
+        "excerpt": "test alpha",
+        "score": 16
+      },
+      {
+        "route": "/b/",
+        "title": "Test",
+        "excerpt": "test alpha",
+        "score": 16
+      },
+      {
+        "route": "/c/",
+        "title": "Alpha",
+        "excerpt": "test alpha",
+        "score": 12
+      }
+    ]
+  },
+  {
+    "name": "idle",
+    "plan": {
+      "schema": "pallay.ranked-search.v1",
+      "normalization": "unicode16-nfd-fold-nfd-v1:f2881d0f2c5c959f0ad4635f727f1ca4a0e71d4802caf18808cb025c82807900",
+      "entries": [
+        {
+          "route": "/a/",
+          "title": "Test",
+          "text": "test alpha",
+          "headings": [
+            "Test"
+          ]
+        },
+        {
+          "route": "/b/",
+          "title": "Test",
+          "text": "test alpha",
+          "headings": [
+            "Test"
+          ]
+        },
+        {
+          "route": "/c/",
+          "title": "Alpha",
+          "text": "test alpha",
+          "headings": []
+        }
+      ],
+      "weights": {
+        "title": 10,
+        "body": 1,
+        "heading": 4
+      },
+      "maxQuery": 200,
+      "limit": 20,
+      "excerptLength": 240,
+      "contextLength": 80
+    },
+    "query": "\t ",
+    "status": "idle",
+    "hits": []
+  },
+  {
+    "name": "all terms required",
+    "plan": {
+      "schema": "pallay.ranked-search.v1",
+      "normalization": "unicode16-nfd-fold-nfd-v1:f2881d0f2c5c959f0ad4635f727f1ca4a0e71d4802caf18808cb025c82807900",
+      "entries": [
+        {
+          "route": "/a/",
+          "title": "Test",
+          "text": "test alpha",
+          "headings": [
+            "Test"
+          ]
+        },
+        {
+          "route": "/b/",
+          "title": "Test",
+          "text": "test alpha",
+          "headings": [
+            "Test"
+          ]
+        },
+        {
+          "route": "/c/",
+          "title": "Alpha",
+          "text": "test alpha",
+          "headings": []
+        }
+      ],
+      "weights": {
+        "title": 10,
+        "body": 1,
+        "heading": 4
+      },
+      "maxQuery": 200,
+      "limit": 20,
+      "excerptLength": 240,
+      "contextLength": 80
+    },
+    "query": "test missing",
+    "status": "empty",
+    "hits": []
+  },
+  {
+    "name": "code point limit",
+    "plan": {
+      "schema": "pallay.ranked-search.v1",
+      "normalization": "unicode16-nfd-fold-nfd-v1:f2881d0f2c5c959f0ad4635f727f1ca4a0e71d4802caf18808cb025c82807900",
+      "entries": [
+        {
+          "route": "/a/",
+          "title": "Test",
+          "text": "test alpha",
+          "headings": [
+            "Test"
+          ]
+        },
+        {
+          "route": "/b/",
+          "title": "Test",
+          "text": "test alpha",
+          "headings": [
+            "Test"
+          ]
+        },
+        {
+          "route": "/c/",
+          "title": "Alpha",
+          "text": "test alpha",
+          "headings": []
+        }
+      ],
+      "weights": {
+        "title": 10,
+        "body": 1,
+        "heading": 4
+      },
+      "maxQuery": 200,
+      "limit": 20,
+      "excerptLength": 240,
+      "contextLength": 80
+    },
+    "query": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+    "status": "invalid",
+    "hits": []
+  },
+  {
+    "name": "invalid corpus identity",
+    "plan": {
+      "schema": "pallay.ranked-search.v1",
+      "normalization": "unicode16-nfd-fold-nfd-v1:f2881d0f2c5c959f0ad4635f727f1ca4a0e71d4802caf18808cb025c82807900",
+      "entries": [
+        {
+          "route": "/a/",
+          "title": "Test",
+          "text": "test alpha",
+          "headings": [
+            "Test"
+          ]
+        },
+        {
+          "route": "/a/",
+          "title": "Test",
+          "text": "test alpha",
+          "headings": [
+            "Test"
+          ]
+        }
+      ],
+      "weights": {
+        "title": 10,
+        "body": 1,
+        "heading": 4
+      },
+      "maxQuery": 200,
+      "limit": 20,
+      "excerptLength": 240,
+      "contextLength": 80
+    },
+    "query": "test",
+    "status": "unavailable",
+    "hits": []
+  },
+  {
+    "name": "result limit",
+    "plan": {
+      "schema": "pallay.ranked-search.v1",
+      "normalization": "unicode16-nfd-fold-nfd-v1:f2881d0f2c5c959f0ad4635f727f1ca4a0e71d4802caf18808cb025c82807900",
+      "entries": [
+        {
+          "route": "/a/",
+          "title": "Test",
+          "text": "test alpha",
+          "headings": [
+            "Test"
+          ]
+        },
+        {
+          "route": "/b/",
+          "title": "Test",
+          "text": "test alpha",
+          "headings": [
+            "Test"
+          ]
+        },
+        {
+          "route": "/c/",
+          "title": "Alpha",
+          "text": "test alpha",
+          "headings": []
+        }
+      ],
+      "weights": {
+        "title": 10,
+        "body": 1,
+        "heading": 4
+      },
+      "maxQuery": 200,
+      "limit": 1,
+      "excerptLength": 240,
+      "contextLength": 80
+    },
+    "query": "test alpha",
+    "status": "results",
+    "hits": [
+      {
+        "route": "/a/",
+        "title": "Test",
+        "excerpt": "test alpha",
+        "score": 16
+      }
+    ]
+  },
+  {
+    "name": "canonical and full fold with astral uppercase",
+    "plan": {
+      "schema": "pallay.ranked-search.v1",
+      "normalization": "unicode16-nfd-fold-nfd-v1:f2881d0f2c5c959f0ad4635f727f1ca4a0e71d4802caf18808cb025c82807900",
+      "entries": [
+        {
+          "route": "/unicode/",
+          "title": "Straße CAFÉ Σ 𐐀",
+          "text": "가 İ 😀",
+          "headings": []
+        }
+      ],
+      "weights": {
+        "title": 10,
+        "body": 1,
+        "heading": 4
+      },
+      "maxQuery": 200,
+      "limit": 20,
+      "excerptLength": 240,
+      "contextLength": 80
+    },
+    "query": "STRASSE café σ 𐐨",
+    "status": "results",
+    "hits": [
+      {
+        "route": "/unicode/",
+        "title": "Straße CAFÉ Σ 𐐀",
+        "excerpt": "가 İ 😀",
+        "score": 40
+      }
+    ]
+  },
+  {
+    "name": "Hangul decomposition",
+    "plan": {
+      "schema": "pallay.ranked-search.v1",
+      "normalization": "unicode16-nfd-fold-nfd-v1:f2881d0f2c5c959f0ad4635f727f1ca4a0e71d4802caf18808cb025c82807900",
+      "entries": [
+        {
+          "route": "/unicode/",
+          "title": "Straße CAFÉ Σ 𐐀",
+          "text": "가 İ 😀",
+          "headings": []
+        }
+      ],
+      "weights": {
+        "title": 10,
+        "body": 1,
+        "heading": 4
+      },
+      "maxQuery": 200,
+      "limit": 20,
+      "excerptLength": 240,
+      "contextLength": 80
+    },
+    "query": "가",
+    "status": "results",
+    "hits": [
+      {
+        "route": "/unicode/",
+        "title": "Straße CAFÉ Σ 𐐀",
+        "excerpt": "가 İ 😀",
+        "score": 1
+      }
+    ]
+  },
+  {
+    "name": "expanded fold and astral excerpt offsets",
+    "plan": {
+      "schema": "pallay.ranked-search.v1",
+      "normalization": "unicode16-nfd-fold-nfd-v1:f2881d0f2c5c959f0ad4635f727f1ca4a0e71d4802caf18808cb025c82807900",
+      "entries": [
+        {
+          "route": "/excerpt/",
+          "title": "Example",
+          "text": "ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀needle tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail",
+          "headings": []
+        }
+      ],
+      "weights": {
+        "title": 10,
+        "body": 1,
+        "heading": 4
+      },
+      "maxQuery": 200,
+      "limit": 20,
+      "excerptLength": 240,
+      "contextLength": 80
+    },
+    "query": "needle",
+    "status": "results",
+    "hits": [
+      {
+        "route": "/excerpt/",
+        "title": "Example",
+        "excerpt": "ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀needle tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tai",
+        "score": 1
+      }
+    ]
+  },
+  {
+    "name": "canonical combining order",
+    "plan": {
+      "schema": "pallay.ranked-search.v1",
+      "normalization": "unicode16-nfd-fold-nfd-v1:f2881d0f2c5c959f0ad4635f727f1ca4a0e71d4802caf18808cb025c82807900",
+      "entries": [
+        {
+          "route": "/marks/",
+          "title": "à̕",
+          "text": "",
+          "headings": []
+        }
+      ],
+      "weights": {
+        "title": 10,
+        "body": 1,
+        "heading": 4
+      },
+      "maxQuery": 200,
+      "limit": 20,
+      "excerptLength": 240,
+      "contextLength": 80
+    },
+    "query": "à̕",
+    "status": "results",
+    "hits": [
+      {
+        "route": "/marks/",
+        "title": "à̕",
+        "excerpt": "",
+        "score": 10
+      }
+    ]
+  },
+  {
+    "name": "combining order before case fold",
+    "plan": {
+      "schema": "pallay.ranked-search.v1",
+      "normalization": "unicode16-nfd-fold-nfd-v1:f2881d0f2c5c959f0ad4635f727f1ca4a0e71d4802caf18808cb025c82807900",
+      "entries": [
+        {
+          "route": "/marks/",
+          "title": "ᾲ",
+          "text": "",
+          "headings": []
+        }
+      ],
+      "weights": {
+        "title": 10,
+        "body": 1,
+        "heading": 4
+      },
+      "maxQuery": 200,
+      "limit": 20,
+      "excerptLength": 240,
+      "contextLength": 80
+    },
+    "query": "ὰι",
+    "status": "results",
+    "hits": [
+      {
+        "route": "/marks/",
+        "title": "ᾲ",
+        "excerpt": "",
+        "score": 10
+      }
+    ]
+  },
+  {
+    "name": "BOM is not Unicode White_Space",
+    "plan": {
+      "schema": "pallay.ranked-search.v1",
+      "normalization": "unicode16-nfd-fold-nfd-v1:f2881d0f2c5c959f0ad4635f727f1ca4a0e71d4802caf18808cb025c82807900",
+      "entries": [
+        {
+          "route": "/a/",
+          "title": "Test",
+          "text": "test alpha",
+          "headings": [
+            "Test"
+          ]
+        },
+        {
+          "route": "/b/",
+          "title": "Test",
+          "text": "test alpha",
+          "headings": [
+            "Test"
+          ]
+        },
+        {
+          "route": "/c/",
+          "title": "Alpha",
+          "text": "test alpha",
+          "headings": []
+        }
+      ],
+      "weights": {
+        "title": 10,
+        "body": 1,
+        "heading": 4
+      },
+      "maxQuery": 200,
+      "limit": 20,
+      "excerptLength": 240,
+      "contextLength": 80
+    },
+    "query": "﻿",
+    "status": "empty",
+    "hits": []
+  }
+]

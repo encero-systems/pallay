@@ -29,10 +29,10 @@ The preview prepares pages, diagrams and a compact search projection at startup.
 
 The static output includes navigation, heading links, code presentation, native collapsible blocks, content tabs, assets, diagrams, a browsable search index, search data and a development receipt. It requires no Python or Node application runtime.
 
-Ranked query search is currently provided by the Incan preview server. The static site exposes its index honestly instead of presenting a search box that cannot execute. Browser-only offline query search is a remaining target capability.
+Static publication now emits the shared ranked-search projection and generic browser target, alongside ordinary browse links. The native preview delegates to the same versioned search policy. See [static search](static-search.md) for Unicode behavior, keyboard bindings, validation boundaries and the remaining native conformance gate.
 
 ## Capability target
 
-MkDocs Material is the feature and UX benchmark. This implementation is not a drop-in replacement for every Material extension or plugin. The acceptance path includes copyable and annotated code, cross-page tab synchronization, local offline search, version aliases, redirects, incremental builds, generated content, math, a richer extension registry, localization and release publication. Unsupported features must remain visible in diagnostics or capability documentation.
+MkDocs Material is the feature and UX benchmark. This implementation is not a drop-in replacement for every Material extension or plugin. The acceptance path includes copyable and annotated code, cross-page tab synchronization, version aliases, redirects, incremental builds, generated content, math, a richer extension registry, localization and release publication. Unsupported features must remain visible in diagnostics or capability documentation.
 
 Pallay remains a broader authored-experience system. Documentation is one publication profile.

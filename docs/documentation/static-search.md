@@ -1,0 +1,33 @@
+# Static documentation search
+
+The documentation profile projects page titles, body text, headings and routes into `SearchPlan`. `evaluate_search` evaluates that plan natively; `search_docs` delegates and returns its hits for existing callers. `search_plan_json` emits `pallay.ranked-search.v1`, and `search_runtime` supplies Pallay's generic browser target. A website does not author a second search engine. The older `pallay.docs-index.v1` browse index remains available unchanged; it lacks the headings and explicit policy required by ranked search.
+
+`docs_files` now includes the generated target and a search page with the real corpus. A reduced navigation index is insufficient because it omits body text. The static page includes normal links before JavaScript runs, enables its search controls on successful binding, and retains those links if the plan is unavailable. Static search does not contact an API or inspect rendered DOM text. It requires the generated script and corpus to be loaded; it does not install a service worker or promise offline caching.
+
+## Ranking and outcomes
+
+Every query term must occur in the title or body. Each matching title adds10, each matching body adds1, and every matching heading adds4. Repeated terms retain their contributions. Equal scores retain corpus order. Defaults remain20 results, a200-code-point query limit, and240-code-point excerpts starting up to80 code points before the first query term's first body match. A title-only match starts its excerpt at the beginning.
+
+The projection explicitly carries weights, query/result bounds, excerpt/context lengths and normalization identity. Supported bounds are query1–2000, limit0–10000, excerpt/context0–10000, weights0–1000000 and at most10000 headings per entry. Routes must be unique root-relative publication paths. Unsupported schemas, incompatible normalization identities and malformed browser data produce `Unavailable`; overlong queries produce `Invalid`. Blank queries produce `Idle`, valid queries with no hits produce `Empty`, and matches produce `Results`.
+
+## Unicode contract and migration
+
+Both targets use the same pinned Unicode16.0.0 tables: canonical decomposition, full default case folding, then canonical decomposition and stable combining-class order. They do not use browser or operating-system case conversion, normalization or collation. The plan's normalization identity includes the exact generated-data SHA-256. Source URLs, hashes and the Unicode license are retained under `tools/unicode`; the generated target includes the license notice.
+
+Compared with the earlier host-dependent lowercase/literal-space search, this deliberately adds canonical-equivalent matching (`é`/`é`), full-fold matches (`Straße`/`STRASSE`) and Unicode White_Space tokenization. It does not strip accents or apply compatibility normalization. Unicode characters introduced after this pinned version remain unchanged unless the data version is explicitly updated. Display text and routes retain their original spelling.
+
+Lengths and excerpts count Unicode scalar values, not UTF-16 units or grapheme clusters. Every normalized scalar retains its original text position, including expanding folds and reordered combining marks. This corrects the old assumption that a lowercase-string offset always indexes the original text. A grapheme may cross an excerpt boundary; grapheme-aware presentation is not part of this version.
+
+## Binding and navigation
+
+`SearchBindings` declares input, results, live-status and optional visual-count identities, plus reader-facing status messages. The current browser binding requires all four nodes; the count node may be hidden. The results are ordinary anchors with text inserted through DOM text APIs. Input and result-list arrow keys move through current result identities and focus their links, clamping at the ends. Escape clears selection and returns focus to the input. Enter in the input activates only a selected current result; Enter on a focused result and Tab retain ordinary browser behavior. Editing the query clears selection. Unknown or stale result identities cannot create a navigation destination.
+
+The optional activity API is disconnected. This target has no observer, transport, query logging, local storage or query-history writes. An initial `q` URL parameter can populate the search; ordinary HTTP request logging is outside this local evaluator's guarantees.
+
+## Verification and development
+
+`tests/fixtures/search/parity.json` contains independently specified expected status, ordered routes/scores and exact excerpts used by both native and browser tests. Host tests additionally check malformed input, keyboard bindings, ordinary anchors and inert rendering of hostile display text. Native tests exercise the public facade, existing-helper delegation and shared static output.
+
+Regenerate data with `node tools/generate-search-data.mjs`; it verifies the retained source hashes before generating tables. Regenerate target embedding with `node tools/embed-search-runtime.mjs`. These are developer regeneration tools, not publication runtime dependencies. Generated Incan carriers are committed.
+
+Run `PALLAY_JSDOM_PATH=/path/to/jsdom node --test tests/search-runtime.test.mjs` for target/DOM checks. Run `incan test tests/test_search.incn` from the package root using the matched package toolchain for native proof. At implementation handoff, host checks and source parsing were exercised; native0.6 execution, full generated-page browser checks and publication performance remain pending. Host results alone do not establish native/browser conformance.

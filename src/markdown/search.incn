@@ -1,0 +1,352 @@
+"""
+Versioned ranked documentation search, with shared Unicode and selection semantics.
+
+Search reads the published corpus rather than rendered DOM text. Normalized offsets
+retain their original Unicode-scalar position so expanding folds do not shift excerpts.
+"""
+
+from std.json import JsonValue
+from markdown.records import DocsSite, DocsSearchHit
+from markdown.search_unicode_data import search_unicode_json, search_unicode_identity
+
+
+pub enum SearchStatus:
+    """A search outcome distinguishes an idle query from failure or no matches."""
+
+    Idle
+    Results
+    Empty
+    Invalid
+    Unavailable
+
+
+pub enum SearchOperation:
+    """Closed keyboard operations over the current result identities."""
+
+    Next
+    Previous
+    Clear
+    Activate
+
+
+pub model SearchDocument:
+    """One corpus entry; route identity is independent of its display text."""
+
+    pub route: str
+    pub title: str
+    pub text: str
+    pub headings: list[str] = []
+
+
+pub model SearchPlan:
+    """Rank policy and immutable corpus carried by the static projection."""
+
+    pub entries: list[SearchDocument]
+    pub normalization: str
+    pub schema: str = "pallay.ranked-search.v1"
+    pub title_weight: int = 10
+    pub body_weight: int = 1
+    pub heading_weight: int = 4
+    pub max_query: int = 200
+    pub limit: int = 20
+    pub excerpt_length: int = 240
+    pub context_length: int = 80
+
+
+pub model SearchOutcome:
+    """Typed outcome; invalid and unavailable results never carry navigation links."""
+
+    pub status: SearchStatus
+    pub hits: list[DocsSearchHit] = []
+
+
+pub model SearchSelection:
+    """Current result identity and an optional ordinary-link navigation intent."""
+
+    pub selected: str = ""
+    pub navigate: str = ""
+
+
+pub model SearchBindings:
+    """DOM identities supplied by a shared component, without executable selectors."""
+
+    pub input: str = "pallay-search-query"
+    pub results: str = "pallay-search-results"
+    pub status: str = "pallay-search-status"
+    pub count: str = "pallay-search-count"
+    pub idle_message: str = "Enter words to search the documentation."
+    pub empty_message: str = "No matching pages."
+    pub invalid_message: str = "Use at most {limit} characters."
+    pub unavailable_message: str = "Search is unavailable. Browse the links below."
+    pub results_message: str = "{count} matching pages."
+
+
+model SearchUnicode:
+    """Pinned data used by both targets instead of host Unicode libraries."""
+
+    decomposition: Dict[str, str]
+    fold: Dict[str, str]
+    classes: Dict[str, int]
+    white: str
+
+
+model SearchText:
+    """Normalized scalars and their positions in the original display text."""
+
+    text: str
+    origins: list[int]
+
+
+def unicode_data() -> Result[SearchUnicode, str]:
+    """Read trusted embedded tables; malformed data produces Unavailable."""
+    root = JsonValue.parse(search_unicode_json()).map_err((error) => error.message())?
+    mut mappings: list[Dict[str, str]] = []
+    for name in ["decomposition", "fold"]:
+        values = root.require(name).map_err((error) => error.message())?.expect_object().map_err(
+            (error) => error.message(),
+        )?
+        mut mapped: Dict[str, str] = {}
+        for key in values.keys():
+            value = values[key]
+            mapped[key] = value.expect_str().map_err((error) => error.message())?
+        mappings.append(mapped)
+    values = root.require("classes").map_err((error) => error.message())?.expect_object().map_err(
+        (error) => error.message(),
+    )?
+    mut classes: Dict[str, int] = {}
+    for key in values.keys():
+        value = values[key]
+        classes[key] = value.expect_int().map_err((error) => error.message())?
+    white = root.require("white").map_err((error) => error.message())?.expect_str().map_err((error) => error.message())?
+    return Ok(SearchUnicode(decomposition=mappings[0], fold=mappings[1], classes=classes, white=white))
+
+
+def expand(value: SearchText, mapping: Dict[str, str], classes: Dict[str, int], reorder: bool) -> SearchText:
+    """Expand scalars and stably order combining marks without losing source positions."""
+    mut characters: list[str] = []
+    mut origins: list[int] = []
+    for index in range(len(value.text)):
+        character = value.text[index]
+        replacement = mapping.get(character).unwrap_or(character)
+        for part in replacement:
+            characters.append(part)
+            origins.append(value.origins[index])
+            order = classes.get(part).unwrap_or(0)
+            mut at = len(characters) - 1
+            if reorder and order > 0:
+                while at > 0:
+                    previous = characters[at - 1]
+                    if classes.get(previous).unwrap_or(0) <= order:
+                        break
+                    prior_origin = origins[at - 1]
+                    characters[at - 1] = part
+                    origins[at - 1] = origins[at]
+                    characters[at] = previous
+                    origins[at] = prior_origin
+                    at -= 1
+    return SearchText(text="".join(characters), origins=origins)
+
+
+def normalized(value: str, rules: SearchUnicode) -> SearchText:
+    """Apply NFD, full default case folding, then NFD using the pinned tables."""
+    original = SearchText(text=value, origins=[index for index in range(len(value))])
+    decomposed = expand(original, rules.decomposition, rules.classes, true)
+    folded = expand(decomposed, rules.fold, rules.classes, false)
+    return expand(folded, rules.decomposition, rules.classes, true)
+
+
+def query_terms(query: str, rules: SearchUnicode) -> list[str]:
+    """Split on Unicode16 White_Space after normalization, keeping repeated terms."""
+    mut spaced = ""
+    value = normalized(query, rules)
+    for character in value.text:
+        if character in rules.white:
+            spaced += " "
+        else:
+            spaced += character
+    return [term for term in spaced.split(" ") if term != ""]
+
+
+pub def valid_search_route(route: str) -> bool:
+    """Allow only ordinary root-relative publication routes, never external navigation."""
+    if not route.startswith("/") or route.startswith("//"):
+        return false
+    for character in route:
+        if character < " " or character in "\\?#\"<>" or character == " ":
+            return false
+    return true
+
+
+def valid_plan(plan: SearchPlan) -> bool:
+    """Reject unsupported schemas, unsafe identities and invalid policy bounds."""
+    if plan.schema != "pallay.ranked-search.v1" or plan.normalization != search_unicode_identity():
+        return false
+    if plan.max_query < 1 or plan.max_query > 2000 or plan.limit < 0 or plan.limit > 10000:
+        return false
+    if plan.excerpt_length < 0 or plan.excerpt_length > 10000 or plan.context_length < 0 or plan.context_length > 10000:
+        return false
+    for weight in [plan.title_weight, plan.body_weight, plan.heading_weight]:
+        if weight < 0 or weight > 1000000:
+            return false
+    mut routes: list[str] = []
+    for entry in plan.entries:
+        if not valid_search_route(entry.route) or entry.route in routes or len(entry.headings) > 10000:
+            return false
+        routes.append(entry.route)
+    return true
+
+
+pub def docs_search_plan(site: DocsSite, limit: int = 20) -> SearchPlan:
+    """Project actual page bodies and headings; navigation-only indexes are insufficient."""
+    mut entries: list[SearchDocument] = []
+    for page in site.pages:
+        entries.append(
+            SearchDocument(
+                route=site.config.base + page.source.route,
+                title=page.document.metadata.title,
+                text=page.document.text.replace("\n", " "),
+                headings=[heading.title for heading in page.document.headings],
+            ),
+        )
+    return SearchPlan(entries=entries, normalization=search_unicode_identity(), limit=limit)
+
+
+pub def evaluate_search(plan: SearchPlan, query: str) -> SearchOutcome:
+    """Require every term in title/body, rank10/1/4 by default and keep corpus-order ties."""
+    if not valid_plan(plan):
+        return SearchOutcome(status=SearchStatus.Unavailable)
+    if len(query) > plan.max_query:
+        return SearchOutcome(status=SearchStatus.Invalid)
+    match unicode_data():
+        Err(_) => return SearchOutcome(status=SearchStatus.Unavailable)
+        Ok(rules) => return evaluate_with_unicode(plan, query, rules)
+
+
+def evaluate_with_unicode(plan: SearchPlan, query: str, rules: SearchUnicode) -> SearchOutcome:
+    """Evaluate a checked plan using one loaded normalization table."""
+    terms = query_terms(query, rules)
+    if len(terms) == 0:
+        return SearchOutcome(status=SearchStatus.Idle)
+    mut candidates: list[DocsSearchHit] = []
+    for entry in plan.entries:
+        title = normalized(entry.title, rules).text
+        display = entry.text.replace("\n", " ")
+        text = normalized(display, rules)
+        headings = [normalized(heading, rules).text for heading in entry.headings]
+        mut matches = true
+        mut score = 0
+        for term in terms:
+            if not title.contains(term) and not text.text.contains(term):
+                matches = false
+            if title.contains(term):
+                score += plan.title_weight
+            if text.text.contains(term):
+                score += plan.body_weight
+            for heading in headings:
+                if heading.contains(term):
+                    score += plan.heading_weight
+        if matches:
+            pieces = text.text.split(terms[0])
+            mut beginning = 0
+            if len(pieces) > 1:
+                first = pieces[0]
+                at = text.origins[len(first)]
+                if at > plan.context_length:
+                    beginning = at - plan.context_length
+            candidates.append(
+                DocsSearchHit(
+                    route=entry.route,
+                    title=entry.title,
+                    excerpt=display[beginning:beginning + plan.excerpt_length],
+                    score=score,
+                ),
+            )
+    mut hits: list[DocsSearchHit] = []
+    while len(candidates) > 0 and len(hits) < plan.limit:
+        mut best = 0
+        for index in range(1, len(candidates)):
+            candidate = candidates[index]
+            current = candidates[best]
+            if candidate.score > current.score:
+                best = index
+        hits.append(candidates[best])
+        candidates = candidates[0:best] + candidates[best + 1:]
+    if len(hits) == 0:
+        return SearchOutcome(status=SearchStatus.Empty)
+    return SearchOutcome(status=SearchStatus.Results, hits=hits)
+
+
+pub def select_search(outcome: SearchOutcome, selected: str, operation: SearchOperation) -> SearchSelection:
+    """Move within current results; activation only returns an existing checked route."""
+    if outcome.status != SearchStatus.Results or len(outcome.hits) == 0 or operation == SearchOperation.Clear:
+        return SearchSelection()
+    routes = [hit.route for hit in outcome.hits]
+    for route in routes:
+        if not valid_search_route(route):
+            return SearchSelection()
+    mut index = -1
+    for at in range(len(routes)):
+        if routes[at] == selected:
+            index = at
+    if operation == SearchOperation.Activate:
+        if index >= 0 and valid_search_route(selected):
+            return SearchSelection(selected=selected, navigate=selected)
+        return SearchSelection()
+    if operation == SearchOperation.Next:
+        if index < len(routes) - 1:
+            index += 1
+    elif operation == SearchOperation.Previous:
+        if index > 0:
+            index -= 1
+        else:
+            index = 0
+    return SearchSelection(selected=routes[index])
+
+
+pub def search_plan_json(plan: SearchPlan, bindings: SearchBindings = SearchBindings()) -> str:
+    """Serialize the same explicit policy consumed by the generated browser evaluator."""
+    mut entries: list[JsonValue] = []
+    for entry in plan.entries:
+        entries.append(
+            JsonValue.object(
+                {"route": JsonValue.string(entry.route), "title": JsonValue.string(entry.title), "text": JsonValue.string(
+                    entry.text,
+                ), "headings": JsonValue.array([JsonValue.string(heading) for heading in entry.headings])},
+            ),
+        )
+    projection = JsonValue.object(
+        {"schema": JsonValue.string(plan.schema), "normalization": JsonValue.string(plan.normalization), "entries": JsonValue.array(
+            entries,
+        ), "weights": JsonValue.object(
+            {"title": JsonValue.int(plan.title_weight), "body": JsonValue.int(plan.body_weight), "heading": JsonValue.int(
+                plan.heading_weight,
+            )},
+        ), "maxQuery": JsonValue.int(plan.max_query), "limit": JsonValue.int(plan.limit), "excerptLength": JsonValue.int(
+            plan.excerpt_length,
+        ), "contextLength": JsonValue.int(plan.context_length), "bindings": JsonValue.object(
+            {"input": JsonValue.string(bindings.input), "results": JsonValue.string(bindings.results), "status": JsonValue.string(
+                bindings.status,
+            ), "count": JsonValue.string(bindings.count), "messages": JsonValue.object(
+                {"idle": JsonValue.string(bindings.idle_message), "empty": JsonValue.string(bindings.empty_message), "invalid": JsonValue.string(
+                    bindings.invalid_message,
+                ), "unavailable": JsonValue.string(bindings.unavailable_message), "results": JsonValue.string(
+                    bindings.results_message,
+                )},
+            )},
+        )},
+    )
+    match projection.to_json():
+        Ok(encoded) => return encoded.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+        Err(error) =>
+            assert false, error.message()
+            return ""
+
+
+pub def search_status_name(status: SearchStatus) -> str:
+    """Use the same closed status names at the native/browser projection boundary."""
+    match status:
+        SearchStatus.Idle => return "idle"
+        SearchStatus.Results => return "results"
+        SearchStatus.Empty => return "empty"
+        SearchStatus.Invalid => return "invalid"
+        SearchStatus.Unavailable => return "unavailable"

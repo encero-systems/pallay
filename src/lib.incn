@@ -202,3 +202,7 @@ pub from markdown.compiler import parse_markdown
 pub from markdown.highlight import highlight_code
 pub from markdown.site import load_docs, search_docs, docs_index_json, publish_docs
 pub from markdown.presentation import render_docs_page, render_docs_document, docs_navigation, render_docs_search, docs_files
+
+# Static ranked-search projection and native evaluation.
+pub from markdown.search import SearchDocument, SearchPlan, SearchStatus, SearchOutcome, SearchOperation, SearchSelection, SearchBindings, docs_search_plan, evaluate_search, select_search, search_plan_json, search_status_name
+pub from targets.search_runtime import search_runtime

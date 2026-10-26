@@ -9,6 +9,7 @@ from markdown.compiler import parse_markdown, plain
 from markdown.records import DocsAsset, DocsConfig, DocsPage, DocsSearchHit, DocsSite, MarkdownFence, MarkdownPage, DocsSource
 from targets.publication import BuildIdentity, digest_text
 from targets.web import quote
+from markdown.search import docs_search_plan, evaluate_search
 
 
 pub def relative_path(parent: str, target: str) -> Result[str, str]:
@@ -215,43 +216,8 @@ pub def load_docs(config: DocsConfig, snippets: Dict[str, str] = {}, fences: lis
 
 
 pub def search_docs(site: DocsSite, query: str, limit: int = 20) -> list[DocsSearchHit]:
-    if len(query) > 200 or query.strip() == "":
-        return []
-    terms = [term for term in query.lower().split(" ") if term != ""]
-    mut candidates: list[DocsSearchHit] = []
-    for page in site.pages:
-        title = page.document.metadata.title
-        text = page.document.text.replace("\n"," ")
-        mut matches = true
-        mut score = 0
-        for term in terms:
-            if not text.lower().contains(term) and not title.lower().contains(term):
-                matches = false
-            if title.lower().contains(term):
-                score += 10
-            if text.lower().contains(term):
-                score += 1
-            for heading in page.document.headings:
-                if heading.title.lower().contains(term):
-                    score += 4
-        if matches:
-            mut beginning = 0
-            pieces = text.lower().split(terms[0])
-            mut at = 0
-            if len(pieces) > 1:
-                at = len(pieces[0])
-            if at > 80:
-                beginning = at-80
-            candidates.append(DocsSearchHit(route=site.config.base+page.source.route,title=title,excerpt=text[beginning:beginning+240],score=score))
-    mut result: list[DocsSearchHit] = []
-    while len(candidates) > 0 and len(result) < limit:
-        mut best = 0
-        for index in range(1,len(candidates)):
-            if candidates[index].score > candidates[best].score:
-                best = index
-        result.append(candidates[best])
-        candidates = candidates[0:best]+candidates[best+1:]
-    return result
+    """Return hits from the shared versioned evaluator; typed statuses are available there."""
+    return evaluate_search(docs_search_plan(site, limit), query).hits
 
 
 pub def docs_index_json(site: DocsSite) -> str:

@@ -1,0 +1,155 @@
+"""Shared expected search fixtures and public native projection behavior."""
+
+from std.fs import Path
+from std.json import JsonValue
+from pub::pallay import (
+    SearchDocument,
+    SearchPlan,
+    SearchStatus,
+    SearchOperation,
+    DocsSite,
+    DocsConfig,
+    DocsSource,
+    DocsPage,
+    MarkdownPage,
+    MarkdownMetadata,
+    MarkdownHeading,
+    content,
+    evaluate_search,
+    select_search,
+    search_status_name,
+    search_plan_json,
+    docs_search_plan,
+    search_docs,
+    docs_files,
+)
+from reference.metadata import string, array, number, required
+
+
+def fixture_plan(value: JsonValue) -> Result[SearchPlan, str]:
+    """Read the target-neutral fixture without using either evaluator as an oracle."""
+    mut entries: list[SearchDocument] = []
+    for item in array(value, "entries")?:
+        mut headings: list[str] = []
+        for heading in array(item, "headings")?:
+            headings.append(heading.expect_str().map_err((error) => error.message())?)
+        entries.append(
+            SearchDocument(
+                route=string(item, "route")?,
+                title=string(item, "title")?,
+                text=string(item, "text")?,
+                headings=headings,
+            ),
+        )
+    weights = required(value, "weights")?
+    return Ok(
+        SearchPlan(
+            entries=entries,
+            normalization=string(value, "normalization")?,
+            schema=string(value, "schema")?,
+            title_weight=number(weights, "title")?,
+            body_weight=number(weights, "body")?,
+            heading_weight=number(weights, "heading")?,
+            max_query=number(value, "maxQuery")?,
+            limit=number(value, "limit")?,
+            excerpt_length=number(value, "excerptLength")?,
+            context_length=number(value, "contextLength")?,
+        ),
+    )
+
+
+def test_shared_native_browser_fixtures() -> Result[None, str]:
+    """Native evaluation must match the exact expected fixtures used by the browser tests."""
+    # -- Arrange --
+    source = Path("tests/fixtures/search/parity.json").read_text().map_err((error) => error.message())?
+    cases = JsonValue.parse(source).map_err((error) => error.message())?.expect_array().map_err(
+        (error) => error.message(),
+    )?
+    for fixture in cases:
+        plan = fixture_plan(required(fixture, "plan")?)?
+        # -- Act --
+        outcome = evaluate_search(plan, string(fixture, "query")?)
+        # -- Assert --
+        assert search_status_name(outcome.status) == string(fixture, "status")?, string(fixture, "name")?
+        expected = array(fixture, "hits")?
+        assert len(outcome.hits) == len(expected)
+        for index in range(len(expected)):
+            hit = outcome.hits[index]
+            value = expected[index]
+            assert hit.route == string(value, "route")?
+            assert hit.title == string(value, "title")?
+            assert hit.excerpt == string(value, "excerpt")?
+            assert hit.score == number(value, "score")?
+    return Ok(None)
+
+
+def search_site() -> DocsSite:
+    """A real body/heading corpus, unlike the reduced navigation projection."""
+    document = MarkdownPage(
+        origin="guide.md",
+        root=content("test alpha"),
+        metadata=MarkdownMetadata(title="Test"),
+        text="test alpha",
+        headings=[MarkdownHeading(id="test", title="Test", level=2)],
+    )
+    source = DocsSource(path="guide.md", route="guide/", section="Learn")
+    return DocsSite(
+        config=DocsConfig(name="Search fixture", root=".", sources=[source], base="/docs/"),
+        pages=[DocsPage(source=source, document=document)],
+    )
+
+
+def test_selection_and_legacy_delegation() -> None:
+    """Selection is a current-result identity and the old helper delegates without reranking."""
+    # -- Arrange --
+    site = search_site()
+    plan = docs_search_plan(site)
+    # -- Act --
+    outcome = evaluate_search(plan, "test")
+    next = select_search(outcome, "", SearchOperation.Next)
+    active = select_search(outcome, next.selected, SearchOperation.Activate)
+    hits = search_docs(site, "test")
+    # -- Assert --
+    assert outcome.status == SearchStatus.Results
+    assert hits[0].score == 15
+    assert hits[0].score == outcome.hits[0].score
+    assert active.navigate == "/docs/guide/"
+    assert select_search(outcome, "/forged/", SearchOperation.Activate).navigate == ""
+    assert select_search(outcome, next.selected, SearchOperation.Clear).selected == ""
+
+
+def test_static_projection_contains_real_corpus_and_target() -> None:
+    """Static output carries bodies, headings, the exact policy and the generic target."""
+    # -- Arrange --
+    site = search_site()
+    # -- Act --
+    encoded = search_plan_json(docs_search_plan(site))
+    files = docs_files(site)
+    # -- Assert --
+    assert encoded.contains("\"headings\":[\"Test\"]")
+    assert encoded.contains("\"text\":\"test alpha\"")
+    assert encoded.contains("\"schema\":\"pallay.ranked-search.v1\"")
+    mut found_page = false
+    mut found_runtime = false
+    for file in files:
+        if file.path == "search/index.html":
+            found_page = true
+            assert file.content.contains("id=\"pallay-search-query\"")
+            assert file.content.contains("\"text\":\"test alpha\"")
+            assert file.content.contains("src=\"/docs/search-runtime.js\"")
+        if file.path == "search-runtime.js":
+            found_runtime = true
+            assert file.content.contains("PallaySearchUnicode")
+    assert found_page and found_runtime
+
+
+def test_projection_escapes_embedded_script_delimiters() -> None:
+    """Reader text cannot close the inert JSON projection's script element."""
+    # -- Arrange --
+    mut plan = docs_search_plan(search_site())
+    plan.entries = [SearchDocument(route="/safe/", title="</script><script>test</script>", text="<img onerror=alert(1)>")]
+    # -- Act --
+    encoded = search_plan_json(plan)
+    # -- Assert --
+    assert not encoded.contains("</script>")
+    assert encoded.contains("\\u003c")
