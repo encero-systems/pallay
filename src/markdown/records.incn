@@ -1,5 +1,6 @@
 """Experimental documentation records; Markdown remains a content adapter."""
 from document.tree import DocumentNode
+from std.json import JsonValue
 
 
 pub model MarkdownHeading:
@@ -9,10 +10,19 @@ pub model MarkdownHeading:
 
 
 pub model MarkdownMetadata:
+    """Typed document policy and admitted archival values.
+
+    Sidebar flags affect the current page layout, never publication or navigation membership.
+    Search boost defaults to neutral weight; record_fields retains typed profile metadata.
+    """
     pub title: str = ""
     pub description: str = ""
     pub tags: list[str] = []
     pub draft: bool = false
+    pub search_boost: float = 1.0
+    pub hide_navigation: bool = false
+    pub hide_toc: bool = false
+    pub record_fields: Dict[str, JsonValue] = {}
 
 
 pub model MarkdownFence:

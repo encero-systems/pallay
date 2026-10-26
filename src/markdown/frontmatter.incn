@@ -1,0 +1,196 @@
+"""Strict documentation front matter: a small typed profile, not general YAML."""
+
+from std.json import JsonValue
+from markdown.records import MarkdownFrontmatter, MarkdownMetadata
+
+
+def text_value(value: str, context: str) -> Result[str, str]:
+    """Read plain or quoted text without guessing unsupported YAML semantics."""
+    if value == "":
+        return Err(context + ": expected text")
+    if value.startswith("\""):
+        parsed = JsonValue.parse(value).map_err((error) => context + ": invalid quoted text: " + error.message())?
+        match parsed.as_str():
+            Some(text) => return Ok(text)
+            None => return Err(context + ": expected quoted text")
+    if value.startswith("'"):
+        if len(value) < 2 or not value.endswith("'"):
+            return Err(context + ": unclosed quoted text")
+        inner = value[1:-1]
+        if inner.replace("''", "").contains("'"):
+            return Err(context + ": invalid single-quoted text")
+        return Ok(inner.replace("''", "'"))
+    if value[0] in "[{&*!|>#" or value in ["true", "false", "null", "~"] or value.contains(" #"):
+        return Err(context + ": expected plain or quoted text")
+    return Ok(value)
+
+
+def inline_items(value: str, context: str) -> Result[list[str], str]:
+    """Split a flat list while preserving commas and escapes inside quoted text."""
+    if not value.startswith("[") or not value.endswith("]"):
+        return Err(context + ": expected a text list")
+    body = value[1:-1]
+    if body.strip() == "":
+        return Ok([])
+    mut items: list[str] = []
+    mut start = 0
+    mut quote = ""
+    mut escaped = false
+    for index in range(len(body)):
+        character = body[index]
+        if escaped:
+            escaped = false
+        elif quote == "\"" and character == "\\":
+            escaped = true
+        elif quote == "'" and character == "'" and index + 1 < len(body) and body[index + 1] == "'":
+            escaped = true
+        elif quote != "" and character == quote:
+            quote = ""
+        elif quote == "" and character in "\"'" and body[start:index].strip() == "":
+            quote = character
+        elif quote == "" and character in "[]{}":
+            return Err(context + ": nested or malformed inline list")
+        elif quote == "" and character == ",":
+            items.append(text_value(body[start:index].strip(), context)?)
+            start = index + 1
+    if quote != "" or escaped:
+        return Err(context + ": unclosed quoted list item")
+    items.append(text_value(body[start:].strip(), context)?)
+    return Ok(items)
+
+
+def text_list(value: str, children: list[str], context: str) -> Result[list[str], str]:
+    """Read either a flat inline list or two-space-indented text items."""
+    if value != "":
+        if len(children) != 0:
+            return Err(context + ": inline values cannot also have indented children")
+        return inline_items(value, context)
+    if len(children) == 0:
+        return Err(context + ": expected a text list")
+    mut items: list[str] = []
+    for child in children:
+        if not child.startswith("- "):
+            return Err(context + ": expected an indented '- text' item")
+        items.append(text_value(child[2:].strip(), context)?)
+    return Ok(items)
+
+
+def indented_lines(lines: list[str], start: int, origin: str) -> Result[Tuple[list[str], int], str]:
+    """Collect one bounded child level, ignoring blank and comment-only lines."""
+    mut children: list[str] = []
+    mut index = start
+    while index < len(lines) and lines[index] != "---":
+        line = lines[index]
+        if line.strip() == "" or line.strip().startswith("#"):
+            index += 1
+            continue
+        if not line.startswith(" ") and not line.startswith("\t"):
+            break
+        if not line.startswith("  ") or line.startswith("   ") or line[2:].startswith("\t"):
+            return Err(origin + ": front matter requires two-space indentation at line " + str(index + 1))
+        children.append(line[2:])
+        index += 1
+    return Ok((children, index))
+
+
+def search_boost(value: str, children: list[str], context: str) -> Result[float, str]:
+    """Read one finite nonnegative boost; zero affects ranking, not membership."""
+    if value != "" or len(children) != 1:
+        return Err(context + ": search requires exactly one indented boost key")
+    parts = children[0].split(":")
+    if len(parts) != 2 or parts[0].strip() != "boost":
+        return Err(context + ": search only accepts boost")
+    number = JsonValue
+        .parse(parts[1].strip())
+        .map_err((error) => context + ": invalid search boost: " + error.message())?
+    match number.as_float():
+        Some(boost) =>
+            # JSON parsing refuses non-finite numbers; negative weights are not this profile.
+            if boost < 0.0:
+                return Err(context + ": search boost must be finite and nonnegative")
+            return Ok(boost)
+        None => return Err(context + ": search boost must be a number")
+
+
+pub def frontmatter(source: str, origin: str, profile: str = "") -> Result[MarkdownFrontmatter, str]:
+    """
+    Read typed document metadata and retain explicitly admitted archival fields.
+
+    The incan-book profile adds a closed set of design-record and whitepaper fields.
+    Other keys, malformed values and unsupported YAML constructs fail explicitly.
+    """
+    if profile not in ["", "incan-book"]:
+        return Err(origin + ": unknown front matter profile: " + profile)
+    body = source.replace("\r\n", "\n").replace("\r", "\n")
+    mut metadata = MarkdownMetadata()
+    lines = body.split("\n")
+    if len(lines) == 0 or lines[0] != "---":
+        return Ok(MarkdownFrontmatter(body=body, metadata=metadata))
+    mut index = 1
+    mut seen: list[str] = []
+    while index < len(lines) and lines[index] != "---":
+        line = lines[index]
+        if line.strip() == "" or line.strip().startswith("#"):
+            index += 1
+            continue
+        context = origin + ": front matter line " + str(index + 1)
+        if line.startswith(" ") or line.startswith("\t"):
+            return Err(context + ": unexpected indentation")
+        parts = line.split(":")
+        if len(parts) < 2:
+            return Err(context + ": expected key: value")
+        key = parts[0].strip()
+        value = ":".join(parts[1:]).strip()
+        if key in seen:
+            return Err(context + ": duplicate front matter key: " + key)
+        seen.append(key)
+        children, following = indented_lines(lines, index + 1, origin)?
+        is_record = profile == "incan-book"
+        record_text = key in ["id", "status", "type", "date", "review_target", "snapshot_date", "scope", "review_after"]
+        record_list = key in [
+            "sources",
+            "authors",
+            "audience",
+            "related_rfc",
+            "research_context",
+            "related_whitepapers",
+        ]
+        if key in ["title", "description"] or (is_record and record_text):
+            if len(children) != 0:
+                return Err(context + ": text values cannot have indented children")
+            text = text_value(value, context)?
+            if key == "title":
+                metadata.title = text
+            elif key == "description":
+                metadata.description = text
+            else:
+                metadata.record_fields[key] = JsonValue.string(text)
+        elif key == "draft" or (is_record and key == "normative"):
+            if len(children) != 0 or value not in ["true", "false"]:
+                return Err(context + ": " + key + " must be true or false")
+            if key == "draft":
+                metadata.draft = value == "true"
+            else:
+                metadata.record_fields[key] = JsonValue.bool(value == "true")
+        elif key in ["tags", "hide"] or (is_record and record_list):
+            items = text_list(value, children, context)?
+            if key == "tags":
+                metadata.tags = items
+            elif key == "hide":
+                mut hidden: list[str] = []
+                for item in items:
+                    if item not in ["navigation", "toc"] or item in hidden:
+                        return Err(context + ": hide accepts navigation and toc once each")
+                    hidden.append(item)
+                metadata.hide_navigation = "navigation" in hidden
+                metadata.hide_toc = "toc" in hidden
+            else:
+                metadata.record_fields[key] = JsonValue.array([JsonValue.string(item) for item in items])
+        elif key == "search":
+            metadata.search_boost = search_boost(value, children, context)?
+        else:
+            return Err(context + ": unsupported front matter key: " + key)
+        index = following
+    if index == len(lines):
+        return Err(origin + ": unclosed front matter")
+    return Ok(MarkdownFrontmatter(body="\n".join(lines[index + 1:]), metadata=metadata))

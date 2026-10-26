@@ -1,0 +1,160 @@
+"""Real documentation headers and explicit refusal boundaries for typed metadata."""
+
+from std.fs import Path
+from std.json import JsonValue
+from std.testing import assert_eq, assert_true, assert_false
+from pub::pallay import DocsConfig, DocsSource, docs_files, docs_navigation, load_docs, parse_markdown, search_docs
+
+
+def field(value: JsonValue, key: str) -> Result[JsonValue, str]:
+    """Fail on missing fixture fields instead of treating them as expected defaults."""
+    return value.require(key).map_err((error) => error.message())
+
+
+def test_all_corpus_headers_preserve_typed_metadata() -> Result[None, str]:
+    # -- Arrange --
+    root = "tests/fixtures/frontmatter/"
+    manifest = Path(root + "cases.json").read_text("utf-8", "strict").map_err((error) => error.message())?
+    fixtures = JsonValue.parse(manifest).map_err((error) => error.message())?.as_array().unwrap_or([])
+    assert_eq(len(fixtures), 21)
+    for fixture in fixtures:
+        name = field(fixture, "fixture")?.as_str().unwrap_or("")
+        origin = field(fixture, "origin")?.as_str().unwrap_or("")
+        expected = field(fixture, "expected")?
+        source = Path(root + name).read_text("utf-8", "strict").map_err((error) => error.message())?
+        # -- Act --
+        page = parse_markdown(source, origin, {}, [], "incan-book")?
+        # -- Assert --
+        assert_eq(page.metadata.title, field(expected, "title")?.as_str().unwrap_or(""), origin)
+        assert_eq(page.metadata.description, field(expected, "description")?.as_str().unwrap_or(""), origin)
+        tags = [tag.as_str().unwrap_or("") for tag in field(expected, "tags")?.as_array().unwrap_or([])]
+        assert_eq(page.metadata.tags, tags, origin)
+        assert_eq(page.metadata.draft, field(expected, "draft")?.as_bool().unwrap_or(true), origin)
+        assert_eq(page.metadata.search_boost, field(expected, "search_boost")?.as_float().unwrap_or(-1.0), origin)
+        assert_eq(page.metadata.hide_navigation, field(expected, "hide_navigation")?.as_bool().unwrap_or(false), origin)
+        assert_eq(page.metadata.hide_toc, field(expected, "hide_toc")?.as_bool().unwrap_or(false), origin)
+        assert_eq(
+            JsonValue.object(page.metadata.record_fields).to_json(),
+            field(expected, "record_fields")?.to_json(),
+            origin,
+        )
+        assert_eq(page.diagnostics, [], origin)
+    return Ok(None)
+
+
+def test_core_defaults_crlf_and_quoted_list_items() -> Result[None, str]:
+    # -- Arrange --
+    source = "---\r\ntitle: 'It''s a guide'\r\ntags: [don't, 'one, two', \"three, four\", 'it''s, quoted']\r\ndraft: false\r\n---\r\n# Guide\r\n"
+    # -- Act --
+    page = parse_markdown(source, "guide.md")?
+    plain = parse_markdown("# Plain")?
+    draft = parse_markdown("---\ndraft: true\n---\n# Draft")?
+    # -- Assert --
+    assert_eq(page.metadata.title, "It's a guide")
+    assert_eq(page.metadata.tags, ["don't", "one, two", "three, four", "it's, quoted"])
+    assert_eq(page.metadata.search_boost, 1.0)
+    assert_false(page.metadata.hide_navigation)
+    assert_false(page.metadata.hide_toc)
+    assert_false(page.metadata.draft)
+    assert_eq(JsonValue.object(page.metadata.record_fields).to_json(), "{}")
+    assert_true(draft.metadata.draft)
+    assert_eq(plain.metadata.title, "Plain")
+    assert_eq(plain.metadata.search_boost, 1.0)
+    return Ok(None)
+
+
+def test_boost_accepts_zero_fractional_and_large_finite_values() -> Result[None, str]:
+    # -- Arrange --
+    cases = [("0", 0.0), ("0.4", 0.4), ("4", 4.0), ("1e100", 1e100)]
+    # -- Act & Assert --
+    for spelling, expected in cases:
+        page = parse_markdown("---\nsearch:\n  boost: " + spelling + "\n---\n# Guide")?
+        assert_eq(page.metadata.search_boost, expected)
+    return Ok(None)
+
+
+def test_invalid_headers_are_refused_with_origin() -> None:
+    # -- Arrange --
+    headers = [
+        "title: first\ntitle: second",
+        "search:\n  boost: 1\n  boost: 2",
+        "search:\n  exclude: true",
+        "search: {boost: 2}",
+        "search:\n    boost: 2",
+        "search:\n\tboost: 2",
+        "search:",
+        "search:\n  boost: -1",
+        "search:\n  boost: NaN",
+        "search:\n  boost: Infinity",
+        "search:\n  boost: 1e9999",
+        "search:\n  boost: true",
+        "search:\n  boost: \"2\"",
+        "search:\n  boost: [2]",
+        "tags: [one,]",
+        "tags: [one]]",
+        "tags: [[one]]",
+        "tags: [\"unclosed]",
+        "tags:\n  -",
+        "tags: [one]\n  - two",
+        "tags: &anchor",
+        "tags: *anchor",
+        "title: 'unclosed",
+        "title: \"unclosed",
+        "title: \"quoted\" extra",
+        "title: |\n  hidden",
+        "title: plain # unsupported comment",
+        "title:\n  nested: text",
+        "draft: yes",
+        "draft: false\n  other: true",
+        "hide: [all]",
+        "hide: [toc, toc]",
+        "normative: no",
+        "authors: a person",
+        "unknown: value",
+        "search:\n  boost: 1\n  other: 2",
+    ]
+    # -- Act & Assert --
+    for header in headers:
+        match parse_markdown("---\n" + header + "\n---\n# Guide", "refused.md", {}, [], "incan-book"):
+            Ok(_) => assert_false(true, "Unexpected acceptance: " + header)
+            Err(error) => assert_true(error.contains("refused.md"), error)
+    match parse_markdown("---\ntitle: Guide", "unclosed.md"):
+        Ok(_) => assert_false(true, "Unclosed front matter must fail")
+        Err(error) => assert_true(error.contains("unclosed front matter"))
+
+
+def test_archival_keys_require_the_declared_profile() -> None:
+    # -- Arrange --
+    source = "---\nstatus: Draft\n---\n# Guide"
+    # -- Act & Assert --
+    match parse_markdown(source, "guide.md"):
+        Ok(_) => assert_false(true, "Archival metadata needs its declared profile")
+        Err(error) => assert_true(error.contains("unsupported front matter key: status"))
+
+
+def test_sidebar_hiding_keeps_pages_in_publication_navigation_and_search() -> Result[None, str]:
+    # -- Arrange --
+    sources = [
+        DocsSource(path="14-release_notes__0_5.md", route="hidden/", section="Guide", profile="incan-book"),
+        DocsSource(
+            path="01-comparisons__javascript_typescript.md",
+            route="visible/",
+            section="Guide",
+            profile="incan-book",
+        ),
+    ]
+    config = DocsConfig(name="Guide", root="tests/fixtures/frontmatter", sources=sources)
+    # -- Act --
+    site = load_docs(config)?
+    navigation = docs_navigation(site)
+    files = docs_files(site)
+    hits = search_docs(site, "fixture")
+    # -- Assert --
+    assert_eq(len(site.pages), 2)
+    assert_eq(len(navigation.pages), 2)
+    assert_true(site.pages[0].document.metadata.hide_navigation)
+    assert_true(site.pages[0].document.metadata.hide_toc)
+    assert_eq(len(hits), 2)
+    assert_true("/hidden/" in [hit.route for hit in hits])
+    assert_true("hidden/index.html" in [file.path for file in files])
+    return Ok(None)

@@ -66,7 +66,19 @@ def publish(document, *, strict=True):
 
 An Incan consumer supplies a `MarkdownFence` containing a language name, exact source text and a structured node. The same mechanism can register diagrams, release cards, generated API fragments or domain-specific figures. A registered language with a missing rendering result fails explicitly. It does not execute submitted Incan, JavaScript or shell code.
 
-The default metadata reader deliberately accepts a small front-matter profile: `title`, `description`, inline `tags`, and `draft`. It is not a general YAML parser. Snippets must be explicitly declared as build inputs; unknown and cyclic includes fail.
+The metadata reader accepts a bounded front-matter profile, not general YAML:
+
+- `title` and `description`: plain or quoted text.
+- `tags`: an inline list or two-space-indented `- text` items.
+- `draft`: `true` or `false`; draft pages are omitted by `load_docs`.
+- `search`: one indented `boost` number, finite and nonnegative. The default is `1.0`; fractions and zero are retained.
+- `hide`: a text list containing `navigation` and/or `toc`, stored as per-page sidebar flags. These flags never remove the document from publication, global navigation or search.
+
+The `incan-book` profile additionally preserves known archival fields in `metadata.record_fields`. Text fields are `id`, `status`, `type`, `date`, `review_target`, `snapshot_date`, `scope`, and `review_after`; `normative` is a boolean; `sources`, `authors`, `audience`, `related_rfc`, `research_context`, and `related_whitepapers` are text lists. These remain structured `JsonValue` values, including date spellings as text.
+
+Duplicate or unknown keys, malformed values, deeper nesting and unsupported YAML constructs fail explicitly. Double-quoted strings use JSON escapes; single-quoted strings escape an apostrophe by doubling it. Inline comments, anchors, aliases, flow maps and block scalars are outside this profile. Comment-only lines are accepted. Sidebar rendering and search weighting are consumer responsibilities; storing these fields alone does not implement those behaviors.
+
+Snippets must be explicitly declared as build inputs; unknown and cyclic includes fail.
 
 [^scope]: See the [documentation overview](README.md) for current publication boundaries.
 

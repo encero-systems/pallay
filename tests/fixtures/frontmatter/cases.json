@@ -1,0 +1,529 @@
+[
+  {
+    "fixture": "01-comparisons__javascript_typescript.md",
+    "origin": "comparisons/javascript_typescript.md",
+    "header_sha256": "ca65fb814e501fe0b417499cf49cd10f2acca8efb51af378810004ae59d4c69b",
+    "expected": {
+      "title": "Fixture",
+      "description": "",
+      "tags": [
+        "javascript",
+        "typescript",
+        "js",
+        "ts",
+        "node",
+        "compiler contracts",
+        "rust"
+      ],
+      "draft": false,
+      "search_boost": 4,
+      "hide_navigation": false,
+      "hide_toc": false,
+      "record_fields": {}
+    }
+  },
+  {
+    "fixture": "02-comparisons__python.md",
+    "origin": "comparisons/python.md",
+    "header_sha256": "899d2b32bdf5d70985dd8fe969aa6e3fdcd8f29ed482d9c580d858a94c0282f5",
+    "expected": {
+      "title": "Fixture",
+      "description": "",
+      "tags": [
+        "python",
+        "performance",
+        "benchmarks",
+        "static typing",
+        "readable source",
+        "rust"
+      ],
+      "draft": false,
+      "search_boost": 4,
+      "hide_navigation": false,
+      "hide_toc": false,
+      "record_fields": {}
+    }
+  },
+  {
+    "fixture": "03-comparisons__rust.md",
+    "origin": "comparisons/rust.md",
+    "header_sha256": "c1c458af68801b1821ee5de644f84d4277b8ea2c3adf435995698b44317e3745",
+    "expected": {
+      "title": "Fixture",
+      "description": "",
+      "tags": [
+        "rust",
+        "ownership",
+        "cargo",
+        "rustc",
+        "readable source",
+        "application code"
+      ],
+      "draft": false,
+      "search_boost": 4,
+      "hide_navigation": false,
+      "hide_toc": false,
+      "record_fields": {}
+    }
+  },
+  {
+    "fixture": "04-contributing__explanation__duckborrowing.md",
+    "origin": "contributing/explanation/duckborrowing.md",
+    "header_sha256": "f49459a914014c10900cf332475026703d371c71cc791137da98e9eb3cfe0d61",
+    "expected": {
+      "title": "Fixture",
+      "description": "",
+      "tags": [
+        "duckborrowing",
+        "ownership planning",
+        "generated rust",
+        "borrow",
+        "move",
+        "clone"
+      ],
+      "draft": false,
+      "search_boost": 3,
+      "hide_navigation": false,
+      "hide_toc": false,
+      "record_fields": {}
+    }
+  },
+  {
+    "fixture": "05-design_records__0001_gpu_target_capability_deferred.md",
+    "origin": "design_records/0001_gpu_target_capability_deferred.md",
+    "header_sha256": "0b0992916f067021062208f922141d4a9f12d5daa2f32f380bf2fe757765926a",
+    "expected": {
+      "title": "Defer GPU target capability and graphics contracts",
+      "description": "",
+      "tags": [],
+      "draft": false,
+      "search_boost": 1,
+      "hide_navigation": false,
+      "hide_toc": false,
+      "record_fields": {
+        "id": "DD-0001",
+        "status": "Accepted",
+        "type": "design-decision",
+        "date": "2026-08-11",
+        "review_target": "v0.8 planning",
+        "sources": [
+          "RFC 092",
+          "https://github.com/encero-systems/incan/issues/1041",
+          "https://github.com/encero-systems/incan/pull/1044"
+        ]
+      }
+    }
+  },
+  {
+    "fixture": "06-design_records__0002_single_pinned_rust_version.md",
+    "origin": "design_records/0002_single_pinned_rust_version.md",
+    "header_sha256": "5d0b7bcce06c5e504304c056f1078550bce663ce5287e8eef545bce61a4ee333",
+    "expected": {
+      "title": "Pin one Rust version and one generated-project edition",
+      "description": "",
+      "tags": [],
+      "draft": false,
+      "search_boost": 1,
+      "hide_navigation": false,
+      "hide_toc": false,
+      "record_fields": {
+        "id": "DD-0002",
+        "status": "Accepted",
+        "type": "design-decision",
+        "date": "2026-08-24",
+        "review_target": "v0.7 planning",
+        "sources": [
+          "https://github.com/encero-systems/incan/issues/1168",
+          "https://github.com/encero-systems/incan/pull/1157",
+          "RFC 119"
+        ]
+      }
+    }
+  },
+  {
+    "fixture": "07-design_records__0003_replacement_program_output_contract.md",
+    "origin": "design_records/0003_replacement_program_output_contract.md",
+    "header_sha256": "e1ca9f2683c02ac03ce2a7bf2f46715587e44e21baa1c9322fdf08a39c68ebbe",
+    "expected": {
+      "title": "Deliver replacement program output during execution and bind it into the receipt",
+      "description": "",
+      "tags": [],
+      "draft": false,
+      "search_boost": 1,
+      "hide_navigation": false,
+      "hide_toc": false,
+      "record_fields": {
+        "id": "DD-0003",
+        "status": "Draft",
+        "type": "design-decision",
+        "date": "2026-09-07",
+        "review_target": "v0.6",
+        "sources": [
+          "https://github.com/encero-systems/incan/issues/1249",
+          "https://github.com/encero-systems/incan/issues/1254"
+        ]
+      }
+    }
+  },
+  {
+    "fixture": "08-design_records__TEMPLATE.md",
+    "origin": "design_records/TEMPLATE.md",
+    "header_sha256": "343b57f539eef12858d27f094eb626bafc9dd3b656f1ab62b8d037609dc22498",
+    "expected": {
+      "title": "Short decision title",
+      "description": "",
+      "tags": [],
+      "draft": false,
+      "search_boost": 1,
+      "hide_navigation": false,
+      "hide_toc": false,
+      "record_fields": {
+        "id": "DD-NNNN",
+        "status": "Draft",
+        "type": "design-decision",
+        "date": "YYYY-MM-DD",
+        "review_target": "optional release or milestone",
+        "sources": [
+          "Source reference or URL"
+        ]
+      }
+    }
+  },
+  {
+    "fixture": "09-index.md",
+    "origin": "index.md",
+    "header_sha256": "ef827f8bb31ca6ae60c6811561a501a0ca1cd5f0d7be3a61ff34d81f2581bae8",
+    "expected": {
+      "title": "Incan",
+      "description": "",
+      "tags": [
+        "programming language",
+        "compiler toolchain",
+        "readable source",
+        "native binaries",
+        "rust",
+        "python-shaped",
+        "ownership planning",
+        "duckborrowing"
+      ],
+      "draft": false,
+      "search_boost": 2,
+      "hide_navigation": false,
+      "hide_toc": true,
+      "record_fields": {}
+    }
+  },
+  {
+    "fixture": "10-project__incus.md",
+    "origin": "project/incus.md",
+    "header_sha256": "a3e8d6a0bfd47b0552ca7739ff51101aa3056350b626d64438ff9676b6d5144b",
+    "expected": {
+      "title": "Meet Incus",
+      "description": "Meet Incus, the quiet Incapunk presence hiding around the Incan documentation.",
+      "tags": [
+        "incus",
+        "incapunk",
+        "mascot",
+        "visual identity"
+      ],
+      "draft": false,
+      "search_boost": 0.4,
+      "hide_navigation": false,
+      "hide_toc": true,
+      "record_fields": {}
+    }
+  },
+  {
+    "fixture": "11-project__index.md",
+    "origin": "project/index.md",
+    "header_sha256": "bce763521be244ca0c3961a7378cb7d8f7fb56276fdbac29ce69aeef2e4c216d",
+    "expected": {
+      "title": "Project",
+      "description": "How Incan records design decisions, explores direction, and communicates delivery.",
+      "tags": [],
+      "draft": false,
+      "search_boost": 1,
+      "hide_navigation": false,
+      "hide_toc": false,
+      "record_fields": {}
+    }
+  },
+  {
+    "fixture": "12-project__v0_6_delivery.md",
+    "origin": "project/v0_6_delivery.md",
+    "header_sha256": "3ac458766938abf1d957ad7458259b5132b5478c67dfc647c3ada2df0689ba2b",
+    "expected": {
+      "title": "Fixture",
+      "description": "",
+      "tags": [
+        "roadmap",
+        "release 0.6",
+        "v0.6",
+        "in development"
+      ],
+      "draft": false,
+      "search_boost": 3,
+      "hide_navigation": false,
+      "hide_toc": false,
+      "record_fields": {}
+    }
+  },
+  {
+    "fixture": "13-release_notes__0_4.md",
+    "origin": "release_notes/0_4.md",
+    "header_sha256": "21b8593209bdff48490ab8d5e95c299a4c1ec970bb2f889267960653cdf6a1e0",
+    "expected": {
+      "title": "Fixture",
+      "description": "",
+      "tags": [
+        "release 0.4",
+        "v0.4",
+        "release notes",
+        "changelog",
+        "installer",
+        "diagnostics"
+      ],
+      "draft": false,
+      "search_boost": 2,
+      "hide_navigation": false,
+      "hide_toc": false,
+      "record_fields": {}
+    }
+  },
+  {
+    "fixture": "14-release_notes__0_5.md",
+    "origin": "release_notes/0_5.md",
+    "header_sha256": "40f1fe199bff164f87f02b1189c8d82871ab37395eca7f5c5beacc48993c6fca",
+    "expected": {
+      "title": "Fixture",
+      "description": "",
+      "tags": [
+        "release 0.5",
+        "v0.5",
+        "release notes",
+        "changelog"
+      ],
+      "draft": false,
+      "search_boost": 3,
+      "hide_navigation": true,
+      "hide_toc": true,
+      "record_fields": {}
+    }
+  },
+  {
+    "fixture": "15-release_notes__0_6.md",
+    "origin": "release_notes/0_6.md",
+    "header_sha256": "977e0122e7709e73f7e088e20d0f1d9f1c61baf1b5ae25030cee9349138c56fb",
+    "expected": {
+      "title": "Fixture",
+      "description": "",
+      "tags": [
+        "release 0.6",
+        "v0.6",
+        "release notes",
+        "changelog",
+        "in development"
+      ],
+      "draft": false,
+      "search_boost": 3,
+      "hide_navigation": false,
+      "hide_toc": false,
+      "record_fields": {}
+    }
+  },
+  {
+    "fixture": "16-release_notes__index.md",
+    "origin": "release_notes/index.md",
+    "header_sha256": "ec3c908dceb4b833cc1ff3f18c3b300f3a08c54fa1a21130b42410ce65903177",
+    "expected": {
+      "title": "Fixture",
+      "description": "",
+      "tags": [
+        "release notes",
+        "changelog",
+        "releases",
+        "versioning"
+      ],
+      "draft": false,
+      "search_boost": 3,
+      "hide_navigation": false,
+      "hide_toc": false,
+      "record_fields": {}
+    }
+  },
+  {
+    "fixture": "17-tooling__explanation__oven_alpha.md",
+    "origin": "tooling/explanation/oven_alpha.md",
+    "header_sha256": "3635708490ea75e371c0aabef56abe846d302db657ea05466f420229b14ee4d9",
+    "expected": {
+      "title": "Oven Alpha",
+      "description": "",
+      "tags": [],
+      "draft": false,
+      "search_boost": 1,
+      "hide_navigation": true,
+      "hide_toc": true,
+      "record_fields": {}
+    }
+  },
+  {
+    "fixture": "18-tooling__explanation__oven_ecosystem.md",
+    "origin": "tooling/explanation/oven_ecosystem.md",
+    "header_sha256": "90d2823c161421fe3d7d2a93bacc053b5c091c49cce7874e381ac9ff72852e3c",
+    "expected": {
+      "title": "The Oven ecosystem",
+      "description": "",
+      "tags": [],
+      "draft": false,
+      "search_boost": 1,
+      "hide_navigation": false,
+      "hide_toc": true,
+      "record_fields": {}
+    }
+  },
+  {
+    "fixture": "19-whitepapers__incan_ecosystem_north_star.md",
+    "origin": "whitepapers/incan_ecosystem_north_star.md",
+    "header_sha256": "b3e8a854e6aab7b8c1addf9f234c89246051b87020fc174ef8d12c90ddd5fa7d",
+    "expected": {
+      "title": "Incan ecosystem north star",
+      "description": "",
+      "tags": [],
+      "draft": false,
+      "search_boost": 1,
+      "hide_navigation": false,
+      "hide_toc": false,
+      "record_fields": {
+        "status": "Snapshot",
+        "snapshot_date": "2026-04-26",
+        "authors": [
+          "Danny Meijer"
+        ],
+        "audience": [
+          "Incan language and tooling contributors",
+          "Package, registry, IDE, and agent-tooling designers"
+        ],
+        "scope": "Directional architecture for project lifecycle, package use, tooling, policy, registry discovery, and AI assets.",
+        "normative": false,
+        "related_rfc": [
+          "RFC 074",
+          "RFC 075",
+          "RFC 076",
+          "RFC 077",
+          "RFC 078",
+          "RFC 079",
+          "RFC 080"
+        ],
+        "research_context": [
+          "Spring Boot starters and auto-configuration",
+          "npm init, npm scripts, package lockfiles, and trusted publishing",
+          "PyPI metadata, trusted publishing, and attestations",
+          "Hatch project-management workflows",
+          "Cargo and uv workspace/tool execution models",
+          "Hugging Face model cards and Ollama Modelfiles"
+        ],
+        "review_after": "2026-06-30"
+      }
+    }
+  },
+  {
+    "fixture": "20-whitepapers__incan_oven_positioning.md",
+    "origin": "whitepapers/incan_oven_positioning.md",
+    "header_sha256": "4d57d8f82b201bae6c3f28b28013fccca6b2d70d7268b90f47445c0b4c375323",
+    "expected": {
+      "title": "A Cargo-free toolchain for Incan and Rust",
+      "description": "",
+      "tags": [],
+      "draft": false,
+      "search_boost": 1,
+      "hide_navigation": false,
+      "hide_toc": false,
+      "record_fields": {
+        "status": "Draft positioning paper",
+        "snapshot_date": "2026-07-24",
+        "authors": [
+          "Danny Meijer"
+        ],
+        "audience": [
+          "Incan contributors and prospective collaborators",
+          "Rust developers evaluating Incan"
+        ],
+        "scope": "Product positioning and directional architecture for a unified, interactive-first Incan and Rust toolchain.",
+        "normative": false,
+        "related_rfc": [
+          "RFC 020",
+          "RFC 034",
+          "RFC 073",
+          "RFC 079",
+          "RFC 112",
+          "RFC 114",
+          "RFC 116"
+        ],
+        "research_context": [
+          "Cargo package, build-script, and workspace model",
+          "Bazel and Buck explicit action-graph and cache-identity models",
+          "Nix provenance and reproducibility model"
+        ],
+        "related_whitepapers": [
+          "Incan ecosystem north star"
+        ],
+        "review_after": "After Incan 0.5"
+      }
+    }
+  },
+  {
+    "fixture": "21-whitepapers__incan_pub_ship_the_loaf.md",
+    "origin": "whitepapers/incan_pub_ship_the_loaf.md",
+    "header_sha256": "8ee54ad4569a48dd2bc32e13302dcf02b3c00b75059572c85672e881b94a25f6",
+    "expected": {
+      "title": "Ship the loaf, not the recipe: why Incan and Rust need incan.pub",
+      "description": "",
+      "tags": [],
+      "draft": false,
+      "search_boost": 1,
+      "hide_navigation": false,
+      "hide_toc": false,
+      "record_fields": {
+        "status": "Draft positioning paper",
+        "snapshot_date": "2026-09-09",
+        "authors": [
+          "Danny Meijer"
+        ],
+        "audience": [
+          "Rust developers evaluating Incan, including those who think crates.io already solved this",
+          "Registry, packaging, and supply-chain practitioners",
+          "Incan contributors and prospective collaborators"
+        ],
+        "scope": "Product positioning for incan.pub as a compiled, attested distribution tier for Oven-built projects, and the measured cost of Rust's source-only model that motivates it.",
+        "normative": false,
+        "related_rfc": [
+          "RFC 034 (superseded by RFC 125)",
+          "RFC 079",
+          "RFC 117",
+          "RFC 118",
+          "RFC 119",
+          "RFC 123",
+          "RFC 124",
+          "RFC 125"
+        ],
+        "research_context": [
+          "Cargo's sparse index, lockfile, and feature-unification model",
+          "uv's registry client, content-addressed cache, and universal lockfile",
+          "npm's content-addressed cache, lockfile history, scopes, and Sigstore provenance",
+          "Maven Central, PyPI wheels, Nix binary caches, and Homebrew bottles as compiled-distribution precedents",
+          "Cold-build measurements of tokio, axum, DataFusion, and the Incan compiler on two hosts",
+          "Cargo issues #1139, #1997, #4436, #5931 and the 2026 Cargo cross-workspace cache project goal",
+          "Rust internals threads on precompiled dependencies (2021) and precompiled artifact support (2025)",
+          "The serde_derive precompiled-binary episode (July to August 2023) and the watt project",
+          "Conan's package_id binary model, crate2nix, sccache, cargo-binstall, and the warg registry",
+          "crABI, the rlib-stabilisation pre-RFC, and the rustc reproducible-builds tracking issue"
+        ],
+        "related_whitepapers": [
+          "A Cargo-free toolchain for Incan and Rust",
+          "Incan ecosystem north star"
+        ],
+        "review_after": "When a compiled-artifact tier ships in any Rust-ecosystem registry, or when Cargo's cross-workspace cache gains a remote tier"
+      }
+    }
+  }
+]

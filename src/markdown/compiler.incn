@@ -1,7 +1,8 @@
 """CommonMark/GFM mechanism with Incan-owned extension and document policy."""
 from rust::markdown import to_html_with_options, Options
 from document.tree import DocumentNode, content, element, parse_template, validate_tree
-from markdown.records import MarkdownFence, MarkdownFragment, MarkdownFrontmatter, MarkdownHeading, MarkdownMetadata, MarkdownPage
+from markdown.records import MarkdownFence, MarkdownFragment, MarkdownHeading, MarkdownPage
+pub from markdown.frontmatter import frontmatter
 from markdown.highlight import highlight_nodes
 from markdown.book import BookBlock, book_start, book_block
 
@@ -31,52 +32,12 @@ pub def slug(value: str) -> str:
     return result
 
 
+
 def unquote(value: str) -> str:
     stripped = value.strip()
     if len(stripped) >= 2 and ((stripped.startswith('"') and stripped.endswith('"')) or (stripped.startswith("'") and stripped.endswith("'"))):
         return stripped[1:-1]
     return stripped
-
-
-pub def frontmatter(source: str, origin: str) -> Result[MarkdownFrontmatter, str]:
-    mut body = source.replace("\r\n", "\n").replace("\r", "\n")
-    mut metadata = MarkdownMetadata()
-    lines = body.split("\n")
-    if len(lines) == 0 or lines[0] != "---":
-        return Ok(MarkdownFrontmatter(body=body,metadata=metadata))
-    mut end = 1
-    mut seen: list[str] = []
-    while end < len(lines) and lines[end] != "---":
-        line = lines[end].strip()
-        if line != "" and not line.startswith("#"):
-            parts = line.split(":")
-            if len(parts) < 2:
-                return Err(origin+": front matter requires key: value at line "+str(end+1))
-            key = parts[0].strip()
-            value = ":".join(parts[1:]).strip()
-            if key in seen:
-                return Err(origin+": duplicate front matter key: "+key)
-            seen.append(key)
-            if key == "title":
-                metadata.title = unquote(value)
-            elif key == "description":
-                metadata.description = unquote(value)
-            elif key == "draft":
-                if value not in ["true","false"]:
-                    return Err(origin+": draft must be true or false")
-                metadata.draft = value == "true"
-            elif key == "tags":
-                if not value.startswith("[") or not value.endswith("]"):
-                    return Err(origin+": tags currently use an inline list: [one, two]")
-                for tag in value[1:-1].split(","):
-                    if tag.strip() != "":
-                        metadata.tags.append(unquote(tag))
-            else:
-                return Err(origin+": unsupported front matter key: "+key)
-        end += 1
-    if end == len(lines):
-        return Err(origin+": unclosed front matter")
-    return Ok(MarkdownFrontmatter(body="\n".join(lines[end+1:]),metadata=metadata))
 
 
 def standard(source: str, origin: str) -> Result[list[DocumentNode], str]:
@@ -324,7 +285,7 @@ def annotate(node: DocumentNode, ids: Dict[str, int]) -> Tuple[DocumentNode, lis
 pub def parse_markdown(source: str, origin: str = "Markdown", snippets: Dict[str, str] = {}, fences: list[MarkdownFence] = [], profile: str = "") -> Result[MarkdownPage, str]:
     if profile not in ["", "incan-book"]:
         return Err(origin+": unknown Markdown profile: "+profile)
-    header = frontmatter(source,origin)?
+    header = frontmatter(source,origin,profile)?
     parsed = fragment(header.body,origin,snippets,fences,[],0,profile)?
     root, headings, _ = annotate(highlight_nodes(element("article",{"class":"markdown"},parsed.nodes)),{})
     errors = validate_tree(root,origin)
