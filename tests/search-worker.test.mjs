@@ -6,7 +6,7 @@ import {createHash,webcrypto} from 'node:crypto';
 import {createRequire} from 'node:module';
 const {JSDOM}=createRequire(import.meta.url)(process.env.PALLAY_JSDOM_PATH || 'jsdom');
 const read=name=>readFile(new URL('../src/targets/mechanisms/'+name+'.js',import.meta.url),'utf8');
-const [runtime,selection,session,client,workerSource]=await Promise.all(['search','search-selection','search-session','search-client','search-worker'].map(read));
+const [runtime,selection,session,client,workerSource,activityRuntime]=await Promise.all(['search','search-selection','search-session','search-client','search-worker','component-activity'].map(read));
 const tables=JSON.parse(await readFile(new URL('../src/markdown/search-unicode.json',import.meta.url),'utf8'));
 const identity='unicode16-nfd-fold-nfd-v1:'+JSON.parse(await readFile(new URL('../tools/unicode/provenance.json',import.meta.url),'utf8')).tableSha256;
 const hash=bytes=>'sha256:'+createHash('sha256').update(bytes).digest('hex');
@@ -29,13 +29,13 @@ test('shared native/browser lifecycle fixtures coalesce without stale outcomes',
  assert.equal(api.start('',200).phase,'unavailable');assert.equal(api.start('current',0).phase,'unavailable');
 });
 
-test('worker verifies exact bytes and uses all 20 shared evaluator cases',async()=>{
+test('worker verifies exact bytes and uses all shared evaluator cases',async()=>{
  const fixtures=JSON.parse(await readFile(new URL('./fixtures/search/parity.json',import.meta.url),'utf8'));
  for(const fixture of fixtures){
   const h=harness(fixture.plan);h.send(h.message);await waitFor(()=>h.messages.length);
   if(h.messages[0].kind==='failed'){assert.equal(fixture.status,'unavailable',fixture.name);continue;}
   assert.equal(h.messages[0].kind,'ready');h.send({...h.message,kind:'query',revision:1,query:fixture.query});
-  assert.deepEqual(h.messages[1].outcome,{status:fixture.status,hits:fixture.hits},fixture.name);
+  assert.deepEqual(h.messages[1].outcome,{status:fixture.status,hits:fixture.hits,total:fixture.total},fixture.name);
   assert.deepEqual(h.fetched,['https://example.test/corpus/search-plan.json']);
  }
 });
@@ -48,15 +48,37 @@ test('worker refuses mismatched bytes, unsupported identity, fetch failure and m
  const other=harness(plan);other.send({...other.message,plan:'https://evil.test/corpus/search-plan.json'});await waitFor(()=>other.messages.length);assert.equal(other.messages[0].kind,'failed');assert.equal(other.fetched.length,0);
 });
 
-function page({blocked=false,auto=false,arrange=null}={}){
- const config=bootstrap(plan),html='<form><label for="query">Search</label><input id="query" disabled><button disabled>Search</button></form><p id="status">Browse</p><span id="count"></span><ul id="results"><li><a href="/corpus/guide to oven/#build">Browse heading</a></li></ul>'+(auto?'<script type="application/json" id="pallay-search-bootstrap">'+JSON.stringify(config)+'</script>':'');
+function page({blocked=false,auto=false,arrange=null,activity=false}={}){
+ const config=bootstrap(plan),observations=[];
+ if(activity)config.activity={declaration:{component:'docs.search',kind:'search',contents:['oven']},contents:[{route:'/corpus/guide to oven/',content:'oven'}]};
+ const html='<form><label for="query">Search</label><input id="query" disabled><button disabled>Search</button></form><p id="status">Browse</p><span id="count"></span><ul id="results"><li><a href="/corpus/guide to oven/#build">Browse heading</a></li></ul>'+(auto?'<script type="application/json" id="pallay-search-bootstrap">'+JSON.stringify(config)+'</script>':'');
  const dom=new JSDOM(html,{url:'https://example.test/corpus/search/?q=STRASSE',runScripts:'outside-only'}),requests=[],workers=[];
  class Worker{constructor(url){if(blocked)throw Error('CSP denies worker');this.url=url;this.listeners={};this.terminated=false;workers.push(this);}addEventListener(kind,fn){this.listeners[kind]=fn;}postMessage(message){requests.push(clean(message));}terminate(){this.terminated=true;}emit(value){this.listeners.message({data:value});}error(){this.listeners.error({});}}
- dom.window.Worker=Worker;if(arrange)arrange(dom.window.document);dom.window.eval(selection);dom.window.eval(session);dom.window.eval(client);
- const document=dom.window.document,mounted=auto?null:dom.window.PallayStaticSearch.mount(config,document),worker=workers[0];
+ dom.window.Worker=Worker;if(arrange)arrange(dom.window.document);dom.window.eval(selection);dom.window.eval(session);dom.window.eval(activityRuntime);dom.window.eval(client);
+ const options={activity:{enabled:activity,context:{site:'incan.io',route:'/docs/search/',publication:'sha256:'+'a'.repeat(64)},observe:e=>observations.push(clean(e))}};
+ const document=dom.window.document,mounted=auto?null:dom.window.PallayStaticSearch.mount(config,document,null,options),worker=workers[0];
  const reply=(kind,extra={})=>worker.emit({schema:config.protocol,generation:requests[0].generation,digest:config.digest,kind,...extra});
- return {dom,document,mounted,worker,requests,reply,config};
+ return {dom,document,mounted,worker,requests,reply,config,observations};
 }
+
+test('actual shared binding emits current counts and declared activation, never input or hit text',async()=>{
+ const p=page({activity:true}),input=p.document.getElementById('query');
+ input.value='PRIVATE QUERY marker';input.dispatchEvent(new p.dom.window.Event('input'));p.reply('ready');
+ const revision=p.requests.at(-1).revision;
+ p.reply('result',{revision,outcome:{status:'results',total:7,hits:[{route:'/corpus/guide to oven/',title:'PRIVATE TITLE marker',excerpt:'PRIVATE EXCERPT marker',score:1}]}});
+ const link=p.document.querySelector('#results a');link.addEventListener('click',event=>event.preventDefault());
+ link.focus();link.click();p.reply('result',{revision,outcome:{status:'empty',hits:[],total:0}});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(p.observations.map(x=>[x.outcome,x.displayedCount,x.totalCount,x.content]),[['results',1,7,null],['activated',null,null,'oven']]);
+ assert.ok(!JSON.stringify(p.observations).includes('PRIVATE'));assert.ok(!JSON.stringify(p.observations).includes('guide to oven'));
+ input.value='another';input.dispatchEvent(new p.dom.window.Event('input'));link.click();await new Promise(resolve=>setImmediate(resolve));assert.equal(p.observations.length,2,'detached stale links are not observed');
+ p.dom.window.close();
+});
+
+test('auto mounting never enables a declared observer implicitly',async()=>{
+ const p=page({auto:true,activity:true});p.reply('ready');p.reply('result',{revision:p.requests.at(-1).revision,outcome:{status:'empty',hits:[],total:0}});
+ await new Promise(resolve=>setImmediate(resolve));assert.deepEqual(p.observations,[]);p.dom.window.close();
+});
 
 test('preparation is asynchronous, keeps browse links, coalesces input, and retains ordinary navigation',()=>{
  const {dom,document,mounted,worker,requests,reply}=page();const input=document.getElementById('query'),fallback=document.querySelector('#results a');

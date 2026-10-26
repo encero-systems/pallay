@@ -1,0 +1,94 @@
+"""Minimized projections of accepted search completions and declared result links."""
+
+from weave.contracts import ActivityContext
+from weave.component_activity import ComponentActivity, ComponentKind, ComponentObservation, ComponentOutcome, observe_component, validate_component_activity, component_activity_json
+from markdown.search import SearchPlan, SearchOutcome, SearchStatus, valid_search_route
+from markdown.search_session import SearchSession, SearchEvent, SearchEventKind, SearchPhase, advance_search_session
+from targets.web import quote
+
+
+pub model SearchActivityContent:
+    """An admitted corpus route maps to an authored identity; routes are not emitted."""
+    pub route: str
+    pub content: str
+
+
+pub model SearchActivity:
+    """Optional component declaration; enablement and context remain host-owned."""
+    pub declaration: ComponentActivity
+    pub contents: list[SearchActivityContent] = []
+
+
+pub def validate_search_activity(activity: SearchActivity, plan: SearchPlan) -> bool:
+    """Require every content mapping to name a unique admitted corpus route."""
+    if activity.declaration.kind != ComponentKind.Search or not validate_component_activity(activity.declaration):
+        return false
+    if len(activity.contents) > 10000:
+        return false
+    mut routes: list[str] = []
+    admitted = [entry.route for entry in plan.entries]
+    for binding in activity.contents:
+        if not valid_search_route(binding.route) or binding.route not in admitted or binding.route in routes:
+            return false
+        if binding.content not in activity.declaration.contents:
+            return false
+        routes.append(binding.route)
+    return true
+
+
+pub def observe_search_completion(context: ActivityContext, activity: ComponentActivity,
+    state: SearchSession, event: SearchEvent, result_limit: int) -> Result[Option[ComponentObservation], str]:
+    """Emit once for a current completion; no query or result text escapes.
+
+    Worker failure and overlong input yield unknown counts, never empty searches.
+    Ready/idle/render/stale/duplicate notifications produce no observation.
+    """
+    if activity.kind != ComponentKind.Search:
+        return Err("Search observation requires a search component")
+    if result_limit < 0 or result_limit > 10000:
+        return Err("Invalid search display limit")
+    if event.generation != state.generation or state.phase == SearchPhase.Disposed or state.phase == SearchPhase.Unavailable:
+        return Ok(None)
+    next = advance_search_session(state, event)
+    mut accepted = false
+    if event.kind == SearchEventKind.Result:
+        accepted = state.phase == SearchPhase.Ready and state.busy and event.revision == state.sent_revision and event.revision == state.revision
+    elif event.kind == SearchEventKind.Failed:
+        accepted = next.phase == SearchPhase.Unavailable
+    elif event.kind == SearchEventKind.Query:
+        accepted = next.outcome.status == SearchStatus.Invalid
+    if not accepted:
+        return Ok(None)
+    match next.outcome.status:
+        SearchStatus.Results => return Ok(Some(observe_component(context, activity, ComponentOutcome.Results, displayed_count=Some(len(next.outcome.hits)), total_count=next.outcome.total)?))
+        SearchStatus.Empty =>
+            match next.outcome.total:
+                Some(total) =>
+                    if result_limit > 0 and total != 0:
+                        return Err("Empty displayed result contradicts the exact total")
+                None => pass
+            return Ok(Some(observe_component(context, activity, ComponentOutcome.Empty, displayed_count=Some(0), total_count=next.outcome.total)?))
+        SearchStatus.Invalid => return Ok(Some(observe_component(context, activity, ComponentOutcome.Invalid)?))
+        SearchStatus.Unavailable => return Ok(Some(observe_component(context, activity, ComponentOutcome.Unavailable)?))
+        SearchStatus.Idle => return Ok(None)
+
+
+pub def observe_search_selection(context: ActivityContext, activity: SearchActivity,
+    current: SearchOutcome, route: str) -> Result[Option[ComponentObservation], str]:
+    """Focus is not activation; caller invokes this only for an activated current link."""
+    if activity.declaration.kind != ComponentKind.Search or current.status != SearchStatus.Results:
+        return Ok(None)
+    if route not in [hit.route for hit in current.hits]:
+        return Ok(None)
+    for binding in activity.contents:
+        if binding.route == route:
+            return Ok(Some(observe_component(context, activity.declaration, ComponentOutcome.Activated, content=Some(binding.content))?))
+    return Ok(None)
+
+
+pub def search_activity_json(activity: SearchActivity) -> str:
+    """Only declared route-to-identity mappings, not result data or browser context."""
+    return "{\"declaration\":" + component_activity_json(activity.declaration) + ",\"contents\":[" + ",".join([
+        "{\"route\":" + quote(binding.route) + ",\"content\":" + quote(binding.content) + "}"
+        for binding in activity.contents
+    ]) + "]}"

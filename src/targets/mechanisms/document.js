@@ -282,5 +282,6 @@
   const mountInspectors=()=>{for(const spec of plan.inspectors||[])mountInspector(spec);};
   document.addEventListener('pallay:fragment',mountInspectors);
   mountInspectors();localize(document);
-  window.PallayDocument={plan,views:mounted,localize,reduceView,mountInspector};
+  window.PallayDocument={plan,views:mounted,localize,reduceView,mountInspector,
+    observeActivity:options=>window.PallayComponentActivity?.mountDocument(plan,document,options) ?? null};
 })();

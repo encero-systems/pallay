@@ -59,6 +59,8 @@ pub model SearchOutcome:
 
     pub status: SearchStatus
     pub hits: list[DocsSearchHit] = []
+    # Matching entries before limiting; None preserves unevaluated or older outcomes.
+    pub total: Option[int] = None
 
 
 pub model SearchSelection:
@@ -187,6 +189,7 @@ pub model PreparedSearch:
                     return SearchOutcome(status=SearchStatus.Unavailable)
                 candidates.append(SearchCandidate(index=index, score=weighted))
             index += 1
+        total = len(candidates)
         mut hits: list[DocsSearchHit] = []
         while len(candidates) > 0 and len(hits) < plan.limit:
             mut best = 0
@@ -220,8 +223,8 @@ pub model PreparedSearch:
             )
             candidates = candidates[0:best] + candidates[best + 1:]
         if len(hits) == 0:
-            return SearchOutcome(status=SearchStatus.Empty)
-        return SearchOutcome(status=SearchStatus.Results, hits=hits)
+            return SearchOutcome(status=SearchStatus.Empty, total=Some(total))
+        return SearchOutcome(status=SearchStatus.Results, hits=hits, total=Some(total))
 
 
 model SearchCandidate:

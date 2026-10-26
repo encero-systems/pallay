@@ -34,7 +34,7 @@ test('closed selection transitions never invent routes',()=>{
 
 test('shared native/browser expected fixtures',async()=>{
  const fixtures=JSON.parse(await readFile(new URL('./fixtures/search/parity.json',import.meta.url),'utf8'));
- for(const fixture of fixtures) assert.deepEqual(clean(api.evaluate(fixture.plan,fixture.query)),{status:fixture.status,hits:fixture.hits},fixture.name);
+ for(const fixture of fixtures) assert.deepEqual(clean(api.evaluate(fixture.plan,fixture.query)),{status:fixture.status,hits:fixture.hits,total:fixture.total},fixture.name);
 });
 
 test('malformed policies, routes and identities fail closed',()=>{
@@ -101,7 +101,7 @@ test('non-root publication binds initial query and retains prefixed link targets
 
 test('prepared evaluator snapshots corpus once and preserves every expected result',async()=>{
  const fixtures=JSON.parse(await readFile(new URL('./fixtures/search/parity.json',import.meta.url),'utf8'));
- for(const fixture of fixtures){const prepared=api.prepare(fixture.plan);assert.deepEqual(clean(api.evaluatePrepared(prepared,fixture.query)),{status:fixture.status,hits:fixture.hits},fixture.name);}
+ for(const fixture of fixtures){const prepared=api.prepare(fixture.plan);assert.deepEqual(clean(api.evaluatePrepared(prepared,fixture.query)),{status:fixture.status,hits:fixture.hits,total:fixture.total},fixture.name);}
  const p=plan([entry('/safe/','Test','test')]),prepared=api.prepare(p);
  p.entries[0].route='//unsafe/';p.entries[0].text='changed';p.entries[0].title='Changed';p.weights.title=999;p.limit=0;
  Object.defineProperty(p,'entries',{get(){throw Error('Corpus must never be reread');}});

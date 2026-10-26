@@ -7,6 +7,7 @@ from markdown.search import SearchPlan, SearchBindings, search_plan_json, valid_
 from markdown.search_session import search_bootstrap_json
 from targets.search_runtime import search_runtime, search_client, search_worker
 from targets.web import escape
+from markdown.search_activity import SearchActivity, validate_search_activity, search_activity_json
 
 
 pub model StaticSearch:
@@ -15,6 +16,7 @@ pub model StaticSearch:
     pub plan: SearchPlan
     pub base: str
     pub bindings: SearchBindings = SearchBindings()
+    pub activity: Option[SearchActivity] = None
 
 
 pub def docs_search_body(site: DocsSite, bindings: SearchBindings = SearchBindings()) -> DocumentNode:
@@ -77,6 +79,11 @@ pub def overlapping_bindings(node: DocumentNode, identities: list[str], ancestor
 pub def validate_static_search(search: StaticSearch, body: DocumentNode) -> list[str]:
     """Check component policy and exact binding nodes before trusted resource lowering."""
     mut errors: list[str] = []
+    match search.activity:
+        Some(activity) =>
+            if not validate_search_activity(activity, search.plan):
+                errors.append("Static search activity requires declared identities from the admitted corpus")
+        None => pass
     if not valid_search_plan(search.plan):
         errors.append("Static search requires a supported, valid ranked-search plan")
     if not valid_search_route(search.base) or not search.base.endswith("/") or search.base.contains(".."):
@@ -102,11 +109,15 @@ pub def validate_static_search(search: StaticSearch, body: DocumentNode) -> list
 
 pub def static_search_resources(search: StaticSearch) -> str:
     """Lower only a validated shared component; executable author markup remains forbidden."""
-    return "<script type=\"application/json\" id=\"pallay-search-bootstrap\">" + search_bootstrap_json(
+    mut bootstrap = search_bootstrap_json(
         search.plan,
         search.base,
         search.bindings,
-    ) + "</script><script src=\"" + escape(search.base + "search-client.js") + "\" defer></script>"
+    )
+    match search.activity:
+        Some(activity) => bootstrap = bootstrap[:-1] + ",\"activity\":" + search_activity_json(activity) + "}"
+        None => pass
+    return "<script type=\"application/json\" id=\"pallay-search-bootstrap\">" + bootstrap + "</script><script src=\"" + escape(search.base + "search-client.js") + "\" defer></script>"
 
 
 pub def static_search_files(search: StaticSearch) -> list[GeneratedFile]:

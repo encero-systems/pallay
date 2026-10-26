@@ -195,6 +195,9 @@ pub from weave.contracts import (
 )
 pub from weave.compiler import validate, initial_state, reduce, evaluate
 pub from weave.activity import validate_activities, validate_activity_context, observe_activity, activity_stage_name
+pub from weave.component_activity import ComponentKind, ComponentOutcome, ComponentActivity, ComponentObservation, validate_component_activity, observe_component, component_observation_json
+pub from markdown.search_activity import SearchActivity, SearchActivityContent, validate_search_activity, observe_search_completion, observe_search_selection
+pub from document.activity import DocumentActivity, DocumentActivityBinding, validate_document_activity
 pub from targets.web import WebOutput, lower_web, plan_json, reference_trace
 pub from targets.publication import BuildInput, BuildIdentity, publish_web, digest_text
 

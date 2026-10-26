@@ -1,0 +1,22 @@
+[
+  {
+    "name": "ampersand",
+    "route": "/a&b/",
+    "expected": "{\"schema\":\"pallay.component-observation.v1\",\"site\":\"incan.io\",\"route\":\"/a\\u0026b/\",\"publication\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"component\":\"doc\",\"kind\":\"document\",\"stage\":\"presented\",\"outcome\":\"presented\",\"displayedCount\":null,\"totalCount\":null,\"content\":\"testing\"}"
+  },
+  {
+    "name": "html-delimiters",
+    "route": "/a<b>/",
+    "expected": "{\"schema\":\"pallay.component-observation.v1\",\"site\":\"incan.io\",\"route\":\"/a\\u003cb\\u003e/\",\"publication\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"component\":\"doc\",\"kind\":\"document\",\"stage\":\"presented\",\"outcome\":\"presented\",\"displayedCount\":null,\"totalCount\":null,\"content\":\"testing\"}"
+  },
+  {
+    "name": "unicode",
+    "route": "/café/λ/🦙/",
+    "expected": "{\"schema\":\"pallay.component-observation.v1\",\"site\":\"incan.io\",\"route\":\"/café/λ/🦙/\",\"publication\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"component\":\"doc\",\"kind\":\"document\",\"stage\":\"presented\",\"outcome\":\"presented\",\"displayedCount\":null,\"totalCount\":null,\"content\":\"testing\"}"
+  },
+  {
+    "name": "control-escapes",
+    "route": "/control/\b\f\u0001\"/",
+    "expected": "{\"schema\":\"pallay.component-observation.v1\",\"site\":\"incan.io\",\"route\":\"/control/\\b\\f\\u0001\\\"/\",\"publication\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"component\":\"doc\",\"kind\":\"document\",\"stage\":\"presented\",\"outcome\":\"presented\",\"displayedCount\":null,\"totalCount\":null,\"content\":\"testing\"}"
+  }
+]
