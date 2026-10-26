@@ -30,3 +30,8 @@ A bounded local observer may consume these records without an Analytics service.
 ## Evidence boundary
 
 Native tests and shared host tests exercise the same independently written summary cases. Host tests additionally exercise actual generated search bindings, stale results, ordinary link activation and disabled auto-mounting. Until the native gate and actual consumer browser gate run, those are prepared tests and host evidence only. Catalog component wiring, real website capture, the Encero adapter and the controlled-local Analytics report are separate acceptance steps; this contract alone does not establish them.
+
+Document and search targets may carry the same component mechanism. Its initializer
+reuses the compatible version already loaded, including the document controller
+registry. Loading either target again therefore preserves cleanup: a disabled
+remount removes the existing observer, and an enabled remount replaces it.

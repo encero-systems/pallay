@@ -65,11 +65,6 @@ pub def tags_with_id(node: DocumentNode, id: str) -> list[str]:
 pub def overlapping_bindings(node: DocumentNode, identities: list[str], ancestor: str = "") -> list[str]:
     """Find bound descendants that another binding's content replacement would remove."""
     mut errors: list[str] = []
-    match search.activity:
-        Some(activity) =>
-            if not validate_search_activity(activity, search.plan):
-                errors.append("Static search activity requires declared identities from the admitted corpus")
-        None => pass
     mut enclosing = ancestor
     identity = node.attributes.get("id").unwrap_or("")
     if identity in identities:
@@ -84,6 +79,11 @@ pub def overlapping_bindings(node: DocumentNode, identities: list[str], ancestor
 pub def validate_static_search(search: StaticSearch, body: DocumentNode) -> list[str]:
     """Check component policy and exact binding nodes before trusted resource lowering."""
     mut errors: list[str] = []
+    match search.activity:
+        Some(activity) =>
+            if not validate_search_activity(activity, search.plan):
+                errors.append("Static search activity requires declared identities from the admitted corpus")
+        None => pass
     if not valid_search_plan(search.plan):
         errors.append("Static search requires a supported, valid ranked-search plan")
     if not valid_search_route(search.base) or not search.base.endswith("/") or search.base.contains(".."):

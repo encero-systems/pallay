@@ -8,7 +8,9 @@ from pub::pallay import (
     SearchEvent, SearchEventKind, SearchOutcome, SearchStatus,
     start_search_session, advance_search_session, observe_search_completion,
     DocumentPage, DocumentActivity, DocumentActivityBinding, element, content,
-    validate_document_activity, lower_document,
+    validate_document_activity, lower_document, validate_document,
+    StaticSearch, SearchBindings, SearchActivity, SearchActivityContent,
+    SearchDocument, DocsSite, DocsConfig, docs_search_plan,
 )
 
 
@@ -164,4 +166,28 @@ def test_document_bindings_validate_before_lowering() -> Result[None, str]:
     invalid = DocumentActivity(declaration=declaration, presented=[],
         activations=[DocumentActivityBinding(node="guide", content="example")])
     assert len(validate_document_activity(invalid, body)) > 0
+    return Ok(None)
+
+
+def test_search_activity_lowering_validates_the_admitted_corpus() -> Result[None, str]:
+    """Public lowering accepts declared routes and refuses a missing corpus identity."""
+    # -- Arrange --
+    mut plan = docs_search_plan(DocsSite(config=DocsConfig(name="Docs", root="unused", sources=[]), pages=[]))
+    plan.entries.append(SearchDocument(route="/guide/", title="Testing", text="Tests"))
+    bindings = SearchBindings(input="query", results="results", status="status", count="count")
+    activity = SearchActivity(declaration=ComponentActivity(id="docs.search", kind=ComponentKind.Search, contents=["testing"]),
+        contents=[SearchActivityContent(route="/guide/", content="testing")])
+    search = StaticSearch(plan=plan, base="/corpus/", bindings=bindings, activity=Some(activity))
+    body = element("main", {}, [element("input", {"id": "query"}, []), element("ul", {"id": "results"}, []),
+        element("p", {"id": "status"}, []), element("span", {"id": "count"}, [])])
+    page = DocumentPage(title="Search", body=body, searches=[search])
+    # -- Act & Assert --
+    assert len(validate_document(page)) == 0
+    assert lower_document(page)?.contains("docs.search")
+    missing = SearchActivity(declaration=activity.declaration, contents=[SearchActivityContent(route="/missing/", content="testing")])
+    invalid = DocumentPage(title="Search", body=body, searches=[StaticSearch(plan=plan, base="/corpus/", bindings=bindings, activity=Some(missing))])
+    assert len(validate_document(invalid)) > 0
+    match lower_document(invalid):
+        Err(_) => pass
+        Ok(_) => return Err("Unknown corpus activity route lowered")
     return Ok(None)

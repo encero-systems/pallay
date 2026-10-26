@@ -86,3 +86,32 @@ test('disabled document remount removes an earlier enabled observer',async()=>{
  api.mountDocument(plan,dom.window.document,{activity:{enabled:true,context,observe:x=>seen.push(x)}});dom.window.document.getElementById('go').click();await flush();assert.equal(seen.length,1);
  api.mountDocument(plan,dom.window.document,{activity:{enabled:false}});dom.window.document.getElementById('go').click();await flush();assert.equal(seen.length,1);dom.window.close();
 });
+
+async function embedded(name,fn){
+ const carrier=await readFile(new URL('../src/targets/'+name+'.incn',import.meta.url),'utf8');
+ const body=carrier.slice(carrier.indexOf('pub def '+fn+'('));
+ const expression=body.split('\n').find(line=>line.startsWith('    return ')).slice(11);
+ const literals=expression.match(/"(?:[^"\\]|\\.)*"/g);
+ assert.ok(literals?.length);assert.equal(expression.replace(/"(?:[^"\\]|\\.)*"/g,'').replaceAll('+','').trim(),'');
+ return literals.map(value=>JSON.parse(value)).join('');
+}
+
+for(const order of ['document-first','search-first'])test('generated '+order+' composition keeps observer cleanup across repeated loads',async()=>{
+ const {createRequire}=await import('node:module');const {JSDOM}=createRequire(import.meta.url)(process.env.PALLAY_JSDOM_PATH || 'jsdom');
+ const [component,documentRuntime,searchClient]=await Promise.all([embedded('component_activity_runtime','component_activity_runtime'),embedded('document_runtime','document_runtime'),embedded('search_runtime','search_client')]);
+ const plan={schema:'pallay.document-plan.v1',views:[],panes:[],docks:[],graphs:[],commands:[],inspectors:[],activities:[{declaration:{component:'doc',kind:'document',contents:['testing']},presented:[],activations:[{node:'go',content:'testing'}]}]};
+ const dom=new JSDOM('<button id="go">Go</button><script id="pallay-document-plan" type="application/json">'+JSON.stringify(plan)+'</script>',{runScripts:'outside-only',url:'https://example.test/'});
+ const seen=[],options={activity:{enabled:true,context,observe:value=>seen.push(value)}};
+ if(order==='search-first')dom.window.eval(searchClient);
+ dom.window.eval(component);dom.window.eval(documentRuntime);
+ const api=dom.window.PallayComponentActivity;
+ dom.window.PallayDocument.observeActivity(options);
+ if(order==='document-first')dom.window.eval(searchClient);else dom.window.eval(component);
+ assert.equal(dom.window.PallayComponentActivity,api);
+ dom.window.PallayDocument.observeActivity({activity:{enabled:false}});
+ dom.window.document.getElementById('go').click();await flush();assert.equal(seen.length,0);
+ dom.window.PallayDocument.observeActivity(options);dom.window.eval(searchClient);
+ dom.window.PallayDocument.observeActivity(options);dom.window.document.getElementById('go').click();await flush();assert.equal(seen.length,1);
+ dom.window.PallayDocument.observeActivity({activity:{enabled:false}});dom.window.document.getElementById('go').click();await flush();assert.equal(seen.length,1);
+ dom.window.close();
+});

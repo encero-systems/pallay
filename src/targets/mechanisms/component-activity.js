@@ -1,6 +1,8 @@
 /* Target counterpart of weave.component_activity and markdown.search_activity. */
 (function(host){
   'use strict';
+  const runtimeVersion='pallay.component-observation.v1';
+  if(host.PallayComponentActivity?.runtimeVersion===runtimeVersion)return;
   const identity=value=>typeof value==='string' && /^[A-Za-z0-9_.-]{1,128}$/.test(value);
   const integer=value=>Number.isSafeInteger(value) && value>=0 && value<=1000000;
   function summary(kind,outcome,displayedCount=null,totalCount=null,content=null,contents=[]){
@@ -105,5 +107,5 @@
       mountedDocuments.set(document,controller);return controller;
     }catch(_){return empty;}
   }
-  host.PallayComponentActivity={create,summary,searchCompletion,mountDocument};
+  host.PallayComponentActivity=Object.freeze({runtimeVersion,create,summary,searchCompletion,mountDocument});
 })(globalThis);
