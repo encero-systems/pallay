@@ -126,3 +126,11 @@ test('unavailable restores original browse nodes after idle and after results',a
   input.value='\ud800';input.dispatchEvent(new dom.window.Event('input'));assert.equal(doc.querySelector('#results a'),original);dom.window.close();
  }
 });
+
+test('boost is finite nonnegative ranking metadata, never a match filter',()=>{
+ const p=plan([{...entry('/reduced/','Test','test'),boost:0.4},entry('/neutral/','Test','test'),{...entry('/zero/','Test','test'),boost:0}]);
+ assert.deepEqual(clean(api.evaluate(p,'test').hits).map(hit=>[hit.route,hit.score]),[['/neutral/',11],['/reduced/',4.4],['/zero/',0]]);
+ p.weights={title:0,body:0,heading:0};assert.deepEqual(clean(api.evaluate(p,'test').hits).map(hit=>[hit.route,hit.score]),[['/reduced/',0],['/neutral/',0],['/zero/',0]]);
+ for(const boost of [-1,null,'0.4',false,NaN,Infinity,-Infinity,undefined]){const bad=plan([{...entry('/bad/','Test','test'),boost}]);assert.equal(api.evaluate(bad,'test').status,'unavailable',String(boost));}
+ assert.equal(api.evaluate(plan([{...entry('/overflow/','Test','test'),boost:1e308}]),'test').status,'unavailable');
+});

@@ -619,5 +619,258 @@
         "score": 1
       }
     ]
+  },
+  {
+    "name": "boost decimals integers neutral zero and stable ties",
+    "plan": {
+      "schema": "pallay.ranked-search.v1",
+      "normalization": "unicode16-nfd-fold-nfd-v1:f2881d0f2c5c959f0ad4635f727f1ca4a0e71d4802caf18808cb025c82807900",
+      "entries": [
+        {
+          "route": "/decimal/",
+          "title": "Test",
+          "text": "test",
+          "headings": [],
+          "boost": 0.4
+        },
+        {
+          "route": "/neutral/",
+          "title": "Test",
+          "text": "test",
+          "headings": []
+        },
+        {
+          "route": "/zero/",
+          "title": "Test",
+          "text": "test",
+          "headings": [],
+          "boost": 0
+        },
+        {
+          "route": "/two/",
+          "title": "Test",
+          "text": "test",
+          "headings": [],
+          "boost": 2
+        },
+        {
+          "route": "/three/",
+          "title": "Test",
+          "text": "test",
+          "headings": [],
+          "boost": 3
+        },
+        {
+          "route": "/four/",
+          "title": "Test",
+          "text": "test",
+          "headings": [],
+          "boost": 4
+        },
+        {
+          "route": "/decimal-tie/",
+          "title": "Test",
+          "text": "test",
+          "headings": [],
+          "boost": 0.4
+        }
+      ],
+      "weights": {
+        "title": 10,
+        "body": 1,
+        "heading": 4
+      },
+      "maxQuery": 200,
+      "limit": 20,
+      "excerptLength": 240,
+      "contextLength": 80
+    },
+    "query": "test",
+    "status": "results",
+    "hits": [
+      {
+        "route": "/four/",
+        "title": "Test",
+        "excerpt": "test",
+        "score": 44
+      },
+      {
+        "route": "/three/",
+        "title": "Test",
+        "excerpt": "test",
+        "score": 33
+      },
+      {
+        "route": "/two/",
+        "title": "Test",
+        "excerpt": "test",
+        "score": 22
+      },
+      {
+        "route": "/neutral/",
+        "title": "Test",
+        "excerpt": "test",
+        "score": 11
+      },
+      {
+        "route": "/decimal/",
+        "title": "Test",
+        "excerpt": "test",
+        "score": 4.4
+      },
+      {
+        "route": "/decimal-tie/",
+        "title": "Test",
+        "excerpt": "test",
+        "score": 4.4
+      },
+      {
+        "route": "/zero/",
+        "title": "Test",
+        "excerpt": "test",
+        "score": 0
+      }
+    ]
+  },
+  {
+    "name": "zero policy weights still retain all-term matches",
+    "plan": {
+      "schema": "pallay.ranked-search.v1",
+      "normalization": "unicode16-nfd-fold-nfd-v1:f2881d0f2c5c959f0ad4635f727f1ca4a0e71d4802caf18808cb025c82807900",
+      "entries": [
+        {
+          "route": "/a/",
+          "title": "Test",
+          "text": "test",
+          "headings": [],
+          "boost": 0.4
+        },
+        {
+          "route": "/b/",
+          "title": "Test",
+          "text": "test",
+          "headings": [],
+          "boost": 0
+        }
+      ],
+      "weights": {
+        "title": 0,
+        "body": 0,
+        "heading": 0
+      },
+      "maxQuery": 200,
+      "limit": 20,
+      "excerptLength": 240,
+      "contextLength": 80
+    },
+    "query": "test",
+    "status": "results",
+    "hits": [
+      {
+        "route": "/a/",
+        "title": "Test",
+        "excerpt": "test",
+        "score": 0
+      },
+      {
+        "route": "/b/",
+        "title": "Test",
+        "excerpt": "test",
+        "score": 0
+      }
+    ]
+  },
+  {
+    "name": "negative boost fails preparation",
+    "plan": {
+      "schema": "pallay.ranked-search.v1",
+      "normalization": "unicode16-nfd-fold-nfd-v1:f2881d0f2c5c959f0ad4635f727f1ca4a0e71d4802caf18808cb025c82807900",
+      "entries": [
+        {
+          "route": "/invalid/",
+          "title": "Test",
+          "text": "test",
+          "headings": [],
+          "boost": -0.4
+        }
+      ],
+      "weights": {
+        "title": 10,
+        "body": 1,
+        "heading": 4
+      },
+      "maxQuery": 200,
+      "limit": 20,
+      "excerptLength": 240,
+      "contextLength": 80
+    },
+    "query": "test",
+    "status": "unavailable",
+    "hits": []
+  },
+  {
+    "name": "weighted finite boost overflow",
+    "plan": {
+      "schema": "pallay.ranked-search.v1",
+      "normalization": "unicode16-nfd-fold-nfd-v1:f2881d0f2c5c959f0ad4635f727f1ca4a0e71d4802caf18808cb025c82807900",
+      "entries": [
+        {
+          "route": "/invalid/",
+          "title": "Test",
+          "text": "test",
+          "headings": [],
+          "boost": 1e+308
+        }
+      ],
+      "weights": {
+        "title": 10,
+        "body": 1,
+        "heading": 4
+      },
+      "maxQuery": 200,
+      "limit": 20,
+      "excerptLength": 240,
+      "contextLength": 80
+    },
+    "query": "test",
+    "status": "unavailable",
+    "hits": []
+  },
+  {
+    "name": "decimal score uses one floating multiplication without rounding",
+    "plan": {
+      "schema": "pallay.ranked-search.v1",
+      "normalization": "unicode16-nfd-fold-nfd-v1:f2881d0f2c5c959f0ad4635f727f1ca4a0e71d4802caf18808cb025c82807900",
+      "entries": [
+        {
+          "route": "/fraction/",
+          "title": "Test",
+          "text": "test",
+          "headings": [
+            "test"
+          ],
+          "boost": 0.4
+        }
+      ],
+      "weights": {
+        "title": 1,
+        "body": 1,
+        "heading": 1
+      },
+      "maxQuery": 200,
+      "limit": 20,
+      "excerptLength": 240,
+      "contextLength": 80
+    },
+    "query": "test",
+    "status": "results",
+    "hits": [
+      {
+        "route": "/fraction/",
+        "title": "Test",
+        "excerpt": "test",
+        "score": 1.2000000000000002
+      }
+    ]
   }
 ]

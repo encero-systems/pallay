@@ -95,4 +95,4 @@ pub model DocsSearchHit:
     pub route: str
     pub title: str
     pub excerpt: str
-    pub score: int
+    pub score: float

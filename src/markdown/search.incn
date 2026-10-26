@@ -36,6 +36,7 @@ pub model SearchDocument:
     pub title: str
     pub text: str
     pub headings: list[str] = []
+    pub boost: float = 1.0
 
 
 pub model SearchPlan:
@@ -103,6 +104,7 @@ model PreparedDocument:
     route: str
     title: str
     display: str
+    boost: float
     normalized_title: str
     normalized_text: str
     headings: list[str]
@@ -122,7 +124,7 @@ model SearchCandidate:
     """A ranked corpus position; excerpts are produced only for selected candidates."""
 
     index: int
-    score: int
+    score: float
 
 
 def unicode_data() -> Result[SearchUnicode, str]:
@@ -206,6 +208,20 @@ pub def valid_search_route(route: str) -> bool:
     return true
 
 
+def finite_number(value: float) -> bool:
+    """Use the standard JSON finite-number boundary, including NaN rejection."""
+    match JsonValue.float(value):
+        Ok(_) => return true
+        Err(_) => return false
+
+
+def serialized_boost(value: float) -> JsonValue:
+    """Keep invalid nonfinite input explicit: null is rejected by the browser plan."""
+    match JsonValue.float(value):
+        Ok(number) => return number
+        Err(_) => return JsonValue.null()
+
+
 def valid_plan(plan: SearchPlan) -> bool:
     """Reject unsupported schemas, unsafe identities and invalid policy bounds."""
     if plan.schema != "pallay.ranked-search.v1" or plan.normalization != search_unicode_identity():
@@ -221,6 +237,8 @@ def valid_plan(plan: SearchPlan) -> bool:
     for entry in plan.entries:
         if not valid_search_route(entry.route) or entry.route in routes or len(entry.headings) > 10000:
             return false
+        if entry.boost < 0.0 or not finite_number(entry.boost):
+            return false
         routes.append(entry.route)
     return true
 
@@ -235,6 +253,7 @@ pub def docs_search_plan(site: DocsSite, limit: int = 20) -> SearchPlan:
                 title=page.document.metadata.title,
                 text=page.document.text.replace("\n", " "),
                 headings=[heading.title for heading in page.document.headings],
+                boost=page.document.metadata.search_boost,
             ),
         )
     return SearchPlan(entries=entries, normalization=search_unicode_identity(), limit=limit)
@@ -264,6 +283,7 @@ pub def prepare_search(plan: SearchPlan) -> Result[PreparedSearch, str]:
                 route=entry.route,
                 title=entry.title,
                 display=display,
+                boost=entry.boost,
                 normalized_title=normalized(entry.title, rules).text,
                 normalized_text=text.text,
                 headings=[normalized(heading, rules).text for heading in entry.headings],
@@ -307,7 +327,10 @@ pub def evaluate_prepared_search(prepared: PreparedSearch, query: str) -> Search
                 if heading.contains(term):
                     score += plan.heading_weight
         if matches:
-            candidates.append(SearchCandidate(index=index, score=score))
+            weighted = float(score) * entry.boost
+            if not finite_number(weighted):
+                return SearchOutcome(status=SearchStatus.Unavailable)
+            candidates.append(SearchCandidate(index=index, score=weighted))
         index += 1
     mut hits: list[DocsSearchHit] = []
     while len(candidates) > 0 and len(hits) < plan.limit:
@@ -381,7 +404,9 @@ pub def search_plan_json(plan: SearchPlan, bindings: SearchBindings = SearchBind
             JsonValue.object(
                 {"route": JsonValue.string(entry.route), "title": JsonValue.string(entry.title), "text": JsonValue.string(
                     entry.text,
-                ), "headings": JsonValue.array([JsonValue.string(heading) for heading in entry.headings])},
+                ), "headings": JsonValue.array([JsonValue.string(heading) for heading in entry.headings]), "boost": serialized_boost(
+                    entry.boost,
+                )},
             ),
         )
     projection = JsonValue.object(

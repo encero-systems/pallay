@@ -52,7 +52,7 @@ authorization of the copyright holder.
       integer(plan.maxQuery, 1, 2000) && integer(plan.limit, 0, 10000) &&
       integer(plan.excerptLength, 0, 10000) && integer(plan.contextLength, 0, 10000) &&
       plan.weights && ['title','body','heading'].every(key => integer(plan.weights[key], 0, 1000000)) &&
-      Array.isArray(plan.entries) && plan.entries.every(entry => entry && route(entry.route) && scalarText(entry.title) && scalarText(entry.text) && Array.isArray(entry.headings) && entry.headings.length <= 10000 && entry.headings.every(scalarText)) &&
+      Array.isArray(plan.entries) && plan.entries.every(entry => entry && route(entry.route) && scalarText(entry.title) && scalarText(entry.text) && Array.isArray(entry.headings) && entry.headings.length <= 10000 && entry.headings.every(scalarText) && (!owns(entry,'boost') || (typeof entry.boost==='number' && Number.isFinite(entry.boost) && entry.boost>=0))) &&
       new Set(plan.entries.map(entry => entry.route)).size === plan.entries.length;
   }
   function expand(value, mapping, reorder) {
@@ -85,7 +85,7 @@ authorization of the copyright holder.
         const display=entry.text.replaceAll('\n',' '), value=normalized(display), positions=[], origins=[];
         let previous=-1;
         value.origins.forEach((origin,index)=>{if(origin!==previous+1){positions.push(index);origins.push(origin);}previous=origin;});
-        return {route:entry.route,title:entry.title,display,text:value.characters.join(''),normalizedTitle:normalized(entry.title).characters.join(''),headings:entry.headings.map(heading=>normalized(heading).characters.join('')),positions,origins};
+        return {route:entry.route,title:entry.title,boost:owns(entry,'boost') ? entry.boost : 1,display,text:value.characters.join(''),normalizedTitle:normalized(entry.title).characters.join(''),headings:entry.headings.map(heading=>normalized(heading).characters.join('')),positions,origins};
       });
       const handle=Object.freeze({});preparedStates.set(handle,{policy,entries});return handle;
     } catch (_) { return null; }
@@ -108,7 +108,11 @@ authorization of the copyright holder.
           if (inBody) score+=plan.weights.body;
           for (const heading of entry.headings) if(heading.includes(term)) score+=plan.weights.heading;
         }
-        if(matches)candidates.push({index,score});
+        if(matches){
+          const weighted=score*entry.boost;
+          if(!Number.isFinite(weighted))throw Error('Search score overflow');
+          candidates.push({index,score:weighted});
+        }
       });
       const hits=candidates.sort((a,b)=>b.score-a.score || a.index-b.index).slice(0,plan.limit).map(candidate=>{
         const entry=entries[candidate.index],match=entry.text.indexOf(terms[0]);
