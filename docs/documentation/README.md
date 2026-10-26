@@ -31,6 +31,8 @@ The static output includes navigation, heading links, code presentation, native 
 
 Static publication now emits the shared ranked-search projection and generic browser target, alongside ordinary browse links. The native preview delegates to the same versioned search policy. See [static search](static-search.md) for Unicode behavior, keyboard bindings, validation boundaries and the remaining native conformance gate.
 
+[Branded document shells](document-components.md) describes typed local stylesheets, icons, theme colors and shared search/Mermaid attachments without consumer scripts or HTML scraping.
+
 ## Capability target
 
 MkDocs Material is the feature and UX benchmark. This implementation is not a drop-in replacement for every Material extension or plugin. The acceptance path includes copyable and annotated code, cross-page tab synchronization, version aliases, redirects, incremental builds, generated content, math, a richer extension registry, localization and release publication. Unsupported features must remain visible in diagnostics or capability documentation.

@@ -1,0 +1,233 @@
+"""Public branded-shell contracts for local head resources and shared components."""
+
+from pub::pallay import (
+    DocumentPage, StaticSearch, SearchBindings, DocsSite, DocsConfig, docs_search_plan,
+    RemoteView, ViewCommand, GraphView,
+    content, element, lower_document, validate_document,
+    parse_markdown, MermaidBrowser, RendererAsset,
+)
+
+
+def assert_refused(page: DocumentPage, diagnostic: str) -> None:
+    """Require the specific validation error and no partially lowered document."""
+    assert "\n".join(validate_document(page)).contains(diagnostic)
+    match lower_document(page):
+        Err(error) => assert error.contains(diagnostic)
+        Ok(_) => assert false, "Invalid document must not lower"
+
+
+def test_local_head_preserves_brand_links_and_default_document() -> Result[None, str]:
+    # -- Arrange --
+    mount = "/incan-pub-playground/incan-io-directions/obsidian-incan/"
+    page = DocumentPage(
+        title="Incan & Oven",
+        body=element("main", {}, [content("Approved shell")]),
+        stylesheets=[mount + "assets/fonts/fonts.css", mount + "style.css", mount + "corpus/docs.css"],
+        favicon=mount + "assets/incan-logo.png",
+        theme_color="#080c0a",
+    )
+    # -- Act --
+    html = lower_document(page)?
+    ordinary = lower_document(DocumentPage(title="Plain", body=content("Plain")))?
+    # -- Assert --
+    assert html.contains('<link rel="stylesheet" href="' + mount + 'assets/fonts/fonts.css">')
+    assert html.contains('<link rel="stylesheet" href="' + mount + 'corpus/docs.css">')
+    assert html.contains('<link rel="icon" type="image/png" href="' + mount + 'assets/incan-logo.png">')
+    assert html.contains('<meta name="theme-color" content="#080c0a">')
+    assert html.contains("Incan &amp; Oven")
+    assert not html.contains("unsafe-inline")
+    assert not html.contains("diagrams.js")
+    assert not ordinary.contains('rel="stylesheet"')
+    assert not ordinary.contains('name="theme-color"')
+    assert ordinary.contains('<style></style>')
+    return Ok(None)
+
+
+def test_local_head_rejects_url_and_attribute_escape_ambiguity() -> None:
+    # -- Arrange --
+    paths = [
+        "https://outside.test/site.css", "//outside.test/site.css", "relative.css",
+        "/a/../site.css", "/a/./site.css", "/a//site.css", "/%2e%2e/site.css",
+        "/%2foutside/site.css", "/site.css?query", "/site.css#fragment",
+        "/a\\site.css", "/a\nsite.css", "/a\t/site.css", "/a\u007f/site.css",
+        '/site.css"><script>', "/site.js", "/folder /site.css",
+    ]
+    # -- Act & Assert --
+    for path in paths:
+        assert_refused(DocumentPage(title="Invalid CSS", body=content("Body"), stylesheets=[path]), "local CSS path")
+    for path in ["//outside.test/icon.png", "/%2e/icon.png", "/logo.js", "/logo.png?version=1"]:
+        assert_refused(DocumentPage(title="Invalid icon", body=content("Body"), favicon=path), "local image path")
+    for color in ["red", "#12", "#12345", "#12345678", "#ggg", '#fff\" content=\"bad']:
+        assert_refused(DocumentPage(title="Invalid color", body=content("Body"), theme_color=color), "theme color")
+
+
+def test_head_preserves_literal_unicode_and_rejects_alias_duplicates() -> Result[None, str]:
+    # -- Arrange --
+    page = DocumentPage(title="Unicode", body=content("Body"), stylesheets=["/café thème/site.css"], favicon="/icons/logo.webp", theme_color="#AbC")
+    # -- Act --
+    html = lower_document(page)?
+    # -- Assert --
+    assert html.contains('href="/café thème/site.css"')
+    assert html.contains('type="image/webp"')
+    for paths in [["/a.css", "/a.css"], ["/A.css", "/a.css"], ["/café.css", "/café.css"], ["/straße.css", "/strasse.css"]]:
+        assert_refused(DocumentPage(title="Alias", body=content("Body"), stylesheets=paths), "Duplicate or component-owned")
+    return Ok(None)
+
+
+def test_renderer_free_page_refuses_orphan_diagram_bindings() -> None:
+    # -- Arrange --
+    body = element("figure", {"data-pallay-diagram": "orphan", "id": "orphan"}, [content("Source")])
+    # -- Act & Assert --
+    assert len(validate_document(DocumentPage(title="Orphan", body=body))) > 0
+    match lower_document(DocumentPage(title="Orphan", body=body)):
+        Err(_) => pass
+        Ok(_) => assert false, "Orphan diagram must not silently enter a component shell"
+
+
+def fixture_renderer() -> MermaidBrowser:
+    """Pinned projection metadata only; publication separately admits actual asset bytes."""
+    return MermaidBrowser(
+        runtime=RendererAsset(
+            source="unavailable-runtime",
+            route="assets/pallay/mermaid.min.js",
+            digest="sha256:74d7c46dabca328c2294733910a8aa1ed0c37451776e8d5295da38a2b758fb9b",
+            integrity="sha256-dNfEbavKMowilHM5EKiqHtDDdFF3bo1Sldo4ordY+5s=",
+        ),
+        license=RendererAsset(
+            source="unavailable-license",
+            route="assets/pallay/LICENSE.mermaid",
+            digest="sha256:a21fd31e82ecd3739be615360c117c6a014bab576695e3f46718a2ba3ce516f4",
+            integrity="sha256-oh/THoLs03Ob5hU2DBF8agFLq1dml5+0ZxiiojzlFvQ=",
+        ),
+        mount="/corpus/",
+        includes=[],
+    )
+
+
+def test_diagram_attachment_lowers_only_exact_readable_nodes() -> Result[None, str]:
+    # -- Arrange --
+    renderer = fixture_renderer()
+    diagram = parse_markdown("```mermaid\nflowchart TD\n A --> B\n```", "guide.md", {}, [], "", Some(renderer))?
+    page = DocumentPage(title="Diagram", body=diagram.root, diagrams=diagram.diagrams, mermaid=Some(renderer))
+    # -- Act --
+    html = lower_document(page)?
+    empty = lower_document(DocumentPage(title="No diagram", body=content("Body"), mermaid=Some(renderer)))?
+    # -- Assert --
+    assert html.contains('/corpus/assets/pallay/diagrams.js')
+    assert html.contains('data-render-state="deferred"')
+    assert html.contains('A --&gt; B')
+    assert not empty.contains('diagrams.js')
+    assert not empty.contains('data-pallay-diagram-plan')
+    mut missing = page
+    missing.body = content("Missing")
+    assert len(validate_document(missing)) > 0
+    mut duplicate = page
+    duplicate.body = element("main", {}, [diagram.root, diagram.root])
+    assert len(validate_document(duplicate)) > 0
+    mut absent = page
+    absent.mermaid = None
+    assert len(validate_document(absent)) > 0
+    mut collision = page
+    collision.stylesheets = ["/corpus/assets/pallay/diagrams.css"]
+    assert_refused(collision, "Duplicate or component-owned")
+    mut resource = page
+    resource.data = {diagram.diagrams[0].id: "{}"}
+    assert_refused(resource, "Diagram binding collides")
+    return Ok(None)
+
+
+def test_search_and_diagram_components_require_separate_mutation_roots() -> Result[None, str]:
+    # -- Arrange --
+    renderer = fixture_renderer()
+    diagram = parse_markdown("```mermaid\nflowchart TD\n A --> B\n```", "guide.md", {}, [], "", Some(renderer))?
+    bindings = SearchBindings(input="query", results="results", status=diagram.diagrams[0].id, count="count")
+    search = StaticSearch(plan=docs_search_plan(DocsSite(config=DocsConfig(name="Search", root="unused", sources=[]), pages=[])), base="/corpus/", bindings=bindings)
+    body = element("section", {}, [element("input", {"id": "query"}, []), element("ul", {"id": "results"}, []), element("span", {"id": "count"}, []), diagram.root])
+    page = DocumentPage(title="Shared owner", body=body, searches=[search], diagrams=diagram.diagrams, mermaid=Some(renderer))
+    # -- Act & Assert --
+    assert_refused(page, "cannot share a binding")
+    return Ok(None)
+
+
+def test_components_cannot_nest_a_diagram_inside_search_output() -> Result[None, str]:
+    # -- Arrange --
+    renderer = fixture_renderer()
+    diagram = parse_markdown("```mermaid\nflowchart TD\n A --> B\n```", "guide.md", {}, [], "", Some(renderer))?
+    bindings = SearchBindings(input="query", results="results", status="status", count="count")
+    search = StaticSearch(plan=docs_search_plan(DocsSite(config=DocsConfig(name="Search", root="unused", sources=[]), pages=[])), base="/corpus/", bindings=bindings)
+    tags = {"results": "ul", "status": "div", "count": "span"}
+    # -- Act & Assert --
+    for owner in ["results", "status", "count"]:
+        mut children = [element("input", {"id": "query"}, [])]
+        for identity in ["results", "status", "count"]:
+            mut node = element(tags[identity], {"id": identity}, [])
+            if identity == owner:
+                node.children.append(diagram.root)
+            children.append(node)
+        page = DocumentPage(title="Nested owner", body=element("section", {}, children), searches=[search], diagrams=diagram.diagrams, mermaid=Some(renderer))
+        assert_refused(page, "binding subtrees must not overlap")
+    return Ok(None)
+
+
+def search_fixture_page() -> DocumentPage:
+    """A shared search and independent legacy output targets under one shell."""
+    bindings = SearchBindings(input="query", results="results", status="status", count="count")
+    search = StaticSearch(plan=docs_search_plan(DocsSite(config=DocsConfig(name="Search", root="unused", sources=[]), pages=[])), base="/corpus/", bindings=bindings)
+    body = element("main", {}, [
+        element("section", {"id": "search-region"}, [
+            element("input", {"id": "query"}, []),
+            element("p", {"id": "status"}, [content("Browse")]),
+            element("span", {"id": "count"}, []),
+            element("ul", {"id": "results"}, []),
+        ]),
+        element("section", {"id": "remote"}, []),
+        element("p", {"id": "notice"}, []),
+    ])
+    return DocumentPage(title="Mixed components", body=body, searches=[search])
+
+
+def test_mixed_replacement_targets_require_unique_disjoint_ids() -> Result[None, str]:
+    # -- Arrange --
+    base = search_fixture_page()
+    # -- Act & Assert --
+    for selector in ["main", ".remote", "#missing", "#remote span"]:
+        mut invalid = base
+        invalid.views = [RemoteView(id="remote", selector=selector, endpoint="/api/view")]
+        assert_refused(invalid, "unique literal #id replacement target")
+    for selector in ["#query", "#status", "#results", "#count"]:
+        mut same = base
+        same.views = [RemoteView(id="remote", selector=selector, endpoint="/api/view")]
+        assert_refused(same, "cannot share a replacement target")
+    mut ancestor = base
+    ancestor.views = [RemoteView(id="remote", selector="#search-region", endpoint="/api/view")]
+    assert_refused(ancestor, "binding subtrees must not overlap")
+    mut notice = base
+    notice.views = [RemoteView(id="remote", selector="main", target="#remote", notice="#status", endpoint="/api/view")]
+    assert_refused(notice, "cannot share a replacement target")
+    mut command = base
+    command.commands = [ViewCommand(selector="button", endpoint="/api/run", output="#results")]
+    assert_refused(command, "cannot share a replacement target")
+    mut duplicate = base
+    duplicate.body.children.append(element("div", {"id": "remote"}, []))
+    duplicate.views = [RemoteView(id="remote", selector="#remote", endpoint="/api/view")]
+    assert_refused(duplicate, "unique literal #id replacement target")
+    mut safe = base
+    safe.views = [RemoteView(id="remote", selector="main", target="#remote", notice="#notice", endpoint="/api/view")]
+    assert len(validate_document(safe)) == 0
+    html = lower_document(safe)?
+    assert html.contains("search-client.js")
+    legacy = DocumentPage(title="Legacy", body=content("Body"), views=[RemoteView(id="legacy", selector="main", endpoint="/api/view")])
+    assert len(validate_document(legacy)) == 0
+    return Ok(None)
+
+
+def test_mixed_graph_components_are_explicitly_unsupported() -> None:
+    # -- Arrange --
+    mut mixed = search_fixture_page()
+    graph = GraphView(data_id="graph", status="/api/graph", selection_event="select", inspect_event="inspect")
+    mixed.graphs = [graph]
+    mixed.data = {"graph": "{}"}
+    legacy = DocumentPage(title="Legacy graph", body=content("Body"), graphs=[graph], data={"graph": "{}"})
+    # -- Act & Assert --
+    assert_refused(mixed, "GraphView cannot share this document")
+    assert len(validate_document(legacy)) == 0
