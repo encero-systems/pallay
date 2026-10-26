@@ -224,7 +224,8 @@ def valid_catalog_id(id: str) -> bool:
 
 def valid_catalog_route(route: str) -> bool:
     """Reuse ordinary-link validation and reject path normalization ambiguities."""
-    if not valid_search_route(route) or route.contains("%") or route.contains(" ") or route.contains("\u007f"):
+    ascii_delete = ""  # U+007F DELETE; Incan text literals do not decode Unicode escapes.
+    if not valid_search_route(route) or route.contains("%") or route.contains(" ") or route.contains(ascii_delete):
         return false
     parts = route[1:].split("/")
     for index in range(len(parts)):

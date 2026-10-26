@@ -103,7 +103,7 @@ test('legacy numeric coercions are documented intentional migration cases',()=>{
 
 test('native tests cover independent expectations and declared session races',()=>{
  const evaluator=read('tests/test_catalog.incn'),session=read('tests/test_catalog_session.incn');
- assert.equal([...evaluator.matchAll(/^def test_/gm)].length,15);
+ assert.equal([...evaluator.matchAll(/^def test_/gm)].length,16);
  assert.equal([...session.matchAll(/^def test_/gm)].length,9);
  assert(!evaluator.includes('.is_err(')&&!session.includes('.is_err('));
  for(const body of [...evaluator.split(/^def test_/m).slice(1),...session.split(/^def test_/m).slice(1)]){
@@ -124,4 +124,12 @@ test('retained scoped plus names remain searchable with ordinary routes',()=>{
  assert.deepEqual(selectPackages(source,new URLSearchParams()).items.map(x=>x.name),['test/c','test/c++']);
  assert.deepEqual(selectPackages(source,new URLSearchParams({q:'C++'})).items.map(x=>x.name),['test/c++']);
  assert.equal(new URL('/packages/test/c++/','https://example.test').pathname,'/packages/test/c++/');
+});
+
+
+test('native DEL guard contains the actual named scalar, not an unsupported escape',()=>{
+ const source=read('src/catalog/evaluator.incn');
+ const literal=source.match(/ascii_delete = "([^"]*)"/)[1];
+ assert.deepEqual([...literal].map(c=>c.codePointAt(0)),[0x7f]);
+ assert(source.includes('U+007F DELETE'));
 });

@@ -1,5 +1,6 @@
 """Independent examples of catalog filtering, ordering, admission and text behavior."""
 
+from std.json import JsonValue
 from std.testing import assert_eq, assert_true, assert_false
 from pub::pallay import (
     CatalogEntry, CatalogPlan, CatalogSort, CatalogPlatform, CatalogLicenseKind,
@@ -8,6 +9,12 @@ from pub::pallay import (
     parse_catalog_page, digest_text,
 )
 from pub::pallay.catalog.text import CatalogTextRules, catalog_text_rules, catalog_normalize, catalog_terms, catalog_trim
+
+
+def json_text(encoded: str) -> Result[str, str]:
+    """Decode explicit JSON Unicode escapes; Incan string literals preserve them."""
+    value = JsonValue.parse(encoded).map_err((error) => error.message())?
+    return value.expect_str().map_err((error) => error.message())
 
 
 def entry(id: str, description: str, versions: int, license: str, categories: list[str], targets: list[str], keywords: list[str]) -> CatalogEntry:
@@ -196,12 +203,14 @@ def test_lowercase_keeps_accents_sharp_s_and_contextual_sigma() -> Result[None, 
 def test_query_whitespace_matches_ecmascript_without_host_split() -> Result[None, str]:
     # -- Arrange --
     rules = catalog_text_rules()?
-    source = "\ufeffFOO\u00a0BAR\u2028BAZ\ufeff"
+    # U+FEFF BOM, U+00A0 NO-BREAK SPACE, U+2028 LINE SEPARATOR.
+    source = json_text('"\\ufeffFOO\\u00a0BAR\\u2028BAZ\\ufeff"')?
+    nel_text = json_text('"foo\\u0085bar"')?  # U+0085 NEXT LINE is not ECMAScript whitespace.
     # -- Act --
     normalized = catalog_normalize(source, rules)
     # -- Assert --
-    assert_eq(catalog_terms(normalized, rules), ["foo", "bar", "baz"])
-    assert_eq(catalog_terms("foo\u0085bar", rules), ["foo\u0085bar"])
+    assert_eq(catalog_terms(normalized, rules), ["foo", "bar", "baz"], "ECMAScript whitespace separates terms")
+    assert_eq(catalog_terms(nel_text, rules), [nel_text], "NEL remains inside a term")
     assert_eq(catalog_trim(" a  b ", rules), "a  b")
     return Ok(None)
 
@@ -291,15 +300,37 @@ def test_scoped_plus_names_remain_admitted_and_searchable() -> Result[None, str]
 def test_text_methods_keep_private_policy_and_trim_long_scalar_sequences() -> Result[None, str]:
     # -- Arrange --
     rules = CatalogTextRules.prepare()?
-    padding = "".join(["\ufeff " for index in range(4096)])
-    value = padding + "𐐀  A\u0085" + padding
+    # U+FEFF is trimmed; U+0085 remains. U+10400 tests supplementary scalars.
+    bom_space = json_text('"\\ufeff "')?
+    retained = json_text('"𐐀  A\\u0085"')?
+    lowered = json_text('"𐐨  a\\u0085"')?
+    last_term = json_text('"a\\u0085"')?
+    padding = "".join([bom_space for index in range(4096)])
+    value = padding + retained + padding
     # -- Act --
     trimmed = rules.trim(value)
     normalized = rules.normalize(trimmed)
     # -- Assert --
-    assert_eq(trimmed, "𐐀  A\u0085")
-    assert_eq(normalized, "𐐨  a\u0085")
-    assert_eq(rules.terms(normalized), ["𐐨", "a\u0085"])
+    assert_eq(trimmed, retained, "Trim only boundary ECMAScript whitespace")
+    assert_eq(normalized, lowered, "Normalize supplementary and ASCII scalars")
+    assert_eq(rules.terms(normalized), ["𐐨", last_term], "NEL stays in the final term")
     assert_eq(rules.trim(padding), "")
     assert_eq(rules.trim(""), "")
+    return Ok(None)
+
+
+def test_catalog_routes_reject_actual_delete_control() -> Result[None, str]:
+    # -- Arrange --
+    ascii_delete = json_text('"\\u007f"')?  # Actual U+007F DELETE, not a backslash-u spelling.
+    mut item = entry("test/safe", "", 1, "MIT", [], [], [])
+    item.route = "/packages/test/" + ascii_delete + "safe/"
+    # -- Act --
+    result = validate_catalog_plan(plan([item]))
+    # -- Assert --
+    assert_eq(len(ascii_delete), 1, "Fixture must contain exactly one scalar")
+    match result:
+        case Err(_):
+            pass
+        case Ok(_):
+            assert_false(true, "Catalog route must reject DELETE")
     return Ok(None)
