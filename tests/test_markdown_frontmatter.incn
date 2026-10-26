@@ -11,6 +11,11 @@ def field(value: JsonValue, key: str) -> Result[JsonValue, str]:
     return value.require(key).map_err((error) => error.message())
 
 
+def json_text(value: JsonValue) -> Result[str, str]:
+    """Compare serialized values only after serialization has succeeded."""
+    return value.to_json().map_err((error) => error.message())
+
+
 def test_all_corpus_headers_preserve_typed_metadata() -> Result[None, str]:
     # -- Arrange --
     root = "tests/fixtures/frontmatter/"
@@ -34,8 +39,8 @@ def test_all_corpus_headers_preserve_typed_metadata() -> Result[None, str]:
         assert_eq(page.metadata.hide_navigation, field(expected, "hide_navigation")?.as_bool().unwrap_or(false), origin)
         assert_eq(page.metadata.hide_toc, field(expected, "hide_toc")?.as_bool().unwrap_or(false), origin)
         assert_eq(
-            JsonValue.object(page.metadata.record_fields).to_json(),
-            field(expected, "record_fields")?.to_json(),
+            json_text(JsonValue.object(page.metadata.record_fields))?,
+            json_text(field(expected, "record_fields")?)?,
             origin,
         )
         assert_eq(page.diagnostics, [], origin)
@@ -56,7 +61,7 @@ def test_core_defaults_crlf_and_quoted_list_items() -> Result[None, str]:
     assert_false(page.metadata.hide_navigation)
     assert_false(page.metadata.hide_toc)
     assert_false(page.metadata.draft)
-    assert_eq(JsonValue.object(page.metadata.record_fields).to_json(), "{}")
+    assert_eq(json_text(JsonValue.object(page.metadata.record_fields))?, "{}")
     assert_true(draft.metadata.draft)
     assert_eq(plain.metadata.title, "Plain")
     assert_eq(plain.metadata.search_boost, 1.0)
