@@ -1,0 +1,60 @@
+"""Typed reader controls for scoped tables and native row disclosures."""
+
+from document.tree import DocumentNode, content, element
+
+
+pub model TableFilter:
+    """Reader-facing meaning of a table filter; browser code only applies it."""
+
+    pub key: str
+    pub label: str
+    pub placeholder: str
+    pub empty_text: str
+    pub status_label: str
+    pub all_label: str
+    pub status_column: int = 1
+    pub chips_class: str = "table-filter-chips"
+    pub chip_class: str = "table-filter-chip"
+    pub status_class: str = "table-status"
+    pub empty_class: str = "table-empty"
+
+
+pub def table_filter(spec: TableFilter) -> DocumentNode:
+    """Construct an accessible search control with explicitly declared labels."""
+    attributes = {"data-table-filter": spec.key, "data-status-column": str(spec.status_column), "data-status-label": spec.status_label, "data-all-label": spec.all_label, "data-empty-text": spec.empty_text, "data-chips-class": spec.chips_class, "data-chip-class": spec.chip_class, "data-status-class": spec.status_class, "data-empty-class": spec.empty_class}
+    query = element("input", {"type": "search", "data-filter-table": spec.key, "placeholder": spec.placeholder}, [])
+    label = element("label", {}, [content(spec.label), query])
+    tip = element(
+        "p",
+        {},
+        [element("small", {}, [content("Tip: press "), element("code", {}, [content("Esc")]), content(" to clear.")])],
+    )
+    return element("div", attributes, [label, tip])
+
+
+pub def filter_table(key: str, children: list[DocumentNode]) -> DocumentNode:
+    """Bind one named table host without selecting unrelated page tables."""
+    return element("div", {"data-table": key}, children)
+
+
+pub def disclosure_table(
+    children: list[DocumentNode],
+    scroll_to_fragment: bool = true,
+    preserve_viewport: bool = true,
+) -> DocumentNode:
+    """Declare native row disclosures with explicit deep-link and viewport behavior."""
+    mut attributes = {"data-disclosure-table": ""}
+    if scroll_to_fragment:
+        attributes["data-disclosure-fragment-scroll"] = "smooth"
+    if preserve_viewport:
+        attributes["data-disclosure-preserve-viewport"] = "true"
+    return element("div", attributes, children)
+
+
+pub def disclosure_button(target: str, children: list[DocumentNode]) -> DocumentNode:
+    """Keep button keyboard semantics and the native disclosure fallback explicit."""
+    return element(
+        "button",
+        {"type": "button", "data-disclosure-target": target, "aria-controls": target, "aria-expanded": "false"},
+        children,
+    )

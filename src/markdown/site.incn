@@ -6,6 +6,7 @@ from std.encoding.hex import hexlify
 from core.surface import GeneratedFile
 from document.tree import DocumentNode, DocumentUrlBase, render_tree, validate_tree
 from markdown.compiler import parse_markdown, plain
+from markdown.components import MarkdownComponent
 from markdown.records import DocsAsset, DocsConfig, DocsPage, DocsSearchHit, DocsSite, MarkdownFence, MarkdownPage, DocsSource
 from targets.publication import BuildIdentity, digest_text
 from targets.web import quote
@@ -146,9 +147,9 @@ def resolve(node: DocumentNode, source: str, owner: DocsSource, links: list[Page
     return (result,diagnostics,assets)
 
 
-def source_document(source: DocsSource, text: str, source_digest: str, prepared: list[DocsPage], snippets: Dict[str, str], fences: list[MarkdownFence], mermaid: Option[MermaidBrowser]) -> Result[MarkdownPage, str]:
+def source_document(source: DocsSource, text: str, source_digest: str, prepared: list[DocsPage], snippets: Dict[str, str], fences: list[MarkdownFence], mermaid: Option[MermaidBrowser], components: list[MarkdownComponent]) -> Result[MarkdownPage, str]:
     if source.profile != "prepared":
-        return parse_markdown(text,source.path,snippets,fences,source.profile,mermaid)
+        return parse_markdown(text,source.path,snippets,fences,source.profile,mermaid,components)
     for page in prepared:
         if page.source.path == source.path and page.source.root == source.root and page.source.route == source.route:
             if page.digest != source_digest or page.document.origin != source.path:
@@ -190,7 +191,7 @@ def download_assets(config: DocsConfig) -> Result[list[DocsAsset], str]:
     return Ok(assets)
 
 
-pub def load_docs(config: DocsConfig, snippets: Dict[str, str] = {}, fences: list[MarkdownFence] = [], prepared: list[DocsPage] = [], mermaid: Option[MermaidBrowser] = None) -> Result[DocsSite, str]:
+pub def load_docs(config: DocsConfig, snippets: Dict[str, str] = {}, fences: list[MarkdownFence] = [], prepared: list[DocsPage] = [], mermaid: Option[MermaidBrowser] = None, components: list[MarkdownComponent] = []) -> Result[DocsSite, str]:
     """Assemble authored Markdown and explicitly prepared, source-bound document trees.
 
     Prepared pages share route, safety, link, search and publication policy with Markdown.
@@ -231,7 +232,7 @@ pub def load_docs(config: DocsConfig, snippets: Dict[str, str] = {}, fences: lis
             text = path.read_text("utf-8","strict").map_err((error) => error.message())?
             input_text[input_key] = text
             input_digests[input_key] = digest_text(text)
-        parsed = source_document(source,input_text[input_key],input_digests[input_key],prepared,snippets,fences,mermaid)?
+        parsed = source_document(source,input_text[input_key],input_digests[input_key],prepared,snippets,fences,mermaid,components)?
         if parsed.metadata.draft:
             continue
         diagnostics.extend(parsed.diagnostics)

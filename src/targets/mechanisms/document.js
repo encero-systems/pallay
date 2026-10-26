@@ -133,7 +133,67 @@
   }
   // Fragment replacement may introduce a new history heading; bind its collapse control too.
   document.addEventListener('pallay:fragment',()=>{for(const spec of plan.panes){const view=plan.views.find(v=>v.id===spec.view);const root=view&&document.querySelector(view.selector);if(!root)continue;mountPane(spec,root);}});
-  document.addEventListener('input',event=>{const input=event.target.closest('[data-filter-table]');if(!input)return;const query=input.value.trim().toLowerCase();document.querySelectorAll('[data-table] tbody tr').forEach(row=>row.hidden=query!==''&&!row.textContent.toLowerCase().includes(query));});
+  // Incan declares component meaning and presentation; this mechanism binds only
+  // matching named hosts, never all tables on a page or an interpolated selector.
+  const filterBindings=[];
+  document.querySelectorAll('[data-table-filter]').forEach(controls=>{
+    const input=controls.querySelector('input[type="search"][data-filter-table]');
+    if(!input||input.dataset.filterTable!==controls.dataset.tableFilter)throw Error('Invalid table filter control');
+    const hosts=Array.from(document.querySelectorAll('[data-table]')).filter(host=>host.dataset.table===input.dataset.filterTable);
+    if(hosts.length!==1)throw Error('Missing or duplicate table filter host');
+    const tables=hosts[0].querySelectorAll('table');
+    if(tables.length!==1)throw Error('A table filter requires one table');
+    guardMutation(controls);guardMutation(hosts[0]);
+    const rows=Array.from(tables[0].tBodies).flatMap(body=>Array.from(body.rows));
+    const column=Number(controls.dataset.statusColumn);
+    if(!Number.isInteger(column)||column<0||rows.some(row=>!row.cells[column]))throw Error('Invalid table filter status column');
+    filterBindings.push({controls,input,host:hosts[0],rows,column});
+  });
+  if(new Set(filterBindings.map(binding=>binding.input.dataset.filterTable)).size!==filterBindings.length)throw Error('Duplicate table filter control');
+  for(const {controls,input,host,rows,column} of filterBindings){
+    let selected='';const counts=new Map();
+    for(const row of rows){const status=row.cells[column].textContent.trim();counts.set(status,(counts.get(status)||0)+1);}
+    const chips=document.createElement('div');chips.className=controls.dataset.chipsClass;chips.setAttribute('aria-label',controls.dataset.statusLabel);
+    const choices=['',...Array.from(counts.keys()).filter(value=>value!=='').sort((left,right)=>left.localeCompare(right))];
+    for(const value of choices){const button=document.createElement('button');button.type='button';button.className=controls.dataset.chipClass;button.dataset.tableStatus=value;button.textContent=(value||controls.dataset.allLabel)+' · '+(value===''?rows.length:counts.get(value));chips.append(button);}
+    const empty=document.createElement('p');empty.className=controls.dataset.emptyClass;empty.textContent=controls.dataset.emptyText;empty.hidden=true;host.append(empty);controls.append(chips);
+    const statuses=rows.map(row=>row.cells[column].textContent.trim());
+    rows.forEach((row,index)=>{const badge=document.createElement('span');const category=statuses[index].split(/[\s(]/,1)[0].toLowerCase().replace(/[^a-z0-9]+/g,'-');badge.className=controls.dataset.statusClass+' '+controls.dataset.statusClass+'--'+category;badge.textContent=statuses[index];row.cells[column].replaceChildren(badge);});
+    function apply(){const query=input.value.trim().toLowerCase();let visible=0;rows.forEach((row,index)=>{row.hidden=selected!==''?statuses[index]!==selected:query!==''&&!row.textContent.toLowerCase().includes(query);if(!row.hidden)visible++;});empty.hidden=visible!==0;chips.querySelectorAll('button').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.tableStatus===selected)));}
+    input.addEventListener('input',()=>{selected='';apply();});
+    input.addEventListener('keydown',event=>{if(event.key==='Escape'){input.value='';selected='';apply();}});
+    chips.addEventListener('click',event=>{const button=event.target.closest('button[data-table-status]');if(!button||!chips.contains(button))return;selected=button.dataset.tableStatus;input.value=selected;apply();});apply();
+  }
+  // Each declared row retains a real button and a native details element. With
+  // scripting absent the summaries remain usable in their authored location.
+  document.querySelectorAll('[data-disclosure-table]').forEach(host=>{
+    guardMutation(host);
+    const bindings=Array.from(host.querySelectorAll('button[data-disclosure-target]')).map(button=>{
+      const targets=Array.from(document.querySelectorAll('[id]')).filter(node=>node.id===button.dataset.disclosureTarget);
+      const row=button.closest('tr');
+      if(targets.length!==1||targets[0].tagName!=='DETAILS'||!row||!host.contains(row))throw Error('Invalid table disclosure target');
+      guardMutation(targets[0]);return {button,row,target:targets[0]};
+    });
+    if(new Set(bindings.map(binding=>binding.target)).size!==bindings.length)throw Error('Duplicate table disclosure target');
+    function select(current,hash=true){for(const item of bindings){const open=item===current;item.target.open=open;item.detailRow.hidden=!open;item.button.setAttribute('aria-expanded',String(open));}if(hash&&current)history.replaceState(null,'','#'+current.target.id);}
+    for(const item of bindings){const detailRow=document.createElement('tr');detailRow.className=host.dataset.detailClass||'table-disclosure-detail';const cell=document.createElement('td');cell.colSpan=item.row.cells.length;detailRow.append(cell);cell.append(item.target);item.row.after(detailRow);item.detailRow=detailRow;detailRow.hidden=!item.target.open;item.button.setAttribute('aria-expanded',String(item.target.open));}
+    for(const item of bindings){
+      const open=()=>{
+        const viewport={left:window.scrollX,top:window.scrollY};select(item);
+        if(host.dataset.disclosurePreserveViewport==='true')requestAnimationFrame(()=>requestAnimationFrame(()=>window.scrollTo(viewport)));
+      };
+      item.button.addEventListener('click',event=>{event.stopPropagation();open();});
+      item.button.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();open();}});
+      item.row.addEventListener('click',event=>{if(!event.target.closest('a,button,input,summary'))open();});
+      item.target.addEventListener('toggle',()=>{item.detailRow.hidden=!item.target.open;item.button.setAttribute('aria-expanded',String(item.target.open));if(item.target.open)select(item);});
+    }
+    host.setAttribute('data-disclosure-enhanced','');
+    let fragment='';try{fragment=decodeURIComponent(location.hash.slice(1));}catch{}
+    const targeted=bindings.find(item=>item.target.id===fragment);
+    const initial=targeted||bindings.find(item=>item.target.open);
+    select(initial,false);
+    if(targeted&&host.dataset.disclosureFragmentScroll==='smooth')requestAnimationFrame(()=>targeted.target.scrollIntoView({behavior:'smooth',block:'start'}));
+  });
   document.addEventListener('click',async e=>{
     const spec=plan.commands.find(c=>e.target.closest(c.selector));if(!spec)return;
     const button=e.target.closest(spec.selector);if(button.disabled)return;e.preventDefault();

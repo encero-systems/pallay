@@ -218,3 +218,6 @@ pub from targets.search_runtime import search_runtime, search_client, search_wor
 # Optional, source-preserving browser diagram adapter.
 pub from markdown.diagram_records import DiagramLink, DiagramState, DiagramEvent, RendererAsset, RendererInput, MermaidBrowser, DeferredDiagram, PublishedDiagram
 pub from markdown.mermaid import admit_mermaid_browser, diagram_transition, mermaid_head, mermaid_files, mermaid_diagrams, validate_mermaid_document
+
+pub from markdown.components import MarkdownComponent
+pub from document.table import TableFilter, table_filter, filter_table, disclosure_table, disclosure_button

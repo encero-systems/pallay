@@ -39,3 +39,19 @@ Before writing output, `publish_docs` rereads the source, verifies the declared 
 The download declaration owns its route. Do not also provide a `GeneratedFile` for the same output: the publisher refuses that collision. Consumers already copying their full source tree must omit declared downloads from that separate copy list.
 
 The focused fixtures are `test_markdown_structure.incn` and `test_docs_downloads.incn`. Full-corpus publication remains a separate acceptance gate; these interfaces do not waive unresolved-link or input-integrity failures.
+
+## Explicit reader components
+
+A consumer can pass `components` to `parse_markdown` or `load_docs`. Each `MarkdownComponent` binds an exact block to its original page path or snippet include key, a typed `DocumentNode`, and an optional Markdown body. Matching occurs only at a block boundary outside fenced code. A declaration for one snippet cannot admit similar controls in another source. Duplicate declarations, unsafe output nodes, unsupported nested Markdown, and the final document safety checks still fail the build.
+
+This seam lets a consumer recognize its own legacy component syntax without putting project names or CSS conventions in shared Markdown policy. The consumer must retain its original source bytes and include dependencies in the publication receipt; it owns source-shape recognition and content preservation. The default structural profile continues to refuse forms, buttons and inputs.
+
+`TableFilter` declares filter labels, empty feedback, status column, and presentation classes in Incan. `table_filter` and `filter_table` connect one named control to one table host; the shared browser mechanism applies text/status filtering, counts, badges and Escape clearing within that host. `disclosure_table` and `disclosure_button` bind row buttons to existing native `details` IDs. The mechanism preserves those nodes and their links, keeps one row open at a time, and records the active fragment. Native summaries remain available without scripting. Consumers supply no JavaScript callbacks.
+
+The component seam is separate from general `parse_template`; executable elements/attributes remain invalid. The shared template validator also checks `formaction` as a URL attribute.
+
+Reference-link definitions and footnotes have page scope across includes, extension chunks and explicit Markdown wrappers. Incan prepares one logical Markdown stream with opaque markers for typed wrappers and raw leaves. The existing Markdown mechanism renders that stream once, assigning first-definition precedence, call numbering, unique IDs, backlinks and a single root footnote section. Incan then reconstructs the wrappers while retaining each typed node's URL provenance. Definition-looking fenced/indented code and raw structural HTML do not declare links.
+
+Marker identities are bound to the complete authored input namespace. Similar-looking author text and code stay content; actual source collisions, duplicate markers, mismatched closures or boundaries consumed by source syntax fail explicitly before a page is returned. An unclosed fence at the end of a prepared chunk is closed structurally, so its body remains literal code and cannot consume the next generated boundary. Source paths, heading identities and include dependencies remain attached to the original page.
+
+`disclosure_table` declares smooth scrolling for an initial fragment and viewport preservation after row/button activation by default. Consumers can disable either behavior through its typed boolean arguments. The generated mechanism restores a captured viewport after two animation frames; actual browser layout and motion remain part of emitted-page acceptance.

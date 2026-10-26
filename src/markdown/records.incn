@@ -49,7 +49,8 @@ pub model MarkdownPage:
 
 
 pub model MarkdownFragment:
-    pub nodes: list[DocumentNode] = []
+    """Prepared page-ordered Markdown and its original include/diagram identities."""
+    pub source: str = ""
     pub includes: list[str] = []
     pub diagnostics: list[str] = []
     pub diagrams: list[DeferredDiagram] = []

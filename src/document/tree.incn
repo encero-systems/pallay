@@ -150,7 +150,7 @@ pub def validate_tree(node: DocumentNode, origin: str) -> list[str]:
         lowered = value.lower()
         if name.startswith("on") or name == "srcdoc" or name == "is":
             errors.append(origin + ": executable attribute: " + key)
-        if name == "href" or name == "src" or name == "action" or name == "xlink:href":
+        if name == "href" or name == "src" or name == "action" or name == "formaction" or name == "xlink:href":
             if lowered.startswith("javascript:") or lowered.startswith("vbscript:") or lowered.startswith("file:") or lowered.startswith("//") or lowered.contains("\n") or lowered.contains("\r") or lowered.contains("\t"):
                 errors.append(origin + ": forbidden URL: " + key)
             if lowered.startswith("data:") and not (node.tag == "img" and lowered.startswith("data:image/")):

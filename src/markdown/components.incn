@@ -1,0 +1,38 @@
+"""
+Explicit source-bound imports of consumer-declared document components.
+
+Declarations replace one exact block in one source. They never enable raw HTML
+or change the ordinary documentation HTML policy.
+"""
+
+from document.tree import DocumentNode, validate_tree
+
+
+pub model MarkdownComponent:
+    """
+    An exact legacy block, its typed replacement and optional Markdown body.
+
+    source_path is the page path or snippet include key, not its rendered route.
+    The consumer owns recognition and preserves original bytes as build inputs.
+    """
+
+    pub source_path: str
+    pub source: str
+    pub node: DocumentNode
+    pub body: Option[str] = None
+
+
+pub def validate_components(components: list[MarkdownComponent], origin: str) -> Result[None, str]:
+    """Reject ambiguous declarations and unsafe typed output before importing a page."""
+    mut keys: list[str] = []
+    for declaration in components:
+        if declaration.source_path == "" or declaration.source == "":
+            return Err(origin + ": component imports require a source path and exact block")
+        key = declaration.source_path + "\n" + declaration.source
+        if key in keys:
+            return Err(origin + ": duplicate component import declaration")
+        keys.append(key)
+        errors = validate_tree(declaration.node, origin)
+        if len(errors) > 0:
+            return Err("\n".join(errors))
+    return Ok(None)
