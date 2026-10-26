@@ -1,0 +1,336 @@
+"""Independent examples of catalog filtering, ordering, admission and text behavior."""
+
+from std.json import JsonValue
+from std.testing import assert_eq, assert_true, assert_false
+from pub::pallay import (
+    CatalogEntry, CatalogPlan, CatalogSort, CatalogPlatform, CatalogLicenseKind,
+    CatalogLicense, CatalogStatus, PreparedCatalog, default_catalog_state,
+    validate_catalog_plan, catalog_unicode_identity, catalog_license_identifiers,
+    parse_catalog_page, digest_text,
+)
+from pub::pallay.catalog.text import CatalogTextRules, catalog_text_rules, catalog_normalize, catalog_terms, catalog_trim
+
+
+def json_text(encoded: str) -> Result[str, str]:
+    """Decode explicit JSON Unicode escapes; Incan string literals preserve them."""
+    value = JsonValue.parse(encoded).map_err((error) => error.message())?
+    return value.expect_str().map_err((error) => error.message())
+
+
+def entry(id: str, description: str, versions: int, license: str, categories: list[str], targets: list[str], keywords: list[str]) -> CatalogEntry:
+    """Keep every imported model field explicit on the pinned native toolchain."""
+    parts = id.split("/")
+    name: str = parts[1]
+    return CatalogEntry(
+        id=id, route="/packages/" + id + "/", name=name, description=description, keywords=keywords,
+        version="1.0.0", versions=versions, license=license, categories=categories, targets=targets,
+    )
+
+
+def fixture_entries() -> list[CatalogEntry]:
+    """Input order intentionally disagrees with all three expected orders."""
+    return [
+        entry("z/serde", "JSON tools", 1, "MIT", ["encoding"], [], ["fast"]),
+        entry("a/json", "serde helper", 4, "Apache-2.0", ["encoding"], ["x86_64-unknown-linux-gnu"], []),
+        entry("a/serde_json", "JSON serializer", 2, "MIT OR Apache-2.0", ["encoding"], [], []),
+        entry("a/net", "HTTP tools", 4, "MIT", ["network"], ["aarch64-apple-darwin"], ["fast"]),
+        entry("a/serde", "JSON tools", 2, "MIT", ["encoding"], ["x86_64-pc-windows-msvc"], []),
+    ]
+
+
+def plan(entries: list[CatalogEntry]) -> CatalogPlan:
+    """Declare complete discovery vocabularies, including exact compound expressions."""
+    return CatalogPlan(
+        entries=entries, categories=["encoding", "network"], license_identifiers=["MIT", "Apache-2.0"],
+        license_expressions=["MIT", "Apache-2.0", "MIT OR Apache-2.0"], normalization=catalog_unicode_identity(),
+        source_digest=digest_text("catalog fixture source"), schema="pallay.static-catalog.v1", page_size=50,
+    )
+
+
+def test_all_entries_use_scoped_name_order() -> Result[None, str]:
+    # -- Arrange --
+    catalog = PreparedCatalog.prepare(plan(fixture_entries()))?
+    # -- Act --
+    result = catalog.evaluate(default_catalog_state())
+    # -- Assert --
+    assert_eq(result.ids, ["a/json", "a/net", "a/serde", "a/serde_json", "z/serde"])
+    assert_eq(result.total, 5)
+    assert_true(result.status == CatalogStatus.Results)
+    return Ok(None)
+
+
+def test_name_query_ranks_exact_then_prefix_then_description() -> Result[None, str]:
+    # -- Arrange --
+    catalog = PreparedCatalog.prepare(plan(fixture_entries()))?
+    mut state = default_catalog_state()
+    state.query = "SERDE"
+    # -- Act --
+    result = catalog.evaluate(state)
+    # -- Assert --
+    assert_eq(result.ids, ["a/serde", "z/serde", "a/serde_json", "a/json"])
+    return Ok(None)
+
+
+def test_terms_match_across_fields_without_changing_rank_query_spacing() -> Result[None, str]:
+    # -- Arrange --
+    catalog = PreparedCatalog.prepare(plan(fixture_entries()))?
+    mut state = default_catalog_state()
+    state.query = "JSON fast"
+    # -- Act --
+    result = catalog.evaluate(state)
+    # -- Assert --
+    assert_eq(result.ids, ["z/serde"])
+    state.query = "serde_json"
+    assert_eq(catalog.evaluate(state).ids, ["a/serde_json", "a/json", "a/serde", "z/serde"])
+    return Ok(None)
+
+
+def test_versions_and_builds_ignore_name_relevance_but_keep_query_filtering() -> Result[None, str]:
+    # -- Arrange --
+    catalog = PreparedCatalog.prepare(plan(fixture_entries()))?
+    mut state = default_catalog_state()
+    state.query = "serde"
+    state.sort = CatalogSort.Versions
+    # -- Act --
+    versions = catalog.evaluate(state)
+    state.sort = CatalogSort.Builds
+    builds = catalog.evaluate(state)
+    # -- Assert --
+    assert_eq(versions.ids, ["a/json", "a/serde", "a/serde_json", "z/serde"])
+    assert_eq(builds.ids, ["a/json", "a/serde", "a/serde_json", "z/serde"])
+    return Ok(None)
+
+
+def test_license_identifier_and_expression_are_distinct_filters() -> Result[None, str]:
+    # -- Arrange --
+    catalog = PreparedCatalog.prepare(plan(fixture_entries()))?
+    mut state = default_catalog_state()
+    state.license = CatalogLicense(kind=CatalogLicenseKind.Identifier, value="MIT")
+    # -- Act --
+    identifiers = catalog.evaluate(state)
+    state.license = CatalogLicense(kind=CatalogLicenseKind.Expression, value="MIT")
+    expressions = catalog.evaluate(state)
+    # -- Assert --
+    assert_eq(identifiers.ids, ["a/net", "a/serde", "a/serde_json", "z/serde"])
+    assert_eq(expressions.ids, ["a/net", "a/serde", "z/serde"])
+    assert_eq(catalog_license_identifiers("(MIT OR Apache-2.0) AND GPL-2.0-only WITH Classpath-exception-2.0"), ["MIT", "Apache-2.0", "GPL-2.0-only"])
+    assert_eq(catalog_license_identifiers("LicenseRef-private OR MIT OR MIT"), ["LicenseRef-private", "MIT"])
+    return Ok(None)
+
+
+def test_category_and_indexed_platform_filters_compose() -> Result[None, str]:
+    # -- Arrange --
+    catalog = PreparedCatalog.prepare(plan(fixture_entries()))?
+    mut state = default_catalog_state()
+    state.category = "encoding"
+    state.platform = CatalogPlatform.Windows
+    # -- Act --
+    windows = catalog.evaluate(state)
+    state.platform = CatalogPlatform.NoneIndexed
+    unbuilt = catalog.evaluate(state)
+    # -- Assert --
+    assert_eq(windows.ids, ["a/serde"])
+    assert_eq(unbuilt.ids, ["a/serde_json", "z/serde"])
+    state.platform = CatalogPlatform.Apple
+    assert_true(catalog.evaluate(state).status == CatalogStatus.Empty)
+    return Ok(None)
+
+
+def test_unknown_facets_are_invalid_instead_of_hidden_empty_filters() -> Result[None, str]:
+    # -- Arrange --
+    catalog = PreparedCatalog.prepare(plan(fixture_entries()))?
+    mut state = default_catalog_state()
+    # -- Act & Assert --
+    state.category = "missing"
+    assert_true(catalog.evaluate(state).status == CatalogStatus.Invalid)
+    state.category = ""
+    state.license = CatalogLicense(kind=CatalogLicenseKind.Identifier, value="missing")
+    assert_true(catalog.evaluate(state).status == CatalogStatus.Invalid)
+    state.license = CatalogLicense(kind=CatalogLicenseKind.All, value="MIT")
+    assert_true(catalog.evaluate(state).status == CatalogStatus.Invalid)
+    return Ok(None)
+
+
+def test_pagination_counts_every_match_and_clamps_after_filtering() -> Result[None, str]:
+    # -- Arrange --
+    mut entries: list[CatalogEntry] = []
+    for number in range(101):
+        entries.append(entry("test/item-" + str(number), "", 1, "MIT", [], [], []))
+    catalog = PreparedCatalog.prepare(plan(entries))?
+    mut state = default_catalog_state()
+    state.page = 999
+    # -- Act --
+    last = catalog.evaluate(state)
+    state.query = "not present"
+    empty = catalog.evaluate(state)
+    # -- Assert --
+    assert_eq(last.total, 101)
+    assert_eq(last.pages, 3)
+    assert_eq(last.page, 3)
+    assert_eq(last.ids, ["test/item-99"])
+    assert_eq(empty.total, 0)
+    assert_eq(empty.pages, 1)
+    assert_eq(empty.page, 1)
+    assert_eq(empty.ids, [])
+    assert_true(empty.status == CatalogStatus.Empty)
+    return Ok(None)
+
+
+def test_canonical_decimal_pages_do_not_accept_javascript_number_coercion() -> Result[None, str]:
+    # -- Arrange --
+    invalid = ["", "0", "01", "-2", "+2", "2.0", "1e1", "0x2", " 2 ", "NaN", "9007199254740992"]
+    # -- Act & Assert --
+    for value in invalid:
+        assert_eq(parse_catalog_page(value), 1)
+    assert_eq(parse_catalog_page("2"), 2)
+    assert_eq(parse_catalog_page("9007199254740991"), 9007199254740991)
+    return Ok(None)
+
+
+def test_lowercase_keeps_accents_sharp_s_and_contextual_sigma() -> Result[None, str]:
+    # -- Arrange --
+    rules = catalog_text_rules()?
+    # -- Act & Assert --
+    assert_eq(catalog_normalize("Straße STRASSE ẞ", rules), "straße strasse ß")
+    assert_eq(catalog_normalize("ΟΣ ΟΣΑ Σ ΟΣ́ ΟΣ́Α", rules), "ος οσα σ ος́ οσ́α")
+    assert_eq(catalog_normalize("İ I É É", rules), "i̇ i é é")
+    assert_eq(catalog_normalize("𐐀𐐁 𐐨𐐩", rules), "𐐨𐐩 𐐨𐐩")
+    assert_eq(catalog_normalize("K ﬀ ſ", rules), "k ﬀ ſ")
+    assert_eq(catalog_normalize("꟎ 𖺠 ʕΣ", rules), "꟏ 𖺻 ʕσ")
+    return Ok(None)
+
+
+def test_query_whitespace_matches_ecmascript_without_host_split() -> Result[None, str]:
+    # -- Arrange --
+    rules = catalog_text_rules()?
+    # U+FEFF BOM, U+00A0 NO-BREAK SPACE, U+2028 LINE SEPARATOR.
+    source = json_text('"\\ufeffFOO\\u00a0BAR\\u2028BAZ\\ufeff"')?
+    nel_text = json_text('"foo\\u0085bar"')?  # U+0085 NEXT LINE is not ECMAScript whitespace.
+    # -- Act --
+    normalized = catalog_normalize(source, rules)
+    # -- Assert --
+    assert_eq(catalog_terms(normalized, rules), ["foo", "bar", "baz"], "ECMAScript whitespace separates terms")
+    assert_eq(catalog_terms(nel_text, rules), [nel_text], "NEL remains inside a term")
+    assert_eq(catalog_trim(" a  b ", rules), "a  b")
+    return Ok(None)
+
+
+def test_plan_refuses_identity_route_and_policy_drift() -> Result[None, str]:
+    # -- Arrange --
+    base = fixture_entries()
+    # -- Act & Assert --
+    for defect in ["id", "route", "name", "versions", "license", "schema", "normalization", "digest", "page-size", "duplicate"]:
+        mut source = plan(base)
+        mut first = source.entries[0]
+        if defect == "id":
+            first.id = "unscoped"
+        elif defect == "route":
+            first.route = "/packages/../other/"
+        elif defect == "name":
+            first.name = "other"
+        elif defect == "versions":
+            first.versions = 0
+        elif defect == "license":
+            first.license = "unknown"
+        elif defect == "schema":
+            source.schema = "unsupported"
+        elif defect == "normalization":
+            source.normalization = "casefold"
+        elif defect == "digest":
+            source.source_digest = "not-a-publication-or-source-digest"
+        elif defect == "page-size":
+            source.page_size = 20
+        source.entries = [first] + source.entries[1:]
+        if defect == "duplicate":
+            source.entries.append(first)
+        match validate_catalog_plan(source):
+            case Err(_):
+                pass
+            case Ok(_):
+                assert_false(true, defect)
+    return Ok(None)
+
+
+def test_prepared_catalog_retains_its_admitted_snapshot_and_closed_lookup() -> Result[None, str]:
+    # -- Arrange --
+    mut source = plan(fixture_entries())
+    catalog = PreparedCatalog.prepare(source)?
+    mut changed = source.entries[0]
+    changed.description = "replaced"
+    source.entries = [changed]
+    # -- Act --
+    result = catalog.evaluate(default_catalog_state())
+    # -- Assert --
+    assert_eq(result.total, 5)
+    match catalog.entry("z/serde"):
+        case Some(found):
+            assert_eq(found.description, "JSON tools")
+        case None:
+            assert_false(true, "Admitted entry disappeared")
+    match catalog.entry("unknown/item"):
+        case Some(_):
+            assert_false(true, "Unknown entry was invented")
+        case None:
+            pass
+    return Ok(None)
+
+
+def test_scoped_plus_names_remain_admitted_and_searchable() -> Result[None, str]:
+    # -- Arrange --
+    source = plan([
+        entry("test/c++", "C++ tools", 1, "MIT", [], [], []),
+        entry("test/c", "C tools", 1, "MIT", [], [], []),
+    ])
+    mut state = default_catalog_state()
+    state.query = "C++"
+    # -- Act --
+    catalog = PreparedCatalog.prepare(source)?
+    result = catalog.evaluate(state)
+    # -- Assert --
+    assert_eq(catalog.evaluate(default_catalog_state()).ids, ["test/c", "test/c++"])
+    assert_eq(result.ids, ["test/c++"])
+    match catalog.entry("test/c++"):
+        case Some(item):
+            assert_eq(item.route, "/packages/test/c++/")
+        case None:
+            assert_false(true, "Admitted plus name must remain available")
+    return Ok(None)
+
+
+def test_text_methods_keep_private_policy_and_trim_long_scalar_sequences() -> Result[None, str]:
+    # -- Arrange --
+    rules = CatalogTextRules.prepare()?
+    # U+FEFF is trimmed; U+0085 remains. U+10400 tests supplementary scalars.
+    bom_space = json_text('"\\ufeff "')?
+    retained = json_text('"𐐀  A\\u0085"')?
+    lowered = json_text('"𐐨  a\\u0085"')?
+    last_term = json_text('"a\\u0085"')?
+    padding = "".join([bom_space for index in range(4096)])
+    value = padding + retained + padding
+    # -- Act --
+    trimmed = rules.trim(value)
+    normalized = rules.normalize(trimmed)
+    # -- Assert --
+    assert_eq(trimmed, retained, "Trim only boundary ECMAScript whitespace")
+    assert_eq(normalized, lowered, "Normalize supplementary and ASCII scalars")
+    assert_eq(rules.terms(normalized), ["𐐨", last_term], "NEL stays in the final term")
+    assert_eq(rules.trim(padding), "")
+    assert_eq(rules.trim(""), "")
+    return Ok(None)
+
+
+def test_catalog_routes_reject_actual_delete_control() -> Result[None, str]:
+    # -- Arrange --
+    ascii_delete = json_text('"\\u007f"')?  # Actual U+007F DELETE, not a backslash-u spelling.
+    mut item = entry("test/safe", "", 1, "MIT", [], [], [])
+    item.route = "/packages/test/" + ascii_delete + "safe/"
+    # -- Act --
+    result = validate_catalog_plan(plan([item]))
+    # -- Assert --
+    assert_eq(len(ascii_delete), 1, "Fixture must contain exactly one scalar")
+    match result:
+        case Err(_):
+            pass
+        case Ok(_):
+            assert_false(true, "Catalog route must reject DELETE")
+    return Ok(None)

@@ -1,0 +1,245 @@
+"""Prepared catalog discovery: all-term filtering, stable ordering and exact page counts."""
+
+from catalog.records import (
+    CatalogEntry, CatalogPlan, CatalogState, CatalogResult, CatalogStatus,
+    CatalogSort, CatalogPlatform, CatalogLicenseKind,
+)
+from catalog.text import CatalogTextRules, catalog_text_rules, catalog_normalize, catalog_trim, catalog_terms, catalog_license_identifiers
+from catalog.unicode_data import catalog_unicode_identity
+from markdown.search import valid_search_route
+
+
+model PreparedCatalogEntry:
+    """Display identity plus fields normalized once during preparation."""
+
+    entry: CatalogEntry
+    haystack: str
+    name: str
+    licenses: list[str]
+
+
+pub model PreparedCatalog:
+    """Validated private data and precomputed stable orders; reuse for repeated queries."""
+
+    entries: Dict[str, PreparedCatalogEntry]
+    name_order: list[str]
+    version_order: list[str]
+    build_order: list[str]
+    categories: list[str]
+    license_identifiers: list[str]
+    license_expressions: list[str]
+    rules: CatalogTextRules
+    page_size: int
+
+    @staticmethod
+    def prepare(plan: CatalogPlan) -> Result[Self, str]:
+        """Validate every consumed field before replacing any static fallback content."""
+        validate_catalog_plan(plan)?
+        rules = catalog_text_rules()?
+        mut entries: Dict[str, PreparedCatalogEntry] = {}
+        for entry in plan.entries:
+            entries[entry.id] = PreparedCatalogEntry(
+                entry=entry,
+                haystack=catalog_normalize(" ".join([entry.id, entry.description] + entry.keywords), rules),
+                name=catalog_normalize(entry.name, rules),
+                licenses=catalog_license_identifiers(entry.license),
+            )
+        names = sorted([key for key in entries.keys()])
+        mut buckets: Dict[int, list[str]] = {}
+        mut built: list[str] = []
+        mut unbuilt: list[str] = []
+        for id in names:
+            entry = entries[id].entry
+            count = entry.versions
+            mut group: list[str] = buckets.get(count).unwrap_or([])
+            group.append(id)
+            buckets[count] = group
+            if len(entry.targets) > 0:
+                built.append(id)
+            else:
+                unbuilt.append(id)
+        counts = sorted([count for count in buckets.keys()])
+        mut versions: list[str] = []
+        for index in range(len(counts)):
+            count = counts[len(counts) - index - 1]
+            versions = versions + buckets[count]
+        return Ok(PreparedCatalog(
+            entries=entries, name_order=names, version_order=versions, build_order=built + unbuilt,
+            categories=plan.categories, license_identifiers=plan.license_identifiers,
+            license_expressions=plan.license_expressions, rules=rules, page_size=plan.page_size,
+        ))
+
+    def evaluate(self, state: CatalogState) -> CatalogResult:
+        """Filter prepared fields, preserve stable ties, and paginate after obtaining the exact total."""
+        diagnostic = self.invalid_choice(state)
+        if diagnostic != "":
+            return CatalogResult(status=CatalogStatus.Invalid, total=0, pages=1, page=1, ids=[], diagnostic=diagnostic)
+        query = catalog_normalize(state.query, self.rules)
+        terms = catalog_terms(query, self.rules)
+        rank_query = catalog_trim(query, self.rules)
+        mut order = self.name_order
+        if state.sort == CatalogSort.Versions:
+            order = self.version_order
+        elif state.sort == CatalogSort.Builds:
+            order = self.build_order
+        mut exact: list[str] = []
+        mut prefixes: list[str] = []
+        mut others: list[str] = []
+        for id in order:
+            prepared = self.entries[id]
+            if not entry_matches(prepared, state, terms):
+                continue
+            if state.sort == CatalogSort.Name and rank_query != "":
+                if prepared.name == rank_query:
+                    exact.append(id)
+                elif prepared.name.startswith(rank_query):
+                    prefixes.append(id)
+                else:
+                    others.append(id)
+            else:
+                others.append(id)
+        selected = exact + prefixes + others
+        total = len(selected)
+        mut pages = total // self.page_size
+        if total % self.page_size != 0:
+            pages += 1
+        if pages < 1:
+            pages = 1
+        mut page = state.page
+        if page < 1:
+            page = 1
+        if page > pages:
+            page = pages
+        start = (page - 1) * self.page_size
+        mut status = CatalogStatus.Results
+        if total == 0:
+            status = CatalogStatus.Empty
+        return CatalogResult(status=status, total=total, pages=pages, page=page, ids=selected[start:start + self.page_size], diagnostic="")
+
+    def entry(self, id: str) -> Option[CatalogEntry]:
+        """Look up an admitted display record without interpreting DOM text or a URL."""
+        match self.entries.get(id):
+            case Some(prepared):
+                return Some(prepared.entry)
+            case None:
+                return None
+
+
+    def invalid_choice(self, state: CatalogState) -> str:
+        """Do not silently show an All control while evaluating an unknown hidden facet."""
+        if state.category != "" and state.category not in self.categories:
+            return "Unknown category. Reset filters to browse the catalog."
+        choice = state.license
+        if choice.kind == CatalogLicenseKind.All:
+            if choice.value != "":
+                return "The All licenses choice cannot contain a value."
+        elif choice.kind == CatalogLicenseKind.Identifier:
+            if choice.value not in self.license_identifiers:
+                return "Unknown license identifier. Reset filters to browse the catalog."
+        elif choice.value not in self.license_expressions:
+            return "Unknown license expression. Reset filters to browse the catalog."
+        return ""
+
+
+def entry_matches(prepared: PreparedCatalogEntry, state: CatalogState, terms: list[str]) -> bool:
+    """Every query term and every selected facet must match the same entry."""
+    for term in terms:
+        if not prepared.haystack.contains(term):
+            return false
+    entry = prepared.entry
+    if state.category != "" and state.category not in entry.categories:
+        return false
+    choice = state.license
+    if choice.kind == CatalogLicenseKind.Identifier and choice.value not in prepared.licenses:
+        return false
+    if choice.kind == CatalogLicenseKind.Expression and choice.value != entry.license:
+        return false
+    if state.platform == CatalogPlatform.All:
+        return true
+    if state.platform == CatalogPlatform.NoneIndexed:
+        return len(entry.targets) == 0
+    mut target = "apple"
+    if state.platform == CatalogPlatform.Linux:
+        target = "linux"
+    elif state.platform == CatalogPlatform.Windows:
+        target = "windows"
+    for indexed in entry.targets:
+        if indexed.contains(target):
+            return true
+    return false
+
+
+pub def validate_catalog_plan(plan: CatalogPlan) -> Result[None, str]:
+    """Admit the closed profile, unique identities, routes and explicit facet vocabulary."""
+    if plan.schema != "pallay.static-catalog.v1" or plan.normalization != catalog_unicode_identity() or plan.page_size != 50:
+        return Err("Unsupported catalog policy")
+    if not valid_source_digest(plan.source_digest):
+        return Err("Catalog source projection requires a SHA-256 digest")
+    for values in [plan.categories, plan.license_identifiers, plan.license_expressions]:
+        mut seen: list[str] = []
+        for value in values:
+            if value == "" or value in seen:
+                return Err("Catalog facet vocabulary contains empty or duplicate values")
+            seen.append(value)
+    mut ids: list[str] = []
+    mut routes: list[str] = []
+    for entry in plan.entries:
+        if not valid_catalog_id(entry.id) or entry.id in ids:
+            return Err("Catalog entry identity must be unique and scoped")
+        parts = entry.id.split("/")
+        name: str = parts[1]
+        if entry.name != name:
+            return Err("Catalog short name disagrees with its scoped identity")
+        if not valid_catalog_route(entry.route) or entry.route in routes:
+            return Err("Catalog destination must be a unique canonical local route")
+        if entry.version == "" or entry.versions < 1 or entry.versions > 9007199254740991:
+            return Err("Catalog entry requires a selected version and safe positive version count")
+        if entry.license != "" and entry.license not in plan.license_expressions:
+            return Err("Catalog license expression is absent from the facet vocabulary")
+        for identifier in catalog_license_identifiers(entry.license):
+            if identifier not in plan.license_identifiers:
+                return Err("Catalog license identifier is absent from the facet vocabulary")
+        for category in entry.categories:
+            if category not in plan.categories:
+                return Err("Catalog category is absent from the facet vocabulary")
+        ids.append(entry.id)
+        routes.append(entry.route)
+    return Ok(None)
+
+
+def valid_catalog_id(id: str) -> bool:
+    """Scoped ASCII keys keep native and browser lexical tie ordering identical."""
+    parts = id.split("/")
+    if len(parts) != 2:
+        return false
+    allowed = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._+-"
+    for part in parts:
+        if part == "" or part == "." or part == "..":
+            return false
+        for character in part:
+            if not allowed.contains(character):
+                return false
+    return true
+
+
+def valid_catalog_route(route: str) -> bool:
+    """Reuse ordinary-link validation and reject path normalization ambiguities."""
+    ascii_delete = ""  # U+007F DELETE; Incan text literals do not decode Unicode escapes.
+    if not valid_search_route(route) or route.contains("%") or route.contains(" ") or route.contains(ascii_delete):
+        return false
+    parts = route[1:].split("/")
+    for index in range(len(parts)):
+        part: str = parts[index]
+        if part == "." or part == ".." or (part == "" and index != len(parts) - 1):
+            return false
+    return true
+
+
+def valid_source_digest(value: str) -> bool:
+    """A source projection digest is not an inferred publication receipt or commit ID."""
+    if not value.startswith("sha256:") or len(value) != 71:
+        return false
+    for character in value[7:]:
+        if not "0123456789abcdef".contains(character):
+            return false
+    return true

@@ -1,0 +1,45 @@
+{
+  "version": "17.0.0",
+  "license": "LICENSE.txt",
+  "baseVersion": "16.0.0",
+  "files": {
+    "UnicodeData.txt": {
+      "url": "https://www.unicode.org/Public/16.0.0/ucd/UnicodeData.txt",
+      "sha256": "ff58e5823bd095166564a006e47d111130813dcf8bf234ef79fa51a870edb48f"
+    },
+    "SpecialCasing.txt": {
+      "url": "https://www.unicode.org/Public/16.0.0/ucd/SpecialCasing.txt",
+      "sha256": "8d5de354eef79f2395a54c9c7dcebbaf3d30fc962d0f85611ea97aa973a0c451"
+    },
+    "DerivedCoreProperties.txt": {
+      "url": "https://www.unicode.org/Public/16.0.0/ucd/DerivedCoreProperties.txt",
+      "sha256": "39d35161f2954497f69e08bdb9e701493f476a3d30222de20028feda36c1dabd"
+    }
+  },
+  "delta": {
+    "path": "catalog17-delta.json",
+    "sha256": "c303d232c147dd8ab48313b6bd7f8aa7210cd18873d850b09e14e342c8f5bdd3",
+    "upstream": {
+      "UnicodeData.txt": {
+        "url": "https://www.unicode.org/Public/17.0.0/ucd/UnicodeData.txt",
+        "sha256": "2e1efc1dcb59c575eedf5ccae60f95229f706ee6d031835247d843c11d96470c"
+      },
+      "SpecialCasing.txt": {
+        "url": "https://www.unicode.org/Public/17.0.0/ucd/SpecialCasing.txt",
+        "sha256": "efc25faf19de21b92c1194c111c932e03d2a5eaf18194e33f1156e96de4c9588"
+      },
+      "DerivedCoreProperties.txt": {
+        "url": "https://www.unicode.org/Public/17.0.0/ucd/DerivedCoreProperties.txt",
+        "sha256": "24c7fed1195c482faaefd5c1e7eb821c5ee1fb6de07ecdbaa64b56a99da22c08"
+      }
+    }
+  },
+  "tableSha256": "945b8f4cf6cd9f60e1da07e4abfb7bb88bac21eb27518c3b7718607e29e09ebc",
+  "tableBytes": 42346,
+  "entries": {
+    "lower": 1563,
+    "cased": 4632,
+    "ignorable": 2794,
+    "white": 25
+  }
+}

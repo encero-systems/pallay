@@ -1,0 +1,91 @@
+[
+  {
+    "source": "FOO_bar-BAZ",
+    "normalized": "foo bar baz",
+    "terms": [
+      "foo",
+      "bar",
+      "baz"
+    ]
+  },
+  {
+    "source": "Straße STRASSE ẞ",
+    "normalized": "straße strasse ß",
+    "terms": [
+      "straße",
+      "strasse",
+      "ß"
+    ]
+  },
+  {
+    "source": "ΟΣ ΟΣΑ Σ ΟΣ́ ΟΣ́Α",
+    "normalized": "ος οσα σ ος́ οσ́α",
+    "terms": [
+      "ος",
+      "οσα",
+      "σ",
+      "ος́",
+      "οσ́α"
+    ]
+  },
+  {
+    "source": "İ I É É",
+    "normalized": "i̇ i é é",
+    "terms": [
+      "i̇",
+      "i",
+      "é",
+      "é"
+    ]
+  },
+  {
+    "source": "𐐀𐐁 𐐨𐐩",
+    "normalized": "𐐨𐐩 𐐨𐐩",
+    "terms": [
+      "𐐨𐐩",
+      "𐐨𐐩"
+    ]
+  },
+  {
+    "source": "﻿FOO BAR BAZ﻿",
+    "normalized": "﻿foo bar baz﻿",
+    "terms": [
+      "foo",
+      "bar",
+      "baz"
+    ]
+  },
+  {
+    "source": "FOOBAR",
+    "normalized": "foobar",
+    "terms": [
+      "foobar"
+    ]
+  },
+  {
+    "source": " A  B ",
+    "normalized": " a  b ",
+    "terms": [
+      "a",
+      "b"
+    ]
+  },
+  {
+    "source": "K ﬀ ſ",
+    "normalized": "k ﬀ ſ",
+    "terms": [
+      "k",
+      "ﬀ",
+      "ſ"
+    ]
+  },
+  {
+    "source": "꟎ 𖺠 ʕΣ",
+    "normalized": "꟏ 𖺻 ʕσ",
+    "terms": [
+      "꟏",
+      "𖺻",
+      "ʕσ"
+    ]
+  }
+]
