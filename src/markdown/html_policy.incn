@@ -1,0 +1,87 @@
+"""A read-only structural HTML profile, separate from authored application controls."""
+from document.tree import DocumentNode
+
+
+def allowed_element(tag: str) -> bool:
+    """Admit document structure and native disclosure, not application or embed controls."""
+    return tag in ["", "article", "section", "header", "footer", "main", "nav", "aside", "div", "span", "h1", "h2", "h3", "h4", "h5", "h6", "p", "em", "i", "strong", "b", "small", "code", "pre", "kbd", "mark", "sup", "sub", "s", "del", "blockquote", "ul", "ol", "li", "dl", "dt", "dd", "table", "caption", "colgroup", "col", "thead", "tbody", "tfoot", "tr", "th", "td", "figure", "figcaption", "a", "img", "br", "hr", "wbr", "time", "details", "summary"]
+
+
+def allowed_attribute(tag: str, name: str) -> bool:
+    """Keep accepted attributes explicit so new browser control hooks fail closed."""
+    if name in ["id", "class", "title", "lang", "dir", "role", "data-label", "data-incus-category"]:
+        return true
+    if name.startswith("aria-") and len(name) > 5:
+        for character in name[5:]:
+            if character not in "abcdefghijklmnopqrstuvwxyz0123456789-":
+                return false
+        return true
+    if tag == "a":
+        return name == "href"
+    if tag == "img":
+        return name in ["src", "alt", "width", "height", "loading", "decoding"]
+    if tag in ["th", "td"]:
+        return name in ["colspan", "rowspan", "headers", "scope"]
+    if tag in ["col", "colgroup"]:
+        return name == "span"
+    if tag == "ol":
+        return name in ["start", "reversed", "type"]
+    if tag == "li":
+        return name == "value"
+    if tag == "time":
+        return name == "datetime"
+    return tag == "details" and name == "open"
+
+
+def validate_url(value: str, name: str, origin: str) -> Result[None, str]:
+    """Admit local paths and ordinary reader links, with no executable scheme fallback."""
+    for character in value:
+        if character < " " or (character >= "\u007f" and character <= "\u009f") or character == "\\":
+            return Err(origin+": control character or backslash in documentation URL: "+name)
+    normalized = value.strip().lower()
+    if normalized.startswith("//"):
+        return Err(origin+": protocol-relative documentation URL is unsupported: "+name)
+    scheme_prefix = normalized.split("/")[0].split("?")[0].split("#")[0]
+    if scheme_prefix.contains(":"):
+        if normalized.startswith("https://") or normalized.startswith("http://"):
+            return Ok(None)
+        if name == "href" and normalized.startswith("mailto:"):
+            return Ok(None)
+        return Err(origin+": unsupported documentation URL scheme: "+name)
+    return Ok(None)
+
+
+pub def validate_import_element(node: DocumentNode, origin: str, markdown: bool) -> Result[None, str]:
+    """Reject unsupported input rather than dropping elements or widening application policy."""
+    if not allowed_element(node.tag):
+        return Err(origin+": unsupported documentation HTML element: "+node.tag)
+    for name in node.attributes.keys():
+        if name == "markdown" and markdown:
+            if node.attributes[name] != "1" or node.tag not in ["article", "section", "div", "aside", "header", "footer", "nav", "details", "blockquote", "figure"]:
+                return Err(origin+": unsupported documentation Markdown wrapper")
+            continue
+        if name != name.lower() or not allowed_attribute(node.tag,name):
+            return Err(origin+": unsupported documentation HTML attribute: "+name)
+        if name in ["href", "src"]:
+            validate_url(node.attributes[name],name,origin)?
+    return Ok(None)
+
+
+pub def validate_import_entities(source: str, origin: str) -> Result[None, str]:
+    """Refuse entity syntax the existing template decoder cannot preserve.
+
+    This is an admission check, not a replacement decoder. Literal ampersands
+    before letters or a hash must be escaped; accepted references stay untouched.
+    """
+    parts = source.split("&")
+    for part in parts[1:]:
+        if part == "" or part[0] not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#":
+            continue
+        mut supported = false
+        for reference in ["lt;", "gt;", "quot;", "#39;", "#x27;", "nbsp;", "amp;"]:
+            if part.startswith(reference):
+                supported = true
+                break
+        if not supported:
+            return Err(origin+": unsupported HTML entity or unescaped ampersand in documentation HTML")
+    return Ok(None)

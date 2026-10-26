@@ -1,6 +1,6 @@
 """Source anchors, structural content and URL origins survive documentation import."""
 from std.testing import assert_eq, assert_false, assert_true
-from pub::pallay import DocumentNode, DocumentUrlBase, content, element, parse_markdown, render_tree
+from pub::pallay import DocumentNode, DocumentUrlBase, content, element, parse_markdown, parse_template, render_tree
 
 
 def origins(node: DocumentNode, tag: str) -> list[DocumentUrlBase]:
@@ -151,4 +151,89 @@ def test_structural_code_preserves_source_text_and_escaped_markup() -> Result[No
     assert_true(page.text.contains("Run the example."))
     assert_false(html.contains("<script>"))
     assert_true(html.contains("&lt;script&gt;literal&lt;/script&gt;"))
+    return Ok(None)
+
+
+def test_documentation_html_refuses_controls_embeddings_and_extra_url_hooks() -> None:
+    # -- Arrange --
+    controls = [
+        '<form action="/submit"><button formaction="javascript:alert(1)">Send</button></form>',
+        '<button formaction="https://example.test/submit">Send</button>',
+        '<input type="image" src="https://example.test/image" formaction="javascript:alert(1)">',
+        '<a href="/safe" ping="https://example.test/track">Link</a>',
+        '<img src="/safe.png" srcset="https://example.test/other.png 2x">',
+        '<blockquote cite="javascript:alert(1)"><p>Quote</p></blockquote>',
+        '<section style="color:red"><p>Styled</p></section>',
+        '<svg><a xlink:href="https://example.test/embedded"></a></svg>',
+        '<a href="jav&#x61;script:alert(1)">Encoded</a>',
+        '<a href="\u0000javascript:alert(1)">Control</a>',
+        '<a HREF="/untracked">Uppercase</a>',
+        '<p data-action="undeclared-action">Hook</p>',
+    ]
+    # -- Act & Assert --
+    for control in controls:
+        for source in ['<section>'+control+'</section>', '<div markdown="1">\n\n'+control+'\n\n</div>']:
+            match parse_markdown(source,"guide.md",{},[],"incan-book"):
+                Err(_) => pass
+                Ok(_) => assert_false(true,"Unsupported imported control or URL hook was accepted")
+    match parse_markdown('<form action="/submit"><p>Form</p></form>',"guide.md",{},[],"incan-book"):
+        Err(_) => pass
+        Ok(_) => assert_false(true,"A top-level imported form was accepted")
+
+
+def test_unmatched_backticks_do_not_hide_container_closes() -> Result[None, str]:
+    # -- Arrange --
+    sources = [
+        '<div markdown="1">\n\nA literal backtick: `\n\n</div>',
+        '<div markdown="1">\nA literal backtick: `\n</div>\n` outside.',
+        '<div markdown="1">\nA literal backtick: `\n\nAnother paragraph with `literal` code.\n</div>',
+    ]
+    # -- Act & Assert --
+    for source in sources:
+        page = parse_markdown(source,"guide.md",{},[],"incan-book")?
+        assert_true(page.text.contains("A literal backtick: `"))
+    return Ok(None)
+
+
+def test_matched_inline_spans_can_contain_inline_html_across_lines() -> Result[None, str]:
+    # -- Arrange --
+    source = '<div markdown="1">\n\nExample: `first\n</span>\nlast`.\n\n```literal```\n\n</div>'
+    # -- Act --
+    page = parse_markdown(source,"guide.md",{},[],"incan-book")?
+    # -- Assert --
+    assert_true(render_tree(page.root).contains('<code>first &lt;/span&gt; last</code>'))
+    assert_true(render_tree(page.root).contains('<code>literal</code>'))
+    return Ok(None)
+
+
+def test_unsupported_raw_html_entities_fail_instead_of_changing_text() -> None:
+    # -- Arrange --
+    entities = ["&#169;", "&copy;", "&copy", "&bogus;", "&#x3c;"]
+    # -- Act & Assert --
+    for entity in entities:
+        match parse_markdown('<p>'+entity+'</p>',"guide.md",{},[],"incan-book"):
+            Err(error) => assert_true(error.contains("unsupported HTML entity"))
+            Ok(_) => assert_false(true,"An unsupported raw entity was silently changed")
+
+
+def test_supported_entities_and_literal_entity_text_survive() -> Result[None, str]:
+    # -- Arrange --
+    source = '<p>&lt;strong&gt; &amp;copy; &#39; &#x27; &nbsp; &amp;</p>'
+    # -- Act --
+    page = parse_markdown(source,"guide.md",{},[],"incan-book")?
+    markdown = parse_markdown('<div markdown="1">\n\n&copy; &#169;\n\n</div>',"guide.md",{},[],"incan-book")?
+    # -- Assert --
+    assert_eq(page.text.strip(),"<strong> &copy; ' ' \u00a0 &")
+    assert_true(render_tree(page.root).contains("&amp;copy;"))
+    assert_eq(markdown.text.strip(),"© ©")
+    return Ok(None)
+
+
+def test_authored_application_controls_keep_their_existing_template_policy() -> Result[None, str]:
+    # -- Arrange --
+    source = '<form action="/submit"><button type="submit">Send</button></form>'
+    # -- Act --
+    document = parse_template(source,"application")?
+    # -- Assert --
+    assert_true(render_tree(document).contains('<button type="submit">Send</button>'))
     return Ok(None)

@@ -4,6 +4,7 @@ The scanner finds a container boundary; the document template parser still owns
 HTML syntax and safety. Markdown bodies recurse through the ordinary importer.
 """
 from document.tree import DocumentNode, DocumentUrlBase, parse_template, void_tag
+from markdown.html_policy import validate_import_element, validate_import_entities
 
 
 pub model StructuralBlock:
@@ -31,6 +32,8 @@ pub def fence_marker(value: str) -> str:
                 if character != marker:
                     break
                 count += 1
+            if marker == "`" and value[count:].contains("`"):
+                return ""
             return value[0:count]
     return ""
 
@@ -73,7 +76,7 @@ pub def structural_start(line: str) -> bool:
     if indentation > 3:
         return false
     stripped = line[indentation:]
-    for tag in ["article","section","div","header","footer","nav","aside","details","summary","p","h1","h2","h3","h4","h5","h6","ul","ol","dl","table","figure","blockquote","img","hr"]:
+    for tag in ["article","section","div","header","footer","nav","aside","details","summary","p","h1","h2","h3","h4","h5","h6","ul","ol","dl","table","figure","blockquote","img","hr","form","button","input","select","textarea","fieldset","dialog","script","style","iframe","object","embed","audio","video","canvas","svg","math","link","meta","base","template"]:
         if stripped == "<"+tag or stripped.startswith("<"+tag+" ") or stripped.startswith("<"+tag+"\t") or stripped.startswith("<"+tag+">") or stripped.startswith("<"+tag+"/"):
             return true
     return false
@@ -86,10 +89,72 @@ def opening_token(characters: list[str], origin: str) -> Result[HtmlToken, str]:
         Some(found) => return Ok(found)
 
 
+def html_block_boundary(line: str) -> bool:
+    """Recognize CommonMark paragraph-interrupting tags, excluding inline-only tags."""
+    mut stripped = line.strip().lower()
+    if stripped.startswith("<!--") or stripped.startswith("<?") or stripped.startswith("<!"):
+        return true
+    closing = stripped.startswith("</")
+    if closing:
+        stripped = "<"+stripped[2:]
+    mut names = ["address","article","aside","base","basefont","blockquote","body","caption","center","col","colgroup","dd","details","dialog","dir","div","dl","dt","fieldset","figcaption","figure","footer","form","frame","frameset","h1","h2","h3","h4","h5","h6","head","header","hr","html","iframe","legend","li","link","main","menu","menuitem","nav","noframes","ol","optgroup","option","p","param","search","section","summary","table","tbody","td","tfoot","th","thead","title","tr","track","ul"]
+    if not closing:
+        names.extend(["pre","script","style","textarea"])
+    for name in names:
+        if stripped == "<"+name or stripped.startswith("<"+name+">") or stripped.startswith("<"+name+" ") or stripped.startswith("<"+name+"\t") or stripped.startswith("<"+name+"/"):
+            return true
+    return false
+
+
+def paragraph_boundary(line: str) -> bool:
+    """An inline span cannot cross a blank line or a new Markdown/HTML block."""
+    stripped = line.strip()
+    if stripped == "":
+        return true
+    if line.startswith("    ") or line.startswith("\t"):
+        return false
+    if html_block_boundary(line) or fence_marker(stripped) != "" or stripped.startswith(">"):
+        return true
+    for prefix in ["- ","* ","+ ","1. ","1) "]:
+        if stripped.startswith(prefix):
+            return true
+    heading = stripped.replace("\t"," ").split(" ")[0]
+    if len(heading) <= 6 and heading.replace("#","") == "":
+        return true
+    rule = stripped.replace(" ","").replace("\t","")
+    for marker in ["-","*","_"]:
+        if len(rule) >= 3 and rule.replace(marker,"") == "":
+            return true
+    return rule.replace("=","") == "" or rule.replace("-","") == ""
+
+
+def inline_code_end(characters: list[str], start: int, width: int) -> Option[int]:
+    """Protect only a matched backtick span in the current Markdown paragraph."""
+    mut index = start
+    while index < len(characters):
+        if characters[index] == "\n":
+            mut line_end = index+1
+            while line_end < len(characters) and characters[line_end] != "\n":
+                line_end += 1
+            if paragraph_boundary("".join(characters[index+1:line_end])):
+                return None
+        if characters[index] == "`":
+            mut end = index
+            while end < len(characters) and characters[end] == "`":
+                end += 1
+            if end-index == width:
+                return Some(end)
+            index = end
+        else:
+            index += 1
+    return None
+
+
 def imported_node(node: DocumentNode, origin: str) -> Result[DocumentNode, str]:
     """Retain HTML URL origins while rejecting unhandled nested Markdown wrappers."""
     if "markdown" in node.attributes:
         return Err(origin+": nested Markdown wrappers require an explicit Markdown parent")
+    validate_import_element(node,origin,false)?
     mut result = node
     result.url_base = DocumentUrlBase.RenderedDirectory
     mut children: list[DocumentNode] = []
@@ -113,12 +178,14 @@ pub def structural_block(lines: list[str], start: int, origin: str) -> Result[St
         characters.append(character)
     first = opening_token(characters,origin)?
     opening = "".join(characters[0:first.end])
+    validate_import_entities(opening,origin)?
     mut wrapper_source = opening
     is_void = void_tag(first.name) or first.closed
     if not is_void:
         wrapper_source += "</"+first.name+">"
     wrapper = parse_template(wrapper_source,origin)?
     mut node = wrapper.children[0]
+    validate_import_element(node,origin,true)?
     mode = node.attributes.get("markdown").unwrap_or("")
     if mode not in ["","1"]:
         return Err(origin+": structural Markdown wrappers require markdown=\"1\"")
@@ -136,7 +203,6 @@ pub def structural_block(lines: list[str], start: int, origin: str) -> Result[St
     mut index = first.end
     mut line_start = false
     mut fence = ""
-    mut inline_ticks = 0
     mut markdown_contexts = [mode == "1"]
     while balance > 0 and index < len(characters):
         if line_start and markdown_contexts[-1]:
@@ -157,7 +223,7 @@ pub def structural_block(lines: list[str], start: int, origin: str) -> Result[St
                 line_start = false
                 continue
         line_start = characters[index] == "\n"
-        if markdown_contexts[-1] and inline_ticks == 0 and characters[index] == "\\" and index+1 < len(characters):
+        if markdown_contexts[-1] and characters[index] == "\\" and index+1 < len(characters):
             line_start = characters[index+1] == "\n"
             index += 2
             continue
@@ -165,14 +231,11 @@ pub def structural_block(lines: list[str], start: int, origin: str) -> Result[St
             mut next = index
             while next < len(characters) and characters[next] == "`":
                 next += 1
-            count = next-index
-            if inline_ticks == 0:
-                inline_ticks = count
-            elif inline_ticks == count:
-                inline_ticks = 0
-            index = next
+            match inline_code_end(characters,next,next-index):
+                Some(next_end) => index = next_end
+                None => index = next
             continue
-        if inline_ticks == 0 and characters[index] == "<":
+        if characters[index] == "<":
             if "".join(characters[index:index+4]) == "<!--":
                 index += 4
                 while index < len(characters) and "".join(characters[index:index+3]) != "-->":
@@ -183,6 +246,15 @@ pub def structural_block(lines: list[str], start: int, origin: str) -> Result[St
                 continue
             match token(characters,index):
                 Some(found) =>
+                    mut nested_markdown = false
+                    if not found.closing:
+                        mut nested_opening = "".join(characters[index:found.end])
+                        validate_import_entities(nested_opening,origin)?
+                        if not found.closed and not void_tag(found.name):
+                            nested_opening += "</"+found.name+">"
+                        nested = parse_template(nested_opening,origin)?
+                        validate_import_element(nested.children[0],origin,true)?
+                        nested_markdown = nested.children[0].attributes.get("markdown").unwrap_or("") == "1"
                     if found.name == first.name:
                         if found.closing:
                             balance -= 1
@@ -196,9 +268,7 @@ pub def structural_block(lines: list[str], start: int, origin: str) -> Result[St
                         if len(markdown_contexts) > 1:
                             markdown_contexts = markdown_contexts[0:-1]
                     elif not found.closed and not void_tag(found.name):
-                        nested_opening = "".join(characters[index:found.end])
-                        nested = parse_template(nested_opening+"</"+found.name+">",origin)?
-                        markdown_contexts.append(nested.children[0].attributes.get("markdown").unwrap_or("") == "1")
+                        markdown_contexts.append(nested_markdown)
                     index = found.end
                     continue
                 None => pass
@@ -214,5 +284,7 @@ pub def structural_block(lines: list[str], start: int, origin: str) -> Result[St
     if mode == "1":
         body = "".join(characters[first.end:closing_start])
         return Ok(StructuralBlock(node=node,body=body,markdown=true,end=next_line))
-    parsed = parse_template("".join(characters[0:end]),origin)?
+    raw = "".join(characters[0:end])
+    validate_import_entities(raw,origin)?
+    parsed = parse_template(raw,origin)?
     return Ok(StructuralBlock(node=imported_node(parsed.children[0],origin)?,body="",markdown=false,end=next_line))
