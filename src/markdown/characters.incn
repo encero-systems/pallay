@@ -1,0 +1,14 @@
+"""Character boundaries shared by documentation IDs and imported URLs."""
+from rust::std::string import String as RustString
+
+
+pub def control_character(character: str) -> bool:
+    """Recognize one C0, DEL or C1 character from its UTF-8 bytes.
+
+    ASCII controls occupy 00–1F and 7F. C1 characters encode as C2 80–9F.
+    Numeric byte boundaries avoid relying on unsupported text escape syntax.
+    """
+    octets = RustString.from(character).into_bytes()
+    if len(octets) == 1:
+        return octets[0] < 32 or octets[0] == 127
+    return len(octets) == 2 and octets[0] == 194 and octets[1] >= 128 and octets[1] <= 159

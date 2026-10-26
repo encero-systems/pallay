@@ -38,7 +38,8 @@ pub def content(value: str) -> DocumentNode:
 
 
 def decode(value: str) -> str:
-    return value.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&#x27;", "'").replace("&nbsp;", "\u00a0").replace("&amp;", "&")
+    # The nbsp replacement is a literal U+00A0, not an Incan text escape.
+    return value.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&#x27;", "'").replace("&nbsp;", " ").replace("&amp;", "&")
 
 
 def whitespace(value: str) -> bool:

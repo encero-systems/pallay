@@ -1,4 +1,5 @@
 """A read-only structural HTML profile, separate from authored application controls."""
+from markdown.characters import control_character
 from document.tree import DocumentNode
 
 
@@ -36,7 +37,7 @@ def allowed_attribute(tag: str, name: str) -> bool:
 def validate_url(value: str, name: str, origin: str) -> Result[None, str]:
     """Admit local paths and ordinary reader links, with no executable scheme fallback."""
     for character in value:
-        if character < " " or (character >= "\u007f" and character <= "\u009f") or character == "\\":
+        if character < " " or control_character(character) or character == "\\":
             return Err(origin+": control character or backslash in documentation URL: "+name)
     normalized = value.strip().lower()
     if normalized.startswith("//"):

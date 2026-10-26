@@ -1,4 +1,5 @@
 """One anchor namespace for authored IDs and generated heading slugs."""
+from markdown.characters import control_character
 from document.tree import DocumentNode, DocumentUrlBase
 
 
@@ -7,7 +8,7 @@ pub def valid_id(value: str) -> bool:
     if value == "":
         return false
     for character in value:
-        if character <= " " or character in ['"',"'","<",">","#","{","}","\\"] or (character >= "\u007f" and character <= "\u009f"):
+        if character <= " " or character in ['"',"'","<",">","#","{","}","\\"] or control_character(character):
             return false
     return true
 
