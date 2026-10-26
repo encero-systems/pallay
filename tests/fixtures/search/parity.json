@@ -551,5 +551,73 @@
         "score": 12
       }
     ]
+  },
+  {
+    "name": "non-root publication route with spaces",
+    "plan": {
+      "schema": "pallay.ranked-search.v1",
+      "normalization": "unicode16-nfd-fold-nfd-v1:f2881d0f2c5c959f0ad4635f727f1ca4a0e71d4802caf18808cb025c82807900",
+      "entries": [
+        {
+          "route": "/corpus/guide to oven/",
+          "title": "Oven",
+          "text": "Build",
+          "headings": []
+        }
+      ],
+      "weights": {
+        "title": 10,
+        "body": 1,
+        "heading": 4
+      },
+      "maxQuery": 200,
+      "limit": 20,
+      "excerptLength": 240,
+      "contextLength": 80
+    },
+    "query": "oven",
+    "status": "results",
+    "hits": [
+      {
+        "route": "/corpus/guide to oven/",
+        "title": "Oven",
+        "excerpt": "Build",
+        "score": 10
+      }
+    ]
+  },
+  {
+    "name": "sparse offsets after repeated folds and reordered marks",
+    "plan": {
+      "schema": "pallay.ranked-search.v1",
+      "normalization": "unicode16-nfd-fold-nfd-v1:f2881d0f2c5c959f0ad4635f727f1ca4a0e71d4802caf18808cb025c82807900",
+      "entries": [
+        {
+          "route": "/marks/",
+          "title": "Marks",
+          "text": "ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀à̕ tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail",
+          "headings": []
+        }
+      ],
+      "weights": {
+        "title": 10,
+        "body": 1,
+        "heading": 4
+      },
+      "maxQuery": 200,
+      "limit": 20,
+      "excerptLength": 240,
+      "contextLength": 80
+    },
+    "query": "̀̕",
+    "status": "results",
+    "hits": [
+      {
+        "route": "/marks/",
+        "title": "Marks",
+        "excerpt": "ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀à̕ tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tai",
+        "score": 1
+      }
+    ]
   }
 ]

@@ -45,7 +45,7 @@ authorization of the copyright holder.
   const outcome = (status, hits = []) => ({status, hits});
   const owns = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
   const scalarText = value => typeof value === 'string' && !/[\uD800-\uDFFF]/u.test(value);
-  const route = value => scalarText(value) && value.startsWith('/') && !value.startsWith('//') && !/[\u0000-\u0020\\?#"<>]/u.test(value);
+  const route = value => scalarText(value) && value.startsWith('/') && !value.startsWith('//') && !/[\u0000-\u001F\\?#"<>]/u.test(value);
   const integer = (value, low, high) => Number.isSafeInteger(value) && value >= low && value <= high;
   function valid(plan) {
     return plan && plan.schema === 'pallay.ranked-search.v1' && plan.normalization === identity &&
@@ -75,36 +75,56 @@ authorization of the copyright holder.
     const characters = Array.from(text), original = {characters, origins:characters.map((_, i) => i)};
     return expand(expand(expand(original, tables.decomposition, true), tables.fold, false), tables.decomposition, true);
   }
-  function evaluate(plan, query) {
+  // Opaque handles prevent caller mutation from changing validated corpus identities.
+  const preparedStates = new WeakMap();
+  function prepare(plan) {
     try {
-      if (!tables || !valid(plan) || !scalarText(query)) return outcome('unavailable');
+      if (!tables || !valid(plan)) return null;
+      const policy = {weights:{...plan.weights},maxQuery:plan.maxQuery,limit:plan.limit,excerptLength:plan.excerptLength,contextLength:plan.contextLength};
+      const entries = plan.entries.map(entry => {
+        const display=entry.text.replaceAll('\n',' '), value=normalized(display), positions=[], origins=[];
+        let previous=-1;
+        value.origins.forEach((origin,index)=>{if(origin!==previous+1){positions.push(index);origins.push(origin);}previous=origin;});
+        return {route:entry.route,title:entry.title,display,text:value.characters.join(''),normalizedTitle:normalized(entry.title).characters.join(''),headings:entry.headings.map(heading=>normalized(heading).characters.join('')),positions,origins};
+      });
+      const handle=Object.freeze({});preparedStates.set(handle,{policy,entries});return handle;
+    } catch (_) { return null; }
+  }
+  function evaluatePrepared(handle, query) {
+    try {
+      const state=preparedStates.get(handle);
+      if (!state || !scalarText(query)) return outcome('unavailable');
+      const {policy:plan,entries}=state;
       if (Array.from(query).length > plan.maxQuery) return outcome('invalid');
       const terms = normalized(query).characters.map(c => tables.white.includes(c) ? ' ' : c).join('').split(' ').filter(Boolean);
       if (!terms.length) return outcome('idle');
       const candidates = [];
-      for (const entry of plan.entries) {
-        const title = normalized(entry.title).characters.join(''), display = entry.text.replaceAll('\n',' ');
-        const normalizedText = normalized(display), text = normalizedText.characters.join('');
-        const headings = entry.headings.map(heading => normalized(heading).characters.join(''));
-        let score = 0, matches = true;
+      entries.forEach((entry,index)=>{
+        let score=0,matches=true;
         for (const term of terms) {
-          if (!title.includes(term) && !text.includes(term)) matches = false;
-          if (title.includes(term)) score += plan.weights.title;
-          if (text.includes(term)) score += plan.weights.body;
-          for (const heading of headings) if (heading.includes(term)) score += plan.weights.heading;
+          const inTitle=entry.normalizedTitle.includes(term),inBody=entry.text.includes(term);
+          if (!inTitle && !inBody) matches=false;
+          if (inTitle) score+=plan.weights.title;
+          if (inBody) score+=plan.weights.body;
+          for (const heading of entry.headings) if(heading.includes(term)) score+=plan.weights.heading;
         }
-        if (matches) {
-          const prefix = text.split(terms[0])[0];
-          const at = text.includes(terms[0]) ? normalizedText.origins[Array.from(prefix).length] : 0;
-          const beginning = Math.max(0, at-plan.contextLength);
-          candidates.push({route:entry.route, title:entry.title, excerpt:Array.from(display).slice(beginning, beginning+plan.excerptLength).join(''), score});
+        if(matches)candidates.push({index,score});
+      });
+      const hits=candidates.sort((a,b)=>b.score-a.score || a.index-b.index).slice(0,plan.limit).map(candidate=>{
+        const entry=entries[candidate.index],match=entry.text.indexOf(terms[0]);
+        let origin=0;
+        if(match>=0){
+          const offset=Array.from(entry.text.slice(0,match)).length;origin=offset;
+          for(let at=0;at<entry.positions.length && entry.positions[at]<=offset;at++)origin=entry.origins[at]+offset-entry.positions[at];
         }
-      }
-      // Explicit original index is the tie-breaker, independent of host sort stability.
-      const hits = candidates.map((hit,index)=>({hit,index})).sort((a,b)=>b.hit.score-a.hit.score || a.index-b.index).slice(0,plan.limit).map(value=>value.hit);
-      return outcome(hits.length ? 'results' : 'empty', hits);
+        const beginning=Math.max(0,origin-plan.contextLength);
+        return {route:entry.route,title:entry.title,excerpt:Array.from(entry.display).slice(beginning,beginning+plan.excerptLength).join(''),score:candidate.score};
+      });
+      return outcome(hits.length ? 'results' : 'empty',hits);
     } catch (_) { return outcome('unavailable'); }
   }
+  // Compatibility helper for one-shot callers; mounted search retains prepare's handle.
+  function evaluate(plan, query) { return evaluatePrepared(prepare(plan), query); }
   function transition(result, selected, operation) {
     const empty = {selected:'',navigate:''};
     if (!result || result.status !== 'results' || !Array.isArray(result.hits) || !result.hits.length || operation === 'clear') return empty;
@@ -121,15 +141,16 @@ authorization of the copyright holder.
     if (new Set(['input','results','status','count'].map(key=>bindings[key])).size !== 4 || !bindings.messages || !['idle','empty','invalid','unavailable','results'].every(key=>typeof bindings.messages[key]==='string')) return null;
     const input=document.getElementById(bindings.input), results=document.getElementById(bindings.results), status=document.getElementById(bindings.status), count=document.getElementById(bindings.count);
     if (!input || input.tagName !== 'INPUT' || !results || !status || !count) return null;
+    const prepared=prepare(plan),fallback=Array.from(results.childNodes);
     let current=outcome('idle'), selected='', anchors=[];
     input.setAttribute('aria-controls',bindings.results);
     status.setAttribute('role','status');status.setAttribute('aria-live','polite');
     const notices=bindings.messages;
     function render() {
-      current=evaluate(plan,input.value);selected='';anchors=[];
+      current=evaluatePrepared(prepared,input.value);selected='';anchors=[];
       status.textContent=notices[current.status].replaceAll('{count}',String(current.hits.length)).replaceAll('{limit}',String(plan.maxQuery));
       count.textContent=current.status==='results' ? String(current.hits.length) : '';
-      if(current.status==='unavailable') return; // Keep the published, ordinary-link fallback.
+      if(current.status==='unavailable'){results.replaceChildren(...fallback);return;} // Restore the original nodes after any transition.
       results.replaceChildren();
       for(const hit of current.hits) {
         const item=document.createElement('li'), heading=document.createElement('h2'), anchor=document.createElement('a'), excerpt=document.createElement('p');
@@ -154,7 +175,7 @@ authorization of the copyright holder.
       if(anchor){event.preventDefault();anchor.focus();}
     }
     input.addEventListener('input',render);input.addEventListener('keydown',keydown);results.addEventListener('keydown',keydown);
-    input.disabled=!valid(plan);
+    input.disabled=prepared===null;
     const form=input.form;
     const submit=form && form.querySelector('button[type=submit],button:not([type])');
     if(submit) submit.disabled=input.disabled;
@@ -162,7 +183,7 @@ authorization of the copyright holder.
     render();
     return {getOutcome:()=>current,getSelection:()=>selected,refresh:render};
   }
-  host.PallaySearch={evaluate,transition,mount};
+  host.PallaySearch={prepare,evaluatePrepared,evaluate,transition,mount};
   if(host.document) {
     const node=host.document.getElementById('pallay-search-plan');
     if(node) {

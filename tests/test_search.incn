@@ -16,6 +16,8 @@ from pub::pallay import (
     MarkdownHeading,
     content,
     evaluate_search,
+    prepare_search,
+    evaluate_prepared_search,
     select_search,
     search_status_name,
     search_plan_json,
@@ -23,7 +25,26 @@ from pub::pallay import (
     search_docs,
     docs_files,
 )
-from reference.metadata import string, array, number, required
+
+
+def required(value: JsonValue, key: str) -> Result[JsonValue, str]:
+    """Decode fixture fields through the public standard JSON API."""
+    return value.require(key).map_err((error) => error.message())
+
+
+def string(value: JsonValue, key: str) -> Result[str, str]:
+    """Require a fixture string."""
+    return required(value, key)?.expect_str().map_err((error) => error.message())
+
+
+def array(value: JsonValue, key: str) -> Result[list[JsonValue], str]:
+    """Require a fixture array."""
+    return required(value, key)?.expect_array().map_err((error) => error.message())
+
+
+def number(value: JsonValue, key: str) -> Result[int, str]:
+    """Require a fixture integer."""
+    return required(value, key)?.expect_int().map_err((error) => error.message())
 
 
 def fixture_plan(value: JsonValue) -> Result[SearchPlan, str]:
@@ -68,18 +89,25 @@ def test_shared_native_browser_fixtures() -> Result[None, str]:
     for fixture in cases:
         plan = fixture_plan(required(fixture, "plan")?)?
         # -- Act --
-        outcome = evaluate_search(plan, string(fixture, "query")?)
+        mut outcomes = [evaluate_search(plan, string(fixture, "query")?)]
+        match prepare_search(plan):
+            Ok(prepared) =>
+                outcomes.append(evaluate_prepared_search(prepared, string(fixture, "query")?))
+                outcomes.append(evaluate_prepared_search(prepared, string(fixture, "query")?))
+            Err(_) =>
+                assert search_status_name(outcomes[0].status) == "unavailable"
         # -- Assert --
-        assert search_status_name(outcome.status) == string(fixture, "status")?, string(fixture, "name")?
-        expected = array(fixture, "hits")?
-        assert len(outcome.hits) == len(expected)
-        for index in range(len(expected)):
-            hit = outcome.hits[index]
-            value = expected[index]
-            assert hit.route == string(value, "route")?
-            assert hit.title == string(value, "title")?
-            assert hit.excerpt == string(value, "excerpt")?
-            assert hit.score == number(value, "score")?
+        for outcome in outcomes:
+            assert search_status_name(outcome.status) == string(fixture, "status")?, string(fixture, "name")?
+            expected = array(fixture, "hits")?
+            assert len(outcome.hits) == len(expected)
+            for index in range(len(expected)):
+                hit = outcome.hits[index]
+                value = expected[index]
+                assert hit.route == string(value, "route")?
+                assert hit.title == string(value, "title")?
+                assert hit.excerpt == string(value, "excerpt")?
+                assert hit.score == number(value, "score")?
     return Ok(None)
 
 
@@ -154,3 +182,21 @@ def test_projection_escapes_embedded_script_delimiters() -> None:
     # -- Assert --
     assert not encoded.contains("</script>")
     assert encoded.contains("\\u003c")
+
+
+def test_preparation_retains_validated_corpus() -> Result[None, str]:
+    """Recurring callers retain the prepared corpus when the source plan is replaced."""
+    # -- Arrange --
+    mut plan = docs_search_plan(search_site())
+    prepared = prepare_search(plan)?
+    # -- Act --
+    plan.entries = []
+    plan.title_weight = 999
+    outcome = evaluate_prepared_search(prepared, "test")
+    # -- Assert --
+    assert outcome.status == SearchStatus.Results
+    assert len(outcome.hits) == 1
+    assert outcome.hits[0].route == "/corpus/guide/"
+    assert outcome.hits[0].score == 15
+    assert evaluate_search(plan, "test").status == SearchStatus.Empty
+    return Ok(None)

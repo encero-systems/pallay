@@ -49,6 +49,7 @@ test('keyboard bindings preserve ordinary links and render hostile text inertly'
  const document=dom.window.document,p=plan([entry('/a/','test <img src=x onerror=alert(1)>','<script>evil</script>'),entry('/b/','test two','')]);
  p.bindings=bindings;
  const mounted=api.mount(p,document),input=document.getElementById('query');
+ Object.defineProperty(p,'entries',{get(){throw Error('Mounted queries must use prepared state');}});
  input.value='test';input.dispatchEvent(new dom.window.Event('input'));
  const links=[...document.querySelectorAll('#results a')];
  assert.equal(links.length,2);assert.equal(document.querySelectorAll('#results img,#results script').length,0);
@@ -93,4 +94,35 @@ test('non-root publication binds initial query and retains prefixed link targets
  assert.equal(dom.window.document.getElementById('query').value,'test');assert.equal(dom.window.document.getElementById('query').disabled,false);
  const link=dom.window.document.querySelector('#results a');assert.equal(link.getAttribute('href'),'/corpus/guide/');assert.equal(link.href,'https://example.test/corpus/guide/');
  dom.window.close();
+});
+
+test('prepared evaluator snapshots corpus once and preserves every expected result',async()=>{
+ const fixtures=JSON.parse(await readFile(new URL('./fixtures/search/parity.json',import.meta.url),'utf8'));
+ for(const fixture of fixtures){const prepared=api.prepare(fixture.plan);assert.deepEqual(clean(api.evaluatePrepared(prepared,fixture.query)),{status:fixture.status,hits:fixture.hits},fixture.name);}
+ const p=plan([entry('/safe/','Test','test')]),prepared=api.prepare(p);
+ p.entries[0].route='//unsafe/';p.entries[0].text='changed';p.entries[0].title='Changed';p.weights.title=999;p.limit=0;
+ Object.defineProperty(p,'entries',{get(){throw Error('Corpus must never be reread');}});
+ for(let i=0;i<4;i++)assert.deepEqual(clean(api.evaluatePrepared(prepared,'test').hits),[{route:'/safe/',title:'Test',excerpt:'test',score:11}]);
+ assert.equal(api.evaluatePrepared({},'test').status,'unavailable');
+});
+
+test('publication routes with internal spaces retain ordinary non-root links',async()=>{
+ const {createRequire}=await import('node:module');const {JSDOM}=createRequire(import.meta.url)(process.env.PALLAY_JSDOM_PATH || 'jsdom');
+ const dom=new JSDOM('<input id="query" value="oven"><p id="status"></p><span id="count"></span><ul id="results"></ul>',{url:'https://example.test/corpus/search/'});
+ const p=plan([entry('/corpus/guide to oven/','Oven','Build')]);p.bindings=bindings;
+ const mounted=api.mount(p,dom.window.document);assert.equal(mounted.getOutcome().status,'results');
+ const a=dom.window.document.querySelector('#results a');assert.equal(a.getAttribute('href'),'/corpus/guide to oven/');assert.equal(a.href,'https://example.test/corpus/guide%20to%20oven/');dom.window.close();
+});
+
+test('unavailable restores original browse nodes after idle and after results',async()=>{
+ const {createRequire}=await import('node:module');const {JSDOM}=createRequire(import.meta.url)(process.env.PALLAY_JSDOM_PATH || 'jsdom');
+ for(const initial of ['', 'test']){
+  const dom=new JSDOM('<input id="query"><p id="status"></p><span id="count"></span><ul id="results"><li><a href="/corpus/guide/#anchor">Browse</a></li></ul>');
+  const doc=dom.window.document,input=doc.getElementById('query'),original=doc.querySelector('#results a');input.value=initial;
+  const p=plan([entry('/result/','test','test')]);p.bindings=bindings;const mounted=api.mount(p,doc);
+  input.value='\ud800';input.dispatchEvent(new dom.window.Event('input'));assert.equal(mounted.getOutcome().status,'unavailable');
+  assert.equal(doc.querySelector('#results a'),original);assert.equal(original.getAttribute('href'),'/corpus/guide/#anchor');
+  input.value='test';input.dispatchEvent(new dom.window.Event('input'));assert.equal(mounted.getOutcome().status,'results');
+  input.value='\ud800';input.dispatchEvent(new dom.window.Event('input'));assert.equal(doc.querySelector('#results a'),original);dom.window.close();
+ }
 });
