@@ -4,6 +4,9 @@ from document.tree import DocumentNode, content, element, parse_template, valida
 from markdown.records import MarkdownFence, MarkdownFragment, MarkdownHeading, MarkdownPage
 pub from markdown.frontmatter import frontmatter
 from markdown.highlight import highlight_nodes
+from markdown.diagram_records import DeferredDiagram, MermaidBrowser
+from markdown.mermaid import deferred_mermaid
+from targets.publication import digest_text
 from markdown.book import BookBlock, book_start, book_block
 
 
@@ -94,7 +97,31 @@ def indent_body(lines: list[str], start: int) -> Tuple[str, int]:
     return ("\n".join(body),index)
 
 
-pub def fragment(source: str, origin: str, snippets: Dict[str, str] = {}, fences: list[MarkdownFence] = [], chain: list[str] = [], depth: int = 0, profile: str = "") -> Result[MarkdownFragment, str]:
+def expand_fence(
+    body: list[str],
+    origin: str,
+    snippets: Dict[str, str],
+    profile: str,
+) -> Result[Tuple[str, list[str]], str]:
+    """Expand only the existing book-profile code-include syntax."""
+    mut expanded: list[str] = []
+    mut dependencies: list[str] = []
+    for line in body:
+        if profile == "incan-book" and line.startswith("--8<-- "):
+            name = unquote(line[7:])
+            if name not in snippets:
+                return Err(origin + ": code snippet was not declared as a build input: " + name)
+            dependencies.append(name)
+            mut included = snippets[name]
+            while included.endswith("\n"):
+                included = included[0:-1]
+            expanded.append(included)
+        else:
+            expanded.append(line)
+    return Ok(("\n".join(expanded), dependencies))
+
+
+pub def fragment(source: str, origin: str, snippets: Dict[str, str] = {}, fences: list[MarkdownFence] = [], chain: list[str] = [], depth: int = 0, profile: str = "", mermaid: Option[MermaidBrowser] = None, diagram_offset: int = 0) -> Result[MarkdownFragment, str]:
     if depth > 16:
         return Err(origin+": Markdown extension nesting exceeds 16 levels")
     lines = source.split("\n")
@@ -102,6 +129,7 @@ pub def fragment(source: str, origin: str, snippets: Dict[str, str] = {}, fences
     mut placeholders: Dict[str, DocumentNode] = {}
     mut dependencies: list[str] = []
     mut diagnostics: list[str] = []
+    mut diagrams: list[DeferredDiagram] = []
     mut index = 0
     while index < len(lines):
         line = lines[index]
@@ -109,10 +137,11 @@ pub def fragment(source: str, origin: str, snippets: Dict[str, str] = {}, fences
             block = book_block(lines,index,origin)?
             mut node = block.node
             if block.markdown:
-                child = fragment(block.body,origin,snippets,fences,chain,depth+1,profile)?
+                child = fragment(block.body,origin,snippets,fences,chain,depth+1,profile,mermaid,diagram_offset+len(diagrams))?
                 node.children.extend(child.nodes)
                 dependencies.extend(child.includes)
                 diagnostics.extend(child.diagnostics)
+                diagrams.extend(child.diagrams)
             token = "PALLAYBLOCK"+str(len(placeholders))+"Z"
             if source.contains(token):
                 return Err(origin+": reserved block marker occurs in source")
@@ -152,23 +181,25 @@ pub def fragment(source: str, origin: str, snippets: Dict[str, str] = {}, fences
                     return Err(origin+": no registered renderer result for "+info+" fence")
             else:
                 if info == "mermaid":
-                    diagnostics.append(origin+": Mermaid is shown as source; automatic Mermaid conversion is not implemented")
+                    match mermaid:
+                        Some(renderer) =>
+                            expanded, includes = expand_fence(body, origin, snippets, profile)?
+                            dependencies.extend(includes)
+                            include_digests = {name: digest_text(snippets[name]) for name in chain + includes}
+                            node, diagram = deferred_mermaid("\n".join(body), expanded, origin, diagram_offset + len(diagrams), include_digests, renderer)?
+                            token = "PALLAYBLOCK" + str(len(placeholders)) + "Z"
+                            if source.contains(token):
+                                return Err(origin + ": reserved block marker occurs in source")
+                            placeholders[token] = node
+                            prepared.extend(["", token, ""])
+                            diagrams.append(diagram)
+                            continue
+                        None => diagnostics.append(origin + ": Mermaid is shown as source; automatic Mermaid conversion is not implemented")
                 if profile == "incan-book":
-                    mut expanded: list[str] = []
-                    for code_line in body:
-                        if code_line.startswith("--8<-- "):
-                            name = unquote(code_line[7:])
-                            if name not in snippets:
-                                return Err(origin+": code snippet was not declared as a build input: "+name)
-                            dependencies.append(name)
-                            mut included = snippets[name]
-                            while included.endswith("\n"):
-                                included = included[0:-1]
-                            expanded.append(included)
-                        else:
-                            expanded.append(code_line)
+                    expanded, includes = expand_fence(body, origin, snippets, profile)?
+                    dependencies.extend(includes)
                     language = info.split(" ")[0]
-                    mut code = element("pre",{},[element("code",{"class":"language-"+language},[content("\n".join(expanded)+"\n")])])
+                    mut code = element("pre",{},[element("code",{"class":"language-"+language},[content(expanded+"\n")])])
                     if info.contains(' title="'):
                         title = info.split(' title="')[1]
                         if not title.endswith('"'):
@@ -188,10 +219,11 @@ pub def fragment(source: str, origin: str, snippets: Dict[str, str] = {}, fences
                 return Err(origin+": snippet was not declared as a build input: "+name)
             if name in chain:
                 return Err(origin+": cyclic snippet include: "+name)
-            child = fragment(snippets[name],origin+" → "+name,snippets,fences,chain+[name],depth+1,profile)?
+            child = fragment(snippets[name],origin+" → "+name,snippets,fences,chain+[name],depth+1,profile,mermaid,diagram_offset+len(diagrams))?
             dependencies.append(name)
             dependencies.extend(child.includes)
             diagnostics.extend(child.diagnostics)
+            diagrams.extend(child.diagrams)
             token = "PALLAYBLOCK"+str(len(placeholders))+"Z"
             if source.contains(token):
                 return Err(origin+": reserved block marker occurs in source")
@@ -210,9 +242,10 @@ pub def fragment(source: str, origin: str, snippets: Dict[str, str] = {}, fences
                 if len(parts) >= 3:
                     title = parts[1]
                 body, next_index = indent_body(lines,index+1)
-                child = fragment(body,origin,snippets,fences,chain,depth+1,profile)?
+                child = fragment(body,origin,snippets,fences,chain,depth+1,profile,mermaid,diagram_offset+len(diagrams))?
                 dependencies.extend(child.includes)
                 diagnostics.extend(child.diagnostics)
+                diagrams.extend(child.diagrams)
                 if line.startswith("!!!"):
                     node = element("aside",{"class":"admonition "+slug(kind)},[element("p",{"class":"admonition-title"},[content(title)])]+child.nodes)
                 else:
@@ -230,9 +263,10 @@ pub def fragment(source: str, origin: str, snippets: Dict[str, str] = {}, fences
                     if len(parts) != 3:
                         return Err(origin+": tab label must be quoted")
                     body, next_index = indent_body(lines,index+1)
-                    child = fragment(body,origin,snippets,fences,chain,depth+1,profile)?
+                    child = fragment(body,origin,snippets,fences,chain,depth+1,profile,mermaid,diagram_offset+len(diagrams))?
                     dependencies.extend(child.includes)
                     diagnostics.extend(child.diagnostics)
+                    diagrams.extend(child.diagrams)
                     mut attrs = {"type":"radio","name":group_id,"id":group_id+"-"+str(number),"aria-controls":group_id+"-panel-"+str(number)}
                     if number == 0:
                         attrs["checked"] = ""
@@ -255,7 +289,7 @@ pub def fragment(source: str, origin: str, snippets: Dict[str, str] = {}, fences
     mut nodes: list[DocumentNode] = []
     for node in standard("\n".join(prepared),origin)?:
         nodes.append(replace_blocks(node,placeholders))
-    return Ok(MarkdownFragment(nodes=nodes,includes=dependencies,diagnostics=diagnostics))
+    return Ok(MarkdownFragment(nodes=nodes,includes=dependencies,diagnostics=diagnostics,diagrams=diagrams))
 
 
 def annotate(node: DocumentNode, ids: Dict[str, int]) -> Tuple[DocumentNode, list[MarkdownHeading], Dict[str, int]]:
@@ -282,11 +316,11 @@ def annotate(node: DocumentNode, ids: Dict[str, int]) -> Tuple[DocumentNode, lis
     return (result,headings,used)
 
 
-pub def parse_markdown(source: str, origin: str = "Markdown", snippets: Dict[str, str] = {}, fences: list[MarkdownFence] = [], profile: str = "") -> Result[MarkdownPage, str]:
+pub def parse_markdown(source: str, origin: str = "Markdown", snippets: Dict[str, str] = {}, fences: list[MarkdownFence] = [], profile: str = "", mermaid: Option[MermaidBrowser] = None) -> Result[MarkdownPage, str]:
     if profile not in ["", "incan-book"]:
         return Err(origin+": unknown Markdown profile: "+profile)
     header = frontmatter(source,origin,profile)?
-    parsed = fragment(header.body,origin,snippets,fences,[],0,profile)?
+    parsed = fragment(header.body,origin,snippets,fences,[],0,profile,mermaid)?
     root, headings, _ = annotate(highlight_nodes(element("article",{"class":"markdown"},parsed.nodes)),{})
     errors = validate_tree(root,origin)
     if len(errors) > 0:
@@ -296,4 +330,4 @@ pub def parse_markdown(source: str, origin: str = "Markdown", snippets: Dict[str
         metadata.title = headings[0].title
     if metadata.title == "":
         metadata.title = origin
-    return Ok(MarkdownPage(origin=origin,root=root,metadata=metadata,headings=headings,text="\n".join([plain(node) for node in root.children]),includes=parsed.includes,diagnostics=parsed.diagnostics))
+    return Ok(MarkdownPage(origin=origin,root=root,metadata=metadata,headings=headings,text="\n".join([plain(node) for node in root.children]),includes=parsed.includes,diagnostics=parsed.diagnostics,diagrams=parsed.diagrams))

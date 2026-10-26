@@ -1,0 +1,61 @@
+"""Browser-diagram inputs and observations; deferred publication is not rendering proof."""
+
+
+pub enum DiagramState(str):
+    Source = "source"
+    Deferred = "deferred"
+    Rendered = "rendered"
+    Failed = "failed"
+
+
+pub enum DiagramEvent(str):
+    Begin = "begin"
+    Success = "success"
+    LoadFailure = "load-failure"
+    RenderFailure = "render-failure"
+    PolicyFailure = "policy-failure"
+    Retry = "retry"
+
+
+pub model RendererAsset:
+    """Exact asset identity; large runtime bytes are not copied through parser calls."""
+
+    pub source: str
+    pub route: str
+    pub digest: str
+    pub integrity: str
+
+
+pub model RendererInput:
+    """An admitted include keeps raw-byte and parsed-text identities separate."""
+
+    pub name: str
+    pub path: str
+    pub bytes_digest: str
+    pub text_digest: str
+
+
+pub model MermaidBrowser:
+    """Pinned browser mechanism and its explicit publication mount."""
+
+    pub runtime: RendererAsset
+    pub license: RendererAsset
+    pub mount: str
+    pub includes: list[RendererInput] = []
+
+
+pub model DeferredDiagram:
+    """Original and expanded source identities plus declared browser execution."""
+
+    pub id: str
+    pub origin: str
+    pub occurrence: int
+    pub source: str
+    pub expanded: str
+    pub source_digest: str
+    pub expanded_digest: str
+    pub includes: Dict[str, str]
+    pub renderer_digest: str
+    pub configuration_digest: str
+    pub mechanism_digest: str
+    pub state: DiagramState

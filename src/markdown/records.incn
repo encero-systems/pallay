@@ -1,6 +1,8 @@
 """Experimental documentation records; Markdown remains a content adapter."""
+
 from document.tree import DocumentNode
 from std.json import JsonValue
+from markdown.diagram_records import DeferredDiagram, MermaidBrowser
 
 
 pub model MarkdownHeading:
@@ -10,11 +12,13 @@ pub model MarkdownHeading:
 
 
 pub model MarkdownMetadata:
-    """Typed document policy and admitted archival values.
+    """
+    Typed document policy and admitted archival values.
 
     Sidebar flags affect the current page layout, never publication or navigation membership.
     Search boost defaults to neutral weight; record_fields retains typed profile metadata.
     """
+
     pub title: str = ""
     pub description: str = ""
     pub tags: list[str] = []
@@ -27,6 +31,7 @@ pub model MarkdownMetadata:
 
 pub model MarkdownFence:
     """A build-time renderer result for exact fence bytes, never executable author code."""
+
     pub language: str
     pub source: str
     pub node: DocumentNode
@@ -40,12 +45,14 @@ pub model MarkdownPage:
     pub text: str = ""
     pub includes: list[str] = []
     pub diagnostics: list[str] = []
+    pub diagrams: list[DeferredDiagram] = []
 
 
 pub model MarkdownFragment:
     pub nodes: list[DocumentNode] = []
     pub includes: list[str] = []
     pub diagnostics: list[str] = []
+    pub diagrams: list[DeferredDiagram] = []
 
 
 pub model MarkdownFrontmatter:
@@ -89,6 +96,7 @@ pub model DocsSite:
     pub pages: list[DocsPage]
     pub diagnostics: list[str] = []
     pub assets: list[DocsAsset] = []
+    pub mermaid: Option[MermaidBrowser] = None
 
 
 pub model DocsSearchHit:

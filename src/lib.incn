@@ -206,3 +206,6 @@ pub from markdown.presentation import render_docs_page, render_docs_document, do
 # Static ranked-search projection and native evaluation.
 pub from markdown.search import SearchDocument, SearchPlan, PreparedSearch, prepare_search, evaluate_prepared_search, SearchStatus, SearchOutcome, SearchOperation, SearchSelection, SearchBindings, docs_search_plan, evaluate_search, select_search, search_plan_json, search_status_name
 pub from targets.search_runtime import search_runtime
+# Optional, source-preserving browser diagram adapter.
+pub from markdown.diagram_records import DiagramState, DiagramEvent, RendererAsset, RendererInput, MermaidBrowser, DeferredDiagram
+pub from markdown.mermaid import admit_mermaid_browser, diagram_transition, mermaid_head, mermaid_files, mermaid_diagrams

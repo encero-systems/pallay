@@ -1,0 +1,225 @@
+"""Deferred Mermaid source contracts; real asset/browser acceptance is a separate gate."""
+
+from std.tempfile import TemporaryDirectory
+from pub::pallay import BuildIdentity, DocsConfig, DocsPage, DocsSite, DocsSource, GeneratedFile, publish_docs
+from std.testing import assert_eq, assert_false, assert_true
+from pub::pallay import (
+    DiagramEvent,
+    DiagramState,
+    MermaidBrowser,
+    RendererAsset,
+    RendererInput,
+    MarkdownFence,
+    content,
+    element,
+    parse_markdown,
+    render_tree,
+    digest_text,
+    diagram_transition,
+    mermaid_files,
+    mermaid_head,
+)
+
+
+def parser_renderer(includes: list[RendererInput] = []) -> MermaidBrowser:
+    """Pure-parser fixture: no claim that these unavailable files passed asset admission."""
+    return MermaidBrowser(
+        runtime=RendererAsset(
+            source="unavailable-runtime",
+            route="assets/pallay/mermaid.min.js",
+            digest="fixture-runtime",
+            integrity="fixture-integrity",
+        ),
+        license=RendererAsset(
+            source="unavailable-license",
+            route="assets/pallay/LICENSE.mermaid",
+            digest="fixture-license",
+            integrity="fixture-integrity",
+        ),
+        mount="/nested/site/",
+        includes=includes,
+    )
+
+
+def test_mermaid_is_explicit_and_retains_source() -> Result[None, str]:
+    # -- Arrange --
+    source = "```mermaid\nflowchart TD\n A --> B\n```"
+    # -- Act --
+    ordinary = parse_markdown(source)?
+    deferred = parse_markdown(source, "guide.md", {}, [], "", Some(parser_renderer()))?
+    # -- Assert --
+    assert_eq(len(ordinary.diagnostics), 1)
+    assert_eq(len(ordinary.diagrams), 0)
+    assert_eq(deferred.diagnostics, [])
+    assert_eq(len(deferred.diagrams), 1)
+    assert_eq(deferred.diagrams[0].state, DiagramState.Deferred)
+    assert_eq(deferred.diagrams[0].source, "flowchart TD\n A --> B")
+    assert_eq(deferred.diagrams[0].source_digest, digest_text("flowchart TD\n A --> B"))
+    markup = render_tree(deferred.root)
+    assert_true(markup.contains("Diagram source"))
+    assert_true(markup.contains("A --&gt; B"))
+    assert_true(markup.contains("data-render-state=\"deferred\""))
+    assert_false(markup.contains("<script"))
+    return Ok(None)
+
+
+def test_mermaid_includes_bind_exact_expanded_inputs() -> Result[None, str]:
+    # -- Arrange --
+    text = "flowchart TD\n A --> B\n"
+    input = RendererInput(
+        name="pipeline.mmd",
+        path="fixture",
+        bytes_digest=digest_text(text),
+        text_digest=digest_text(text),
+    )
+    source = "```mermaid\n--8<-- \"pipeline.mmd\"\n```"
+    # -- Act --
+    page = parse_markdown(source, "guide.md", {"pipeline.mmd": text}, [], "incan-book", Some(parser_renderer([input])))?
+    # -- Assert --
+    assert_eq(page.includes, ["pipeline.mmd"])
+    diagram = page.diagrams[0]
+    assert_eq(diagram.source, "--8<-- \"pipeline.mmd\"")
+    assert_eq(diagram.expanded, "flowchart TD\n A --> B")
+    assert_eq(diagram.includes["pipeline.mmd"], digest_text(text))
+    assert_true(render_tree(page.root).contains("Authored fence"))
+    match parse_markdown(source, "guide.md", {"pipeline.mmd": text}, [], "incan-book", Some(parser_renderer())):
+        Ok(_) => assert_false(true, "Unbound diagram include unexpectedly passed")
+        Err(error) => assert_true(error.contains("exact admitted input"), error)
+    return Ok(None)
+
+
+def test_static_fence_matches_original_source_before_browser_dispatch() -> Result[None, str]:
+    # -- Arrange --
+    body = "--8<-- \"not-read.mmd\""
+    registered = MarkdownFence(language="mermaid", source=body, node=element("p", {}, [content("Static diagram")]))
+    # -- Act --
+    page = parse_markdown(
+        "```mermaid\n" + body + "\n```",
+        "guide.md",
+        {},
+        [registered],
+        "incan-book",
+        Some(parser_renderer()),
+    )?
+    # -- Assert --
+    assert_eq(page.diagrams, [])
+    assert_eq(page.diagnostics, [])
+    assert_true(render_tree(page.root).contains("Static diagram"))
+    return Ok(None)
+
+
+def test_nested_diagrams_keep_unique_occurrences() -> Result[None, str]:
+    # -- Arrange --
+    source = "??? note \"Reveal\"\n    ```mermaid\n    flowchart TD\n     A --> B\n    ```\n\n```mermaid\nflowchart TD\n A --> B\n```"
+    # -- Act --
+    page = parse_markdown(source, "guide.md", {}, [], "incan-book", Some(parser_renderer()))?
+    # -- Assert --
+    assert_eq(len(page.diagrams), 2)
+    assert_eq(page.diagrams[0].occurrence, 0)
+    assert_eq(page.diagrams[1].occurrence, 1)
+    assert_false(page.diagrams[0].id == page.diagrams[1].id)
+    return Ok(None)
+
+
+def test_mermaid_configuration_and_clicks_are_not_author_executable_policy() -> Result[None, str]:
+    # -- Arrange --
+    sources = [
+        "%%{init: {securityLevel: 'loose'}}%%\nflowchart TD\n A --> B",
+        "flowchart TD; A --> B; click A callback",
+        "flowchart TD\nclick\tA callback",
+        "---\nconfig: unsafe\n---\nflowchart TD",
+    ]
+    # -- Act & Assert --
+    for body in sources:
+        match parse_markdown("```mermaid\n" + body + "\n```", "guide.md", {}, [], "", Some(parser_renderer())):
+            Ok(_) => assert_false(true, "Unsupported author diagram policy unexpectedly passed")
+            Err(error) => assert_true(error.contains("explicit supported policy"), error)
+    return Ok(None)
+
+
+def test_mermaid_failure_retry_and_resources_keep_declared_states() -> Result[None, str]:
+    # -- Arrange --
+    renderer = parser_renderer()
+    page = parse_markdown("```mermaid\nflowchart TD\n A --> B\n```", "guide.md", {}, [], "", Some(renderer))?
+    # -- Act --
+    failed = diagram_transition(DiagramState.Deferred, DiagramEvent.RenderFailure)?
+    retried = diagram_transition(failed, DiagramEvent.Retry)?
+    head = mermaid_head(page.diagrams, renderer)
+    resources = mermaid_files(page.diagrams)
+    # -- Assert --
+    assert_eq(failed, DiagramState.Failed)
+    assert_eq(retried, DiagramState.Deferred)
+    assert_eq(diagram_transition(retried, DiagramEvent.Success)?, DiagramState.Rendered)
+    match diagram_transition(DiagramState.Source, DiagramEvent.Success):
+        Ok(_) => assert_false(true, "Source cannot be called rendered without deferred execution")
+        Err(_) => pass
+    assert_true(head.contains("/nested/site/assets/pallay/diagrams.js"))
+    assert_true(head.contains("/nested/site/assets/pallay/mermaid.min.js"))
+    assert_false(head.contains("unavailable-runtime"))
+    manifest = [file for file in resources if file.path == "diagrams.json"][0]
+    assert_true(manifest.content.contains("\"state\":\"deferred\""))
+    assert_true(manifest.content.contains(page.diagrams[0].expanded_digest))
+    return Ok(None)
+
+
+def test_nested_markdown_include_keeps_transitive_diagram_inputs() -> Result[None, str]:
+    # -- Arrange --
+    body = "flowchart TD\n A --> B\n"
+    chapter = "```mermaid\n--8<-- \"pipeline.mmd\"\n```"
+    inputs = [
+        RendererInput(
+            name="chapter.md",
+            path="chapter-fixture",
+            bytes_digest=digest_text(chapter),
+            text_digest=digest_text(chapter),
+        ),
+        RendererInput(
+            name="pipeline.mmd",
+            path="pipeline-fixture",
+            bytes_digest=digest_text(body),
+            text_digest=digest_text(body),
+        ),
+    ]
+    # -- Act --
+    page = parse_markdown(
+        "--8<-- \"chapter.md\"",
+        "guide.md",
+        {"chapter.md": chapter, "pipeline.mmd": body},
+        [],
+        "incan-book",
+        Some(parser_renderer(inputs)),
+    )?
+    # -- Assert --
+    assert_eq(page.includes, ["chapter.md", "pipeline.mmd"])
+    assert_eq(page.diagrams[0].includes["chapter.md"], digest_text(chapter))
+    assert_eq(page.diagrams[0].includes["pipeline.mmd"], digest_text(body))
+    assert_true(page.diagrams[0].origin.contains("chapter.md"))
+    return Ok(None)
+
+
+def test_publication_refuses_lost_renderer_before_output() -> Result[None, str]:
+    # -- Arrange --
+    temporary = TemporaryDirectory.try_new().map_err((error) => error.message())?
+    root = temporary.path()
+    source = "```mermaid\nflowchart TD\n A --> B\n```"
+    document = parse_markdown(source, "guide.md", {}, [], "", Some(parser_renderer()))?
+    descriptor = DocsSource(path="guide.md", route="", section="Guide")
+    site = DocsSite(
+        config=DocsConfig(name="Missing renderer", root=root.0, sources=[descriptor]),
+        pages=[DocsPage(source=descriptor, document=document, digest=digest_text(source))],
+    )
+    output = root.joinpath("output")
+    identity = BuildIdentity(compiler="fixture", builder="source-retention", inputs=[])
+    # -- Act --
+    result = publish_docs(
+        site,
+        output.0,
+        identity,
+        [GeneratedFile(path="index.html", content=render_tree(document.root))],
+    )
+    # -- Assert --
+    match result:
+        Ok(_) => assert_false(true, "Publication dropped an explicit renderer requirement")
+        Err(error) => assert_true(error.contains("no admitted renderer"), error)
+    assert_false(output.exists())
+    return Ok(None)
