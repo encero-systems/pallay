@@ -49,8 +49,41 @@
     return loaders.get(key);
   }
 
-  function safeSvg(svg, policy) {
+  function exactLinks(svg, records) {
+    const anchors = [...svg.querySelectorAll("a")];
+    if (anchors.length !== records.length) return false;
+    const admitted = new Map();
+    for (const record of records) {
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(record.node) || admitted.has(record.node)) return false;
+      admitted.set(record.node, record);
+    }
+    const seen = new Set();
+    for (const anchor of anchors) {
+      // The pinned renderer wraps exactly one flowchart node. Bind the complete
+      // ID prefix and numeric suffix, never a substring of an authored node ID.
+      if (anchor.children.length !== 1) return false;
+      const node = anchor.firstElementChild;
+      if (node.localName !== "g" || !node.classList.contains("node")) return false;
+      const matches = records.filter(record => {
+        const prefix = svg.id + "-flowchart-" + record.node + "-";
+        return node.id.startsWith(prefix) && /^[0-9]+$/.test(node.id.slice(prefix.length));
+      });
+      if (matches.length !== 1 || seen.has(matches[0].node)) return false;
+      const record = matches[0];
+      if ([...svg.querySelectorAll("[id]")].filter(item => item.id === node.id).length !== 1) return false;
+      const hrefs = [...anchor.attributes].filter(attr => /^(?:xlink:)?href$/i.test(attr.name));
+      if (!hrefs.length || hrefs.some(attr => attr.value !== record.href)) return false;
+      for (const attr of anchor.attributes) {
+        if (!["href", "xlink:href", "transform", "data-look", "class", "aria-label", "role"].includes(attr.name)) return false;
+      }
+      seen.add(record.node);
+    }
+    return seen.size === admitted.size;
+  }
+
+  function safeSvg(svg, policy, links) {
     if (!svg || !svg.getAttribute("viewBox")) return false;
+    if (!exactLinks(svg, links)) return false;
     const forbidden = new Set(policy.forbiddenTags.map(tag => tag.toLowerCase()));
     function safeStyle(value) {
       if (/@import|expression\s*\(|javascript\s*:/i.test(value)) return false;
@@ -64,7 +97,7 @@
       if (element.localName === "style" && !safeStyle(element.textContent)) return false;
       for (const attribute of element.attributes) {
         if (/^on/i.test(attribute.name) || !safeStyle(attribute.value)) return false;
-        if (/^(?:xlink:)?href$/i.test(attribute.name) && policy.fragmentUrlsOnly && !attribute.value.startsWith("#")) return false;
+        if (/^(?:xlink:)?href$/i.test(attribute.name) && policy.fragmentUrlsOnly && element.localName !== "a" && !attribute.value.startsWith("#")) return false;
       }
     }
     return true;
@@ -125,7 +158,7 @@
       await new Promise(resolve => setTimeout(resolve, 0));
       if (!binding.node.isConnected) return;
       const svg = pending.querySelector("svg");
-      if (binding.policyFailure || !safeSvg(svg, binding.plan.configuration.svg)) {
+      if (binding.policyFailure || !safeSvg(svg, binding.plan.configuration.svg, binding.record.links || [])) {
         transition(binding, "policy-failure");
         return;
       }

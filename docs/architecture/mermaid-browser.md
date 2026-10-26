@@ -12,16 +12,24 @@ Diagram IDs are local to one HTML document. `mermaid_diagrams(site)` returns `Pu
 
 Include receipt construction compares its final raw-byte read against the admitted byte digest before creating output. It cannot replace the admitted identity with a newer file digest. The normalized-text digest remains in the diagram's include records: changing CRLF to LF preserves that text identity but still invalidates the admitted bytes.
 
-The renderer uses strict security settings and plain SVG text labels. Author configuration blocks and click directives are not supported. No executable Markdown links are enabled. Both generated resources and the runtime use the explicit root-relative mount; scripts use integrity attributes. The bundle is shipped locally with its notice, not fetched from a CDN.
+The renderer uses strict security settings and plain SVG text labels. Author configuration blocks and callbacks remain unsupported. Literal flowchart links are admitted separately as described below; this does not enable executable Markdown links. Both generated resources and the runtime use the explicit root-relative mount; scripts use integrity attributes. The bundle is shipped locally with its notice, not fetched from a CDN.
 
 Readable source stays in the document. Rendering happens in a disposable sibling host, so failure after partial mutation cannot destroy the source. A successful render collapses its source disclosure; load, render and applicable CSP failures open it and offer retry. Without JavaScript or when the mechanism itself is blocked, the initial source remains open. Closed ancestor disclosures defer rendering until revealed. Generic fragment/document-navigation hooks refresh new content and accessible zoom controls retain fit reset.
 
 Mermaid's SVG styles require the host's style policy to permit them. This adapter does not weaken CSP. A restrictive policy is expected to keep the visible source fallback instead. A publication receipt records deferred rendering, never evidence that a browser successfully rendered it.
 
+## Literal diagram links
+
+The optional adapter accepts the bounded flowchart directive `click NODE href "https://host/path"`, with an optional double-quoted tooltip. The node must be an ASCII identifier starting with a letter or underscore. URLs require HTTPS and DNS-style host labels; credentials, ports, escapes, backslashes, controls and non-ASCII characters are refused. The URL suffix accepts ASCII letters, digits and `-._~/?#=&+`. This deliberately does not implement every valid URL form. Target suffixes, callbacks, duplicate node bindings, author configuration and unsupported quoting fail explicitly.
+
+Incan derives typed `DiagramLink` records from the unchanged expanded source. Attachment validation reconstructs those records from the admitted source and includes, so manually changing a node, URL or label is rejected. Each link also appears in a compact **Diagram links** disclosure beside the source. These ordinary HTML links remain usable when JavaScript, the renderer or its styles fail.
+
+The pinned renderer stays in strict mode. The browser mechanism accepts an SVG anchor only when its sole node child has the exact pinned renderer identity for an admitted node, its URL is identical to that record, and no duplicate or extra bindings exist. Targets, event attributes and other external SVG resources remain refused. A mismatch retains readable source and ordinary links instead of displaying the rejected SVG. This is a bounded contract for the pinned Mermaid output, not a general SVG sanitizer.
+
 ## Verification
 
 `node tools/embed-mermaid-runtime.cjs --check` verifies the checked-in carrier. The emitter is development tooling, not part of native publication. `tools/check-mermaid-runtime.cjs` runs the actual pinned bundle with Playwright; pass `--runtime` and `--license`. Optional `--corpus` and `--root` exercise a frozen corpus. It verifies non-root hosting, disclosure/navigation/zoom, load retry, invalid syntax, partial mutation and CSP fallback, and blocks external browser requests. Its transition fixture tests browser mechanics; native tests independently exercise the Incan policy and parsing.
 
-Run `incan test tests/test_markdown_mermaid.incn` for the native public-API cases. This change's host results do not substitute for that native gate or for a complete website publication.
+Run `incan test tests/test_markdown_mermaid.incn` and `incan test tests/test_markdown_mermaid_links.incn` for the native public-API cases. `node --test tests/mermaid-links.test.mjs` checks the actual SVG mechanism against hostile and mismatched anchors (requires jsdom). This change's host results do not substitute for that native gate or for a complete website publication.
 
 The native `tests/test_markdown_mermaid_publication.incn` cases also exercise successful publication and refusal boundaries. Set `PALLAY_TEST_MERMAID_RUNTIME` and `PALLAY_TEST_MERMAID_LICENSE` to the exact pinned bundle and license. Missing or changed inputs fail these tests; they are not skipped or replaced with mock assets. The final-read regression explicitly captures the validated input, changes only its newline bytes, and invokes the same receipt check used by publication.

@@ -44,6 +44,14 @@ pub model MermaidBrowser:
     pub includes: list[RendererInput] = []
 
 
+pub model DiagramLink:
+    """One source-admitted flowchart node link, also available without a renderer."""
+
+    pub node: str
+    pub href: str
+    pub label: str
+
+
 pub model DeferredDiagram:
     """Original and expanded source identities plus declared browser execution."""
 
@@ -59,6 +67,7 @@ pub model DeferredDiagram:
     pub configuration_digest: str
     pub mechanism_digest: str
     pub state: DiagramState
+    pub links: list[DiagramLink] = []
 
 
 pub model PublishedDiagram:

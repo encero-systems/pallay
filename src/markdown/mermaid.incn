@@ -8,6 +8,7 @@ from rust::std::string import String as RustString
 from core.surface import GeneratedFile
 from document.tree import DocumentNode, content, element, render_tree
 from markdown.records import DocsAsset, DocsSite
+from markdown.mermaid_links import diagram_links
 from markdown.diagram_records import (
     DiagramEvent,
     DiagramState,
@@ -169,7 +170,7 @@ pub def mermaid_configuration() -> str:
                 Ok(next_state) => entries.append(quote(event.value()) + ":" + quote(next_state.value()))
                 Err(_) => pass
         transitions.append(quote(state.value()) + ":{" + ",".join(entries) + "}")
-    return '''{"schema":"pallay.mermaid-browser.v1","version":"11.16.0","transitions":{''' + ",".join(transitions) + '''},"states":{"source":{"sourceOpen":true,"preview":false,"retry":false,"label":"Diagram source"},"deferred":{"sourceOpen":true,"preview":false,"retry":false,"label":"Diagram source · browser rendering pending"},"rendered":{"sourceOpen":false,"preview":true,"retry":false,"label":"Diagram rendered"},"failed":{"sourceOpen":true,"preview":false,"retry":true,"label":"Diagram unavailable · source retained"}},"zoom":[75,100,125,150,200,300,400],"labels":{"out":"Zoom out","in":"Zoom in","fit":"Reset diagram zoom to fit","group":"Diagram zoom","retry":"Retry diagram"},"svg":{"forbiddenTags":["script","foreignObject","iframe","object","embed","image","a"],"fragmentUrlsOnly":true},"mermaid":{"startOnLoad":false,"securityLevel":"strict","suppressErrorRendering":true,"htmlLabels":false,"flowchart":{"htmlLabels":false},"theme":"base","themeVariables":{"background":"#06070a","primaryColor":"#150f0a","primaryTextColor":"#e4ebf2","primaryBorderColor":"#ffc15a","secondaryColor":"#08171a","secondaryTextColor":"#e4ebf2","secondaryBorderColor":"#48f0ef","tertiaryColor":"#1a0910","tertiaryTextColor":"#e4ebf2","tertiaryBorderColor":"#ff5c69","lineColor":"#98a5b3","edgeLabelBackground":"#08090c","fontFamily":"Inter, system-ui, sans-serif"}}}'''
+    return '''{"schema":"pallay.mermaid-browser.v1","version":"11.16.0","transitions":{''' + ",".join(transitions) + '''},"states":{"source":{"sourceOpen":true,"preview":false,"retry":false,"label":"Diagram source"},"deferred":{"sourceOpen":true,"preview":false,"retry":false,"label":"Diagram source · browser rendering pending"},"rendered":{"sourceOpen":false,"preview":true,"retry":false,"label":"Diagram rendered"},"failed":{"sourceOpen":true,"preview":false,"retry":true,"label":"Diagram unavailable · source retained"}},"zoom":[75,100,125,150,200,300,400],"labels":{"out":"Zoom out","in":"Zoom in","fit":"Reset diagram zoom to fit","group":"Diagram zoom","retry":"Retry diagram"},"svg":{"forbiddenTags":["script","foreignObject","iframe","object","embed","image"],"fragmentUrlsOnly":true},"mermaid":{"startOnLoad":false,"securityLevel":"strict","suppressErrorRendering":true,"htmlLabels":false,"flowchart":{"htmlLabels":false},"theme":"base","themeVariables":{"background":"#06070a","primaryColor":"#150f0a","primaryTextColor":"#e4ebf2","primaryBorderColor":"#ffc15a","secondaryColor":"#08171a","secondaryTextColor":"#e4ebf2","secondaryBorderColor":"#48f0ef","tertiaryColor":"#1a0910","tertiaryTextColor":"#e4ebf2","tertiaryBorderColor":"#ff5c69","lineColor":"#98a5b3","edgeLabelBackground":"#08090c","fontFamily":"Inter, system-ui, sans-serif"}}}'''
 
 
 pub def deferred_mermaid(
@@ -181,13 +182,7 @@ pub def deferred_mermaid(
     renderer: MermaidBrowser,
 ) -> Result[Tuple[DocumentNode, DeferredDiagram], str]:
     """Retain original source while declaring an exact browser-rendering requirement."""
-    # Source cannot replace build-owned renderer configuration or enable executable callbacks.
-    if expanded.contains("%%{"):
-        return Err(origin + ": Mermaid configuration requires an explicit supported policy")
-    for line in expanded.replace(";", "\n").split("\n"):
-        stripped = line.strip()
-        if stripped.startswith("click ") or stripped.startswith("click\t") or stripped == "---":
-            return Err(origin + ": Mermaid configuration and links require an explicit supported policy")
+    links = diagram_links(expanded).map_err((error) => origin + ": " + error)?
     for name in includes.keys():
         mut found = false
         for input in renderer.includes:
@@ -210,6 +205,7 @@ pub def deferred_mermaid(
         configuration_digest=digest_text(mermaid_configuration()),
         mechanism_digest=digest_text(mermaid_runtime()),
         state=DiagramState.Deferred,
+        links=links,
     )
     mut children = [
         element("figcaption", {}, [content("Diagram")]),
@@ -223,6 +219,18 @@ pub def deferred_mermaid(
             ],
         ),
     ]
+    if len(links) > 0:
+        children.append(
+            element("details", {"class": "pallay-diagram-links"}, [
+                element("summary", {}, [content("Diagram links")]),
+                element("nav", {"aria-label": "Diagram links"}, [
+                    element("ul", {}, [
+                        element("li", {}, [element("a", {"href": link.href}, [content(link.label)])])
+                        for link in links
+                    ]),
+                ]),
+            ]),
+        )
     if source != expanded:
         children.append(
             element(
@@ -260,7 +268,12 @@ pub def deferred_mermaid(
 pub def diagram_json(diagram: DeferredDiagram) -> str:
     """Serialize declared identities without leaking local build paths."""
     includes = [quote(name) + ":" + quote(diagram.includes[name]) for name in sorted(diagram.includes.keys())]
+    links = [
+        "{\"node\":" + quote(link.node) + ",\"href\":" + quote(link.href) + ",\"label\":" + quote(link.label) + "}"
+        for link in diagram.links
+    ]
     fields = [
+        "\"links\":[" + ",".join(links) + "]",
         "\"id\":" + quote(diagram.id),
         "\"origin\":" + quote(diagram.origin),
         "\"occurrence\":" + str(diagram.occurrence),

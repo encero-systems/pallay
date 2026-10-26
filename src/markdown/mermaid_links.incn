@@ -1,0 +1,94 @@
+"""Literal diagram links admitted by Incan; renderer callbacks remain unsupported."""
+
+from markdown.diagram_records import DiagramLink
+
+
+def node_identifier(value: str) -> bool:
+    """Accept the exact ASCII flowchart identifiers supported by the link projection."""
+    letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"
+    if value == "" or value[0] not in letters:
+        return false
+    for character in value:
+        if character not in letters + "0123456789":
+            return false
+    return true
+
+
+def literal_https(value: str) -> bool:
+    """Admit unescaped HTTPS URLs with DNS-style hosts and no credentials or ports."""
+    if not value.startswith("https://"):
+        return false
+    remainder = value[8:]
+    host = remainder.split("/")[0].split("?")[0].split("#")[0]
+    if host == "":
+        return false
+    for label in host.split("."):
+        if label == "" or label.startswith("-") or label.endswith("-"):
+            return false
+        for character in label:
+            if character not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-":
+                return false
+    for character in remainder:
+        if character not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~/?#=&+":
+            return false
+    return true
+
+
+def literal_link(statement: str) -> Result[DiagramLink, str]:
+    """Parse one click NODE href URL statement with an optional quoted tooltip."""
+    failure = "Mermaid links require an explicit supported policy: literal click NODE href HTTPS URL and optional tooltip"
+    for character in statement:
+        if (character < " " and character != "\t") or (character >= "\u007f" and character <= "\u009f"):
+            return Err(failure)
+        if character in ["\\", "<", ">"]:
+            return Err(failure)
+    parts = statement.split('"')
+    if len(parts) not in [3, 5]:
+        return Err(failure)
+    words = [word for word in parts[0].replace("\t", " ").split(" ") if word != ""]
+    if len(words) != 3 or words[0] != "click" or words[2] != "href":
+        return Err(failure)
+    if not node_identifier(words[1]) or not literal_https(parts[1]):
+        return Err(failure)
+    if parts[2].strip() != "":
+        return Err(failure)
+    mut label = words[1]
+    if len(parts) == 5:
+        if parts[4].strip() != "" or parts[3].strip() == "":
+            return Err(failure)
+        label = parts[3]
+        for character in label:
+            if character < " ":
+                return Err(failure)
+    return Ok(DiagramLink(node=words[1], href=parts[1], label=label))
+
+
+pub def diagram_links(source: str) -> Result[list[DiagramLink], str]:
+    """
+    Collect bounded literal flowchart links without changing the renderer source.
+
+    This is a directive admission profile, not a Mermaid parser. Unsupported
+    configuration, callbacks, targets, quoting and URL forms fail explicitly.
+    """
+    if source.contains("%%{"):
+        return Err("Mermaid configuration requires an explicit supported policy")
+    mut links: list[DiagramLink] = []
+    mut nodes: list[str] = []
+    mut language = ""
+    for line in source.replace(";", "\n").split("\n"):
+        statement = line.strip()
+        if statement == "" or statement.startswith("%%"):
+            continue
+        if statement == "---":
+            return Err("Mermaid configuration requires an explicit supported policy")
+        if language == "":
+            language = statement.replace("\t", " ").split(" ")[0]
+        if statement == "click" or statement.startswith("click ") or statement.startswith("click\t"):
+            if language not in ["flowchart", "graph"]:
+                return Err("Mermaid links require an explicit supported policy: flowchart only")
+            link = literal_link(statement)?
+            if link.node in nodes:
+                return Err("Duplicate Mermaid link node: " + link.node)
+            nodes.append(link.node)
+            links.append(link)
+    return Ok(links)

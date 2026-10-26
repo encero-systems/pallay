@@ -38,9 +38,9 @@ const partialRuntime = Buffer.from('globalThis.mermaid={initialize(){},async run
 let loadAttempts = 0;
 const requests = [];
 function fragment(mode, entries, suffix='') {
-  const records = entries.map((entry, index) => ({id:'diagram-'+index+suffix,origin:entry.source,expanded:expanded(entry.body),source:entry.body,state:'deferred'}));
+  const records = entries.map((entry, index) => ({id:'diagram-'+index+suffix,origin:entry.source,expanded:expanded(entry.body),source:entry.body,state:'deferred',links:entry.links||[]}));
   const plan = {schema:'pallay.mermaid-page.v1',runtime:'/nested/project/assets/pallay/mermaid.min.js?mode='+mode,integrity:integrity(mode==='partial' ? partialRuntime : runtime),configuration,diagrams:records};
-  const figures = records.map(record => `<figure id="${record.id}" data-pallay-diagram="${record.id}" data-render-state="deferred"><div class="pallay-diagram-preview" hidden></div><details class="pallay-diagram-source" open><summary>Diagram source</summary><pre><code>${escaped(record.expanded)}</code></pre></details><output class="pallay-diagram-status"></output><button class="pallay-diagram-retry" hidden>Retry</button></figure>`).join('');
+  const figures = records.map(record => `<figure id="${record.id}" data-pallay-diagram="${record.id}" data-render-state="deferred"><div class="pallay-diagram-preview" hidden></div><details class="pallay-diagram-source" open><summary>Diagram source</summary><pre><code>${escaped(record.expanded)}</code></pre></details>${record.links.length?'<details class="pallay-diagram-links"><summary>Diagram links</summary><nav><ul>'+record.links.map(link=>'<li><a href="'+escaped(link.href)+'">'+escaped(link.label)+'</a></li>').join('')+'</ul></nav></details>':''}<output class="pallay-diagram-status"></output><button class="pallay-diagram-retry" hidden>Retry</button></figure>`).join('');
   return figures + `<script type="application/json" data-pallay-diagram-plan>${JSON.stringify(plan).replaceAll('<','\\u003c')}</script>`;
 }
 const server = http.createServer((req,res) => {
@@ -74,6 +74,11 @@ const server = http.createServer((req,res) => {
   const results=[];
   async function state(value,count=1){await page.waitForFunction(({value,count})=>document.querySelectorAll('[data-render-state="'+value+'"]').length===count,{value,count},{timeout:60000});}
   async function retained(count=1){assert.equal(await page.locator('.pallay-diagram-source pre>code').count(),count);assert.equal(await page.locator('.pallay-diagram-pending').count(),0);assert.equal(await page.locator('.pallay-diagram-source[open]').count(),count);}
+  async function usableLinks(){
+    const expected=(examples[0].links||[]).map(link=>link.href);
+    assert.deepEqual(await page.locator('.pallay-diagram-links a').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('href'))),expected);
+    if(expected.length){await page.locator('.pallay-diagram-links>summary').click();await page.locator('.pallay-diagram-links a').first().click({trial:true});}
+  }
   try {
     await page.goto(base+'?mode=all');await state('rendered',examples.length);
     const measurements=await page.locator('.pallay-diagram-preview>svg').evaluateAll(nodes=>nodes.map(n=>({width:n.getBoundingClientRect().width,height:n.getBoundingClientRect().height,text:n.textContent.length})));
@@ -81,12 +86,19 @@ const server = http.createServer((req,res) => {
     assert.equal(await page.locator('.pallay-diagram-source pre>code').count(),examples.length);
     await page.locator('.pallay-diagram-controls button').nth(1).click();assert.equal(await page.locator('.pallay-diagram-controls output').first().textContent(),'125%');
     await page.locator('.pallay-diagram-controls button').nth(2).click();assert.equal(await page.locator('.pallay-diagram-controls output').first().textContent(),'100%');
-    results.push({test:'actual pinned renderer, non-root mount, retained source, zoom',diagrams:examples.length,measurements});
+    const expectedLinks=examples.flatMap(entry=>entry.links||[]).map(link=>link.href);
+    const renderedLinks=await page.locator('.pallay-diagram-preview svg a').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('xlink:href')||node.getAttribute('href')));
+    assert.deepEqual(renderedLinks.sort(),[...expectedLinks].sort());
+    const fallbackLinks=await page.locator('.pallay-diagram-links a').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('href')));
+    assert.deepEqual(fallbackLinks.sort(),[...expectedLinks].sort());
+    results.push({test:'actual pinned renderer, non-root mount, retained source, zoom and exact admitted links',diagrams:examples.length,links:expectedLinks.length,measurements});
     await page.goto(base+'?mode=closed');await page.waitForTimeout(150);assert.equal(await page.locator('svg').count(),0);await page.locator('#outer>summary').click();await state('rendered');results.push({test:'closed disclosure renders on reveal'});
     await page.evaluate(html=>{document.body.innerHTML=html;document.dispatchEvent(new Event('pallay:fragment'));},fragment('navigation',examples.slice(0,1)));await state('rendered');assert.equal(await page.locator('.pallay-diagram-controls').count(),1);results.push({test:'navigation to a new page reusing the same local ID and idempotent controls'});
-    await page.goto(base+'?mode=load');await state('failed');await retained();await page.locator('.pallay-diagram-retry').click();await state('rendered');results.push({test:'load refusal retains source, retry succeeds'});
-    for(const mode of ['invalid','partial','csp-runtime','csp-style']){await page.goto(base+'?mode='+mode);await state('failed');await retained();results.push({test:mode+' retains visible source'});}
-    await page.goto(base+'?mode=csp-mechanism');await page.waitForTimeout(150);assert.equal(await page.locator('[data-render-state="deferred"]').count(),1);await retained();results.push({test:'blocked mechanism retains deferred visible source'});
+    await page.goto(base+'?mode=load');await state('failed');await retained();await usableLinks();await page.locator('.pallay-diagram-retry').click();await state('rendered');results.push({test:'load refusal retains source, retry succeeds'});
+    for(const mode of ['invalid','partial','csp-runtime','csp-style']){await page.goto(base+'?mode='+mode);await state('failed');await retained();
+      if(mode!=='invalid')await usableLinks();
+      results.push({test:mode+' retains visible source and ordinary links'});}
+    await page.goto(base+'?mode=csp-mechanism');await page.waitForTimeout(150);assert.equal(await page.locator('[data-render-state="deferred"]').count(),1);await retained();await usableLinks();results.push({test:'blocked mechanism retains deferred visible source and actionable ordinary links'});
     assert.deepEqual(external,[]);assert(requests.filter(p=>p.endsWith('.js')).every(p=>p.startsWith('/nested/project/')));
     console.log(JSON.stringify({scope:'host browser mechanism, not native Incan acceptance',runtime:digest(runtime),license:digest(license),mechanism:digest(mechanism),externalRequests:external,results},null,2));
   }finally{await browser.close();server.close();}

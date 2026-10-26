@@ -1,0 +1,150 @@
+"""Literal Mermaid link admission and retained fallback; browser rendering is a separate gate."""
+
+from std.testing import assert_eq, assert_false, assert_true
+from pub::pallay import (
+    DiagramLink,
+    MermaidBrowser,
+    RendererAsset,
+    RendererInput,
+    digest_text,
+    parse_markdown,
+    render_tree,
+    validate_mermaid_document,
+)
+from pub::pallay.markdown.mermaid import diagram_json
+
+const LINKED: str = "flowchart LR\n issue[Issue]\n click issue href \"https://example.test/issues/42\" \"Open issue\""
+
+
+def renderer(includes: list[RendererInput] = []) -> MermaidBrowser:
+    """Use exact projection metadata; this fixture does not claim filesystem asset admission."""
+    return MermaidBrowser(
+        runtime=RendererAsset(
+            source="unavailable-runtime",
+            route="assets/pallay/mermaid.min.js",
+            digest="sha256:74d7c46dabca328c2294733910a8aa1ed0c37451776e8d5295da38a2b758fb9b",
+            integrity="sha256-dNfEbavKMowilHM5EKiqHtDDdFF3bo1Sldo4ordY+5s=",
+        ),
+        license=RendererAsset(
+            source="unavailable-license",
+            route="assets/pallay/LICENSE.mermaid",
+            digest="sha256:a21fd31e82ecd3739be615360c117c6a014bab576695e3f46718a2ba3ce516f4",
+            integrity="sha256-oh/THoLs03Ob5hU2DBF8agFLq1dmleP0ZxiiujzlFvQ=",
+        ),
+        mount="/nested/corpus/",
+        includes=includes,
+    )
+
+
+def test_literal_links_keep_exact_source_and_readable_fallback() -> Result[None, str]:
+    # -- Arrange --
+    source = "```mermaid\n" + LINKED + "\n```"
+    # -- Act --
+    page = parse_markdown(source, "guide.md", {}, [], "", Some(renderer()))?
+    diagram = page.diagrams[0]
+    html = render_tree(page.root)
+    # -- Assert --
+    assert_eq(diagram.expanded, LINKED)
+    assert_eq(diagram.source, LINKED)
+    assert_eq(diagram.expanded_digest, digest_text(LINKED))
+    assert_eq(len(diagram.links), 1)
+    assert_eq(diagram.links[0].node, "issue")
+    assert_eq(diagram.links[0].href, "https://example.test/issues/42")
+    assert_eq(diagram.links[0].label, "Open issue")
+    assert_true(html.contains("<summary>Diagram links</summary>"))
+    assert_true(html.contains("href=\"https://example.test/issues/42\">Open issue</a>"))
+    assert_true(html.contains("click issue href"))
+    assert_true(diagram_json(diagram).contains("\"links\":[{\"node\":\"issue\""))
+    validate_mermaid_document(page.root, page.diagrams, Some(renderer()))?
+    return Ok(None)
+
+
+def test_literal_link_without_tooltip_uses_node_label() -> Result[None, str]:
+    # -- Arrange --
+    source = "```mermaid\ngraph TD; A[Alpha]; click A href \"https://docs.example.test/a?q=1&lang=en#part\"\n```"
+    # -- Act --
+    page = parse_markdown(source, "guide.md", {}, [], "", Some(renderer()))?
+    # -- Assert --
+    assert_eq(page.diagrams[0].links[0].label, "A")
+    assert_true(render_tree(page.root).contains("q=1&amp;lang=en#part"))
+    return Ok(None)
+
+
+def test_link_directives_refuse_executable_ambiguous_and_unsupported_forms() -> Result[None, str]:
+    # -- Arrange --
+    directives = [
+        "click issue callback",
+        "click issue call callback()",
+        "click issue href \"javascript:alert(1)\"",
+        "click issue href \"http://example.test/a\"",
+        "click issue href \"https://user@example.test/a\"",
+        "click issue href \"https://example.test:443/a\"",
+        "click issue href \"https://example..test/a\"",
+        "click issue href \"https://-example.test/a\"",
+        "click issue href \"https://example.test/%2fpath\"",
+        "click issue href \"https://example.test/a\\b\"",
+        "click issue href \"https://example.test/a b\"",
+        "click issue href \"https://example.test/a\" _blank",
+        "click issue href \"https://example.test/a\" \"Tooltip\" _self",
+        "click issue href \"https://example.test/a\" \"\"",
+        "click issue href 'https://example.test/a'",
+        "click bad-id href \"https://example.test/a\"",
+        "click issue href \"https://example.test/a\" \"<b>HTML</b>\"",
+        "click issue href \"https://example.test/a\" \"Tab\tlabel\"",
+        "click issue href \"https://example.test/a\" \"DEL\u007flabel\"",
+        "click issue href \"https://example.test/a\" \"C1\u0085label\"",
+        "click issue href \"https://example.test/a\" \"Line\rbreak\"",
+        "click issue href \"https://example.test/a\" trailing",
+        "click",
+    ]
+    # -- Act & Assert --
+    for directive in directives:
+        source = "```mermaid\nflowchart TD\n issue[Issue]\n" + directive + "\n```"
+        assert_true(parse_markdown(source, "guide.md", {}, [], "", Some(renderer())).is_err(), directive)
+    for body in [
+        LINKED + "\nclick issue href \"https://example.test/other\"",
+        "sequenceDiagram\nclick issue href \"https://example.test/a\"",
+        "%%{init: {securityLevel: 'loose'}}%%\n" + LINKED,
+        "---\nconfig: unsafe\n---\n" + LINKED,
+    ]:
+        assert_true(parse_markdown("```mermaid\n" + body + "\n```", "guide.md", {}, [], "", Some(renderer())).is_err())
+    return Ok(None)
+
+
+def test_included_links_keep_transitive_input_identity() -> Result[None, str]:
+    # -- Arrange --
+    chapter = "```mermaid\n" + LINKED + "\n```"
+    input = RendererInput(name="roadmap.md", path="unavailable", bytes_digest=digest_text(chapter), text_digest=digest_text(chapter))
+    admitted = renderer([input])
+    # -- Act --
+    page = parse_markdown("--8<-- \"roadmap.md\"", "guide.md", {"roadmap.md": chapter}, [], "incan-book", Some(admitted))?
+    # -- Assert --
+    assert_eq(page.includes, ["roadmap.md"])
+    assert_eq(page.diagrams[0].includes["roadmap.md"], digest_text(chapter))
+    assert_eq(page.diagrams[0].links[0].href, "https://example.test/issues/42")
+    validate_mermaid_document(page.root, page.diagrams, Some(admitted))?
+    return Ok(None)
+
+
+def test_forged_link_records_fail_exact_source_reconstruction() -> Result[None, str]:
+    # -- Arrange --
+    page = parse_markdown("```mermaid\n" + LINKED + "\n```", "guide.md", {}, [], "", Some(renderer()))?
+    # -- Act & Assert --
+    for change in ["href", "node", "label", "missing", "extra"]:
+        mut diagram = page.diagrams[0]
+        if change == "missing":
+            diagram.links = []
+        elif change == "extra":
+            diagram.links.append(DiagramLink(node="other", href="https://example.test/other", label="Other"))
+        else:
+            mut link = diagram.links[0]
+            if change == "href":
+                link.href = "https://other.test/"
+            elif change == "node":
+                link.node = "other"
+            else:
+                link.label = "Other"
+            diagram.links = [link]
+        assert_true(validate_mermaid_document(page.root, [diagram], Some(renderer())).is_err(), change)
+    assert_false(render_tree(page.root).contains("https://other.test/"))
+    return Ok(None)
