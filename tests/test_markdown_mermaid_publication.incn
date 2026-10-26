@@ -61,13 +61,6 @@ def identity() -> BuildIdentity:
     return BuildIdentity(compiler="native-test", builder="mermaid-publication-regression", inputs=[])
 
 
-def completed(result: Result[None, str]) -> None:
-    # Keep setup failures visible even to test runners that discard Result values.
-    match result:
-        Ok(_) => pass
-        Err(error) => assert_false(true, error)
-
-
 def publish_equal_readmes(prepared: bool) -> Result[None, str]:
     temporary = TemporaryDirectory.try_new().map_err((error) => error.message())?
     root = temporary.path()
@@ -111,12 +104,12 @@ def publish_equal_readmes(prepared: bool) -> Result[None, str]:
     return Ok(None)
 
 
-def test_equal_readmes_from_distinct_roots_publish_at_distinct_routes() -> None:
-    completed(publish_equal_readmes(false))
+def test_equal_readmes_from_distinct_roots_publish_at_distinct_routes() -> Result[None, str]:
+    return publish_equal_readmes(false)
 
 
-def test_one_prepared_source_publishes_at_two_routes() -> None:
-    completed(publish_equal_readmes(true))
+def test_one_prepared_source_publishes_at_two_routes() -> Result[None, str]:
+    return publish_equal_readmes(true)
 
 
 def duplicate_page_identity() -> Result[None, str]:
@@ -141,8 +134,8 @@ def duplicate_page_identity() -> Result[None, str]:
     return Ok(None)
 
 
-def test_duplicate_page_identity_fails_before_output() -> None:
-    completed(duplicate_page_identity())
+def test_duplicate_page_identity_fails_before_output() -> Result[None, str]:
+    return duplicate_page_identity()
 
 
 def include_receipt_boundary() -> Result[None, str]:
@@ -191,8 +184,8 @@ def include_receipt_boundary() -> Result[None, str]:
     return Ok(None)
 
 
-def test_final_include_read_preserves_raw_and_decoded_identities() -> None:
-    completed(include_receipt_boundary())
+def test_final_include_read_preserves_raw_and_decoded_identities() -> Result[None, str]:
+    return include_receipt_boundary()
 
 
 def attachment_policy() -> Result[None, str]:
@@ -230,5 +223,5 @@ def attachment_policy() -> Result[None, str]:
     return Ok(None)
 
 
-def test_document_attachment_checks_projection_without_reading_files() -> None:
-    completed(attachment_policy())
+def test_document_attachment_checks_projection_without_reading_files() -> Result[None, str]:
+    return attachment_policy()
