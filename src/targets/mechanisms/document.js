@@ -178,7 +178,10 @@
     function select(current,hash=true){for(const item of bindings){const open=item===current;item.target.open=open;item.detailRow.hidden=!open;item.button.setAttribute('aria-expanded',String(open));}if(hash&&current)history.replaceState(null,'','#'+current.target.id);}
     for(const item of bindings){const detailRow=document.createElement('tr');detailRow.className=host.dataset.detailClass||'table-disclosure-detail';const cell=document.createElement('td');cell.colSpan=item.row.cells.length;detailRow.append(cell);cell.append(item.target);item.row.after(detailRow);item.detailRow=detailRow;detailRow.hidden=!item.target.open;item.button.setAttribute('aria-expanded',String(item.target.open));}
     for(const item of bindings){
-      const open=()=>select(item);
+      const open=()=>{
+        const viewport={left:window.scrollX,top:window.scrollY};select(item);
+        if(host.dataset.disclosurePreserveViewport==='true')requestAnimationFrame(()=>requestAnimationFrame(()=>window.scrollTo(viewport)));
+      };
       item.button.addEventListener('click',event=>{event.stopPropagation();open();});
       item.button.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();open();}});
       item.row.addEventListener('click',event=>{if(!event.target.closest('a,button,input,summary'))open();});
@@ -186,8 +189,10 @@
     }
     host.setAttribute('data-disclosure-enhanced','');
     let fragment='';try{fragment=decodeURIComponent(location.hash.slice(1));}catch{}
-    const initial=bindings.find(item=>item.target.id===fragment)||bindings.find(item=>item.target.open);
+    const targeted=bindings.find(item=>item.target.id===fragment);
+    const initial=targeted||bindings.find(item=>item.target.open);
     select(initial,false);
+    if(targeted&&host.dataset.disclosureFragmentScroll==='smooth')requestAnimationFrame(()=>targeted.target.scrollIntoView({behavior:'smooth',block:'start'}));
   });
   document.addEventListener('click',async e=>{
     const spec=plan.commands.find(c=>e.target.closest(c.selector));if(!spec)return;

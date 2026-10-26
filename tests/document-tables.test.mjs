@@ -52,3 +52,25 @@ test('duplicate controls and missing disclosure targets fail without partial mou
   const dom=fixture(html);try{const before=dom.window.document.body.innerHTML;assert.throws(()=>dom.window.eval(runtime),/Duplicate table filter control|Invalid table disclosure target/);assert.equal(dom.window.document.body.innerHTML,before);}finally{dom.window.close();}
  }
 });
+test('declared initial fragment scrolling and two-frame viewport restoration retain reader motion',async()=>{
+ const dom=fixture(disclosures.replace('data-disclosure-table','data-disclosure-table data-disclosure-fragment-scroll="smooth" data-disclosure-preserve-viewport="true"'),'https://example.test/corpus/#second');
+ const frames=[],motions=[];dom.window.requestAnimationFrame=callback=>{frames.push(callback);return frames.length;};
+ dom.window.Element.prototype.scrollIntoView=function(options){motions.push({kind:'target',id:this.id,options});};
+ dom.window.scrollTo=options=>{motions.push({kind:'viewport',options});};
+ const flushFrame=()=>{const batch=frames.splice(0);batch.forEach(callback=>callback());};
+ try{
+  dom.window.eval(runtime);assert.equal(frames.length,1);flushFrame();
+  assert.deepEqual(motions.map(m=>JSON.parse(JSON.stringify(m))),[{kind:'target',id:'second',options:{behavior:'smooth',block:'start'}}]);
+  motions.length=0;dom.window.scrollX=37;dom.window.scrollY=820;
+  dom.window.document.querySelector('[data-disclosure-target="first"]').click();
+  dom.window.scrollX=0;dom.window.scrollY=100;assert.equal(frames.length,1);flushFrame();assert.equal(motions.length,0);assert.equal(frames.length,1);flushFrame();
+  assert.deepEqual(motions.map(m=>JSON.parse(JSON.stringify(m))),[{kind:'viewport',options:{left:37,top:820}}]);
+  assert.equal(dom.window.location.hash,'#first');assert.equal(dom.window.document.getElementById('second').open,false);
+  await new Promise(resolve=>setTimeout(resolve,5));
+ }finally{dom.window.close();}
+});
+test('native runtime carrier contains the current reviewed table mechanism byte for byte',async()=>{
+ const carrier=await readFile(new URL('../src/targets/document_runtime.incn',import.meta.url),'utf8');
+ const encoded=carrier.match(/pub def document_runtime\(\) -> str:[\s\S]*?\n    return ("[^\n]*")/);
+ assert(encoded,'Missing generated document runtime carrier');assert.equal(JSON.parse(encoded[1]),runtime);
+});

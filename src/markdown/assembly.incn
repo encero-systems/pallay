@@ -1,0 +1,130 @@
+"""
+Typed wrapper reconstruction after one page-wide Markdown mechanism render.
+
+Only compiler-generated, collision-checked paragraph markers are interpreted.
+Author source never supplies a template or a closing boundary through this path.
+"""
+
+from document.tree import DocumentNode
+
+
+def replace_leaf(node: DocumentNode, leaves: Dict[str, DocumentNode]) -> DocumentNode:
+    """Install a validated raw/component leaf while retaining its URL provenance."""
+    if node.tag == "p" and node.text in leaves:
+        return leaves[node.text]
+    mut result = node
+    mut children: list[DocumentNode] = []
+    for child in node.children:
+        children.append(replace_leaf(child, leaves))
+    result.children = children
+    return result
+
+
+pub model MarkdownAssembly:
+    """
+    Page-local typed templates and opaque generated marker identities.
+
+    The source census lets preparation refuse actual marker collisions even in
+    fenced examples. Similar-looking authored words remain ordinary content.
+    """
+
+    pub nonce: str
+    pub next: int
+    pub leaves: Dict[str, DocumentNode]
+    pub containers: Dict[str, DocumentNode]
+    pub closes: Dict[str, str]
+    pub sources: list[str]
+
+    def leaf(mut self, node: DocumentNode) -> str:
+        """Place a typed leaf into the logical Markdown stream without serializing it."""
+        marker = "PALLAYMARKER" + self.nonce + "LEAF" + str(self.next) + "Z"
+        self.next += 1
+        self.leaves[marker] = node
+        return "\n\n" + marker + "\n\n"
+
+    def wrap(mut self, node: DocumentNode, body: str) -> str:
+        """Bracket one Markdown body whose parsed nodes become typed wrapper children."""
+        opening = "PALLAYMARKER" + self.nonce + "OPEN" + str(self.next) + "Z"
+        closing = "PALLAYMARKER" + self.nonce + "CLOSE" + str(self.next) + "Z"
+        self.next += 1
+        self.containers[opening] = node
+        self.closes[closing] = opening
+        return "\n\n" + opening + "\n\n" + body + "\n\n" + closing + "\n\n"
+
+    def bind(mut self, source: str, namespace: str) -> str:
+        """
+        Bind provisional compiler markers to the census of actually traversed source.
+
+        Call validate first: replacement must never rewrite an authored occurrence
+        of a provisional marker. Bound markers are opaque to encoded source words.
+        """
+        mut prepared = source
+        mut leaves: Dict[str, DocumentNode] = {}
+        mut containers: Dict[str, DocumentNode] = {}
+        mut closes: Dict[str, str] = {}
+        prefix = "PALLAYMARKER" + namespace
+        for old in self.leaves.keys():
+            marker = old.replace("PALLAYMARKER", prefix)
+            leaves[marker] = self.leaves[old]
+            prepared = prepared.replace(old, marker)
+        for old in self.containers.keys():
+            marker = old.replace("PALLAYMARKER", prefix)
+            containers[marker] = self.containers[old]
+            prepared = prepared.replace(old, marker)
+        for old in self.closes.keys():
+            marker = old.replace("PALLAYMARKER", prefix)
+            closes[marker] = self.closes[old].replace("PALLAYMARKER", prefix)
+            prepared = prepared.replace(old, marker)
+        self.nonce = namespace
+        self.leaves = leaves
+        self.containers = containers
+        self.closes = closes
+        return prepared
+
+    def validate(self, origin: str) -> Result[None, str]:
+        """Refuse source collisions before asking the Markdown parser to render a page."""
+        markers = [str(key) for key in self.leaves.keys()] + [str(key) for key in self.containers.keys()] + [str(key) for key in self.closes.keys()]
+        for source in self.sources:
+            for marker in markers:
+                if source.contains(marker):
+                    return Err(origin + ": reserved generated Markdown marker occurs in source: " + marker)
+        return Ok(None)
+
+    def assemble(self, nodes: list[DocumentNode], origin: str) -> Result[list[DocumentNode], str]:
+        """Reconstruct wrappers once; the parser's single footnote trailer stays at root."""
+        mut output: list[DocumentNode] = []
+        mut stack: list[DocumentNode] = []
+        mut identities: list[str] = []
+        mut seen: list[str] = []
+        for node in nodes:
+            marker = node.text
+            if node.tag == "p" and marker in self.containers:
+                if marker in seen:
+                    return Err(origin + ": duplicate generated Markdown opening marker")
+                seen.append(marker)
+                stack.append(self.containers[marker])
+                identities.append(marker)
+                continue
+            mut current = node
+            if node.tag == "p" and marker in self.closes:
+                if len(stack) == 0 or identities[-1] != self.closes[marker]:
+                    return Err(origin + ": mismatched generated Markdown closing marker")
+                current = stack[-1]
+                stack = stack[0:-1]
+                identities = identities[0:-1]
+                seen.append(marker)
+            else:
+                if node.tag == "p" and marker in self.leaves:
+                    if marker in seen:
+                        return Err(origin + ": duplicate generated Markdown leaf marker")
+                    seen.append(marker)
+                current = replace_leaf(node, self.leaves)
+            if len(stack) == 0:
+                output.append(current)
+            else:
+                mut parent = stack[-1]
+                parent.children.append(current)
+                stack[-1] = parent
+        if len(stack) > 0 or len(seen) != len(self.leaves) + len(self.containers) + len(self.closes):
+            return Err(origin + ": a generated Markdown boundary was consumed by source syntax")
+        return Ok(output)

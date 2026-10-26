@@ -1,8 +1,12 @@
 """Explicit component imports retain source identity and final document safety."""
 
+from markdown.assembly import MarkdownAssembly
 from std.testing import assert_eq, assert_false, assert_true
 from pub::pallay import (
+    DocumentNode,
+    DocumentUrlBase,
     MarkdownComponent,
+    disclosure_table,
     TableFilter,
     table_filter,
     filter_table,
@@ -202,3 +206,173 @@ def test_three_space_fences_keep_include_and_definition_text_literal() -> Result
     return Ok(None)
 
 
+def attribute_values(node: DocumentNode, name: str) -> list[str]:
+    """Inspect actual parsed identities and links without depending on HTML attribute order."""
+    mut values: list[str] = []
+    if name in node.attributes:
+        values.append(node.attributes[name])
+    for child in node.children:
+        values.extend(attribute_values(child,name))
+    return values
+
+
+def assert_footnote_links_resolve(root: DocumentNode) -> None:
+    """Every footnote reference/backlink must point to one actual unique element."""
+    identities = attribute_values(root,"id")
+    mut seen: list[str] = []
+    for identity in identities:
+        assert_false(identity in seen,"Duplicate HTML identity: "+identity)
+        seen.append(identity)
+    for target in attribute_values(root,"href"):
+        if target.startswith("#user-content-"):
+            assert_true(target[1:] in identities,"Dangling footnote reference/backlink: "+target)
+
+
+def test_one_plain_footnote_has_one_call_one_trailer_and_one_real_backlink() -> Result[None,str]:
+    # -- Arrange --
+    source = "# Guide\n\nText[^x].\n\n[^x]: A single note."
+    # -- Act --
+    page = parse_markdown(source,"guide.md")?
+    html = render_tree(page.root)
+    # -- Assert --
+    assert_eq(len(attribute_values(page.root,"data-footnotes")),1)
+    assert_eq(len(attribute_values(page.root,"data-footnote-ref")),1)
+    assert_eq(len(attribute_values(page.root,"data-footnote-backref")),1)
+    assert_true("user-content-fnref-x" in attribute_values(page.root,"id"))
+    assert_false(html.contains('id="user-content-fnref-x-2"'))
+    assert_footnote_links_resolve(page.root)
+    return Ok(None)
+
+
+def test_calls_and_definitions_across_includes_and_wrappers_share_one_footnote_namespace() -> Result[None,str]:
+    # -- Arrange --
+    snippets = {
+        "first.md":"## First {#first}\n\nFirst call[^shared].\n\nA second note[^other].",
+        "wrapper.md":'<section id="reading" markdown="1">\n\n## Wrapped {#wrapped}\n\nSecond call[^shared].\n\n[visible][target]\n\n</section>',
+        "definitions.md":"[^shared]: Shared note.\n\n[^other]: Other note.\n\n[target]: /destination/",
+    }
+    source = '# Guide\n\n--8<-- "first.md"\n\n--8<-- "wrapper.md"\n\n--8<-- "definitions.md"'
+    # -- Act --
+    page = parse_markdown(source,"guide.md",snippets,[],"incan-book")?
+    html = render_tree(page.root)
+    # -- Assert --
+    assert_eq(page.origin,"guide.md")
+    assert_eq(page.includes,["first.md","wrapper.md","definitions.md"])
+    assert_eq(len(attribute_values(page.root,"data-footnotes")),1)
+    assert_eq(len(attribute_values(page.root,"data-footnote-ref")),3)
+    assert_eq(len(attribute_values(page.root,"data-footnote-backref")),3)
+    assert_true("user-content-fnref-shared" in attribute_values(page.root,"id"))
+    assert_true("user-content-fnref-shared-2" in attribute_values(page.root,"id"))
+    assert_false(html.contains('id="user-content-fnref-shared-3"'))
+    assert_true(html.contains('<a href="/destination/">visible</a>'))
+    assert_true("first" in [heading.id for heading in page.headings])
+    assert_true("wrapped" in [heading.id for heading in page.headings])
+    footnotes = [child for child in page.root.children if "data-footnotes" in child.attributes]
+    assert_eq(len(footnotes),1)
+    assert_true(footnotes[0].url_base == DocumentUrlBase.Source)
+    assert_footnote_links_resolve(page.root)
+    return Ok(None)
+
+
+def test_marker_like_author_text_and_code_survive_without_becoming_boundaries() -> Result[None,str]:
+    # -- Arrange --
+    ordinary = 'PALLAYBLOCK0Z PALLAYMARKEROPEN999Z\n\n```text\nPALLAYMARKERCLOSE999Z\n```'
+    snippets = {"ordinary.md":ordinary}
+    # -- Act --
+    page = parse_markdown('--8<-- "ordinary.md"',"guide.md",snippets)?
+    # -- Assert --
+    assert_true(page.text.contains("PALLAYBLOCK0Z PALLAYMARKEROPEN999Z"))
+    assert_true(page.text.contains("PALLAYMARKERCLOSE999Z"))
+    assert_false(page.text.contains("PALLAYMARKEROPEN0Z"))
+    assert_false(page.text.contains("PALLAYMARKERCLOSE0Z"))
+    encoded = parse_markdown("PALLAYMARKEROPEN&#48;Z", "encoded.md")?
+    assert_true(encoded.text.contains("PALLAYMARKEROPEN0Z"))
+    escaped_leaf = "PALLAYMARKERLEAF&#48;Z\n\n```text\nActual code body\n```"
+    book = parse_markdown('--8<-- "book.md"',"guide.md",{"book.md":escaped_leaf},[],"incan-book")?
+    assert_true(book.text.contains("PALLAYMARKERLEAF0Z"))
+    assert_true(book.text.contains("Actual code body"))
+    match parse_markdown('--8<-- "spoof.md"',"guide.md",{"spoof.md":"PALLAYMARKERCLOSE&#48;Z\n\n<!--"}):
+        Err(_) => pass
+        Ok(_) => assert_false(true,"An encoded source word replaced a consumed compiler boundary")
+    return Ok(None)
+
+
+def test_last_include_unclosed_fences_and_unmatched_ticks_cannot_consume_wrapper_boundaries() -> Result[None,str]:
+    # -- Arrange --
+    cases = ["Unmatched `tick\n\nEnd text.","```text\nLast code line","   ~~~text\n   Last indented code line"]
+    # -- Act & Assert --
+    for source in cases:
+        page = parse_markdown('# Guide\n\n--8<-- "last.md"',"guide.md",{"last.md":source})?
+        assert_false(page.text.contains("PALLAYMARKER"))
+        assert_true(page.text.contains("Last") or page.text.contains("End text."))
+        assert_eq(page.includes,["last.md"])
+    return Ok(None)
+
+
+def test_disclosure_motion_is_declared_by_the_incan_component() -> None:
+    # -- Arrange --
+    defaults = disclosure_table([])
+    disabled = disclosure_table([],false,false)
+    # -- Act & Assert --
+    assert_eq(defaults.attributes["data-disclosure-fragment-scroll"],"smooth")
+    assert_eq(defaults.attributes["data-disclosure-preserve-viewport"],"true")
+    assert_false("data-disclosure-fragment-scroll" in disabled.attributes)
+    assert_false("data-disclosure-preserve-viewport" in disabled.attributes)
+
+
+def test_deliberate_assembly_collisions_and_consumed_boundaries_fail_before_output() -> Result[None,str]:
+    # -- Arrange --
+    mut assembly = MarkdownAssembly(nonce="fixture",next=0,leaves={},containers={},closes={},sources=[])
+    prepared = assembly.wrap(element("section",{},[]),"Body")
+    opening = "PALLAYMARKERfixtureOPEN0Z"
+    closing = "PALLAYMARKERfixtureCLOSE0Z"
+    assembly.sources = [opening]
+    # -- Act & Assert --
+    assert_true(prepared.contains(opening))
+    match assembly.validate("collision.md"):
+        Err(error) => assert_true(error.contains("reserved generated Markdown marker"))
+        Ok(_) => assert_false(true,"A source collision was accepted")
+    assembly.sources = []
+    consumed = parse_template("<p>"+opening+"</p><pre><code>"+closing+"</code></pre>","consumed")?
+    match assembly.assemble(consumed.children,"consumed.md"):
+        Err(error) => assert_true(error.contains("boundary was consumed"))
+        Ok(_) => assert_false(true,"A closing marker swallowed into code produced partial output")
+    duplicate = parse_template("<p>"+opening+"</p><p>"+opening+"</p><p>"+closing+"</p>","duplicate")?
+    match assembly.assemble(duplicate.children,"duplicate.md"):
+        Err(error) => assert_true(error.contains("duplicate generated Markdown opening"))
+        Ok(_) => assert_false(true,"A decoded duplicate marker was interpreted as source content")
+    return Ok(None)
+
+
+def image_nodes(node: DocumentNode) -> list[DocumentNode]:
+    """Inspect provenance on reconstructed raw, Markdown and footnote image nodes."""
+    mut images: list[DocumentNode] = []
+    if node.tag == "img":
+        images.append(node)
+    for child in node.children:
+        images.extend(image_nodes(child))
+    return images
+
+
+def test_reassembly_preserves_url_origins_global_heading_ids_and_root_footnotes() -> Result[None,str]:
+    # -- Arrange --
+    snippets = {
+        "one.md":'## Repeated\n\n<section markdown="1">\n\n<img src="../../raw.svg" alt="Raw">\n\n![Markdown](../markdown.svg)\n\nCall[^note].\n\n</section>',
+        "two.md":"## Repeated\n\n[^note]: ![Footnote](../footnote.svg)",
+    }
+    source = '# Guide\n\n--8<-- "one.md"\n\n--8<-- "two.md"'
+    # -- Act --
+    page = parse_markdown(source,"nested/guide.md",snippets,[],"incan-book")?
+    # -- Assert --
+    assert_eq([heading.id for heading in page.headings if heading.title == "Repeated"],["repeated","repeated-1"])
+    for image in image_nodes(page.root):
+        if image.attributes["alt"] == "Raw":
+            assert_true(image.url_base == DocumentUrlBase.RenderedDirectory)
+        else:
+            assert_true(image.url_base == DocumentUrlBase.Source)
+    assert_eq(len(image_nodes(page.root)),3)
+    assert_eq(page.origin,"nested/guide.md")
+    assert_eq(page.includes,["one.md","two.md"])
+    assert_eq(len(attribute_values(page.root,"data-footnotes")),1)
+    assert_footnote_links_resolve(page.root)
+    return Ok(None)

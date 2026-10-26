@@ -12,6 +12,7 @@ from markdown.book import BookBlock, book_start, book_block
 from markdown.structure import fence_marker, structural_start, structural_block
 from markdown.anchors import prepare_ids, explicit_ids
 from markdown.components import MarkdownComponent, validate_components
+from markdown.assembly import MarkdownAssembly
 
 
 pub def plain(node: DocumentNode) -> str:
@@ -48,47 +49,14 @@ def unquote(value: str) -> str:
     return stripped
 
 
-def standard(source: str, origin: str, reference_context: str = "") -> Result[list[DocumentNode], str]:
-    """
-    Parse a chunk with page-wide definitions, discarding only the context projection.
-
-    markdown-rs owns definition grammar, label normalization and first-definition
-    precedence. The context ends at a reserved paragraph boundary, so its visible
-    content cannot be duplicated in the emitted chunk.
-    """
+def standard(source: str, origin: str) -> Result[list[DocumentNode], str]:
+    """Render the complete prepared page once, with parser-owned references and footnotes."""
     options = Options.gfm()
-    mut input = source
-    boundary = "PALLAYREFERENCECONTEXTBOUNDARYZ"
-    if reference_context != "":
-        if source.contains(boundary) or reference_context.contains(boundary):
-            return Err(origin + ": reserved reference-context marker occurs in source")
-        # The first pass closes any unclosed fenced block in its context-only
-        # projection. The comment terminator also closes an EOF HTML comment;
-        # neither synthetic delimiter is part of the emitted source fragment.
-        input = reference_context + "\n\n-->\n\n" + boundary + "\n\n" + source
-    mut markup = to_html_with_options(input, options).map_err((error) => origin + ": " + str(error))?
-    if reference_context != "":
-        parts = markup.split("<p>" + boundary + "</p>")
-        if len(parts) != 2:
-            return Err(origin + ": reference context did not end at a Markdown block boundary")
-        markup = parts[1]
-    # markdown-rs deliberately omits raw HTML with its default safe options.
-    # Keep that omission visible rather than silently presenting it as supported.
+    markup = to_html_with_options(source, options).map_err((error) => origin + ": " + str(error))?
     if markup.contains("<!-- raw HTML omitted -->"):
         return Err(origin + ": raw HTML is not enabled in this documentation profile")
     root = parse_template(markup, origin)?
     return Ok(root.children)
-
-
-def replace_blocks(node: DocumentNode, placeholders: Dict[str, DocumentNode]) -> DocumentNode:
-    if node.tag == "p" and plain(node) in placeholders:
-        return placeholders[plain(node)]
-    mut result = node
-    mut children: list[DocumentNode] = []
-    for child in node.children:
-        children.append(replace_blocks(child, placeholders))
-    result.children = children
-    return result
 
 
 def indent_body(lines: list[str], start: int) -> Tuple[str, int]:
@@ -137,7 +105,8 @@ def expand_fence(
     return Ok(("\n".join(expanded), dependencies))
 
 
-pub def fragment(
+def fragment(
+    mut assembly: MarkdownAssembly,
     source: str,
     origin: str,
     snippets: Dict[str, str] = {},
@@ -148,23 +117,18 @@ pub def fragment(
     mermaid: Option[MermaidBrowser] = None,
     diagram_offset: int = 0,
     components: list[MarkdownComponent] = [],
-    reference_context: str = "",
-    collect_references: bool = false,
 ) -> Result[MarkdownFragment, str]:
     """
-    Prepare one extension fragment and retain its logical reference context.
+    Prepare extension syntax in source order without rendering Markdown chunks.
 
-    The collection pass traverses the same source/include/component boundaries as
-    lowering but skips standard rendering. It preserves fenced code, omits raw
-    HTML islands, and expands Markdown bodies in their original order. The second
-    pass gives every standard chunk the resulting page context.
+    Every Markdown body joins the same parser input. Typed wrappers are opaque
+    templates, reconstructed after the parser assigns reference and footnote IDs.
     """
     if depth > 16:
         return Err(origin + ": Markdown extension nesting exceeds 16 levels")
+    assembly.sources.append(source)
     lines = source.split("\n")
     mut prepared: list[str] = []
-    mut placeholders: Dict[str, DocumentNode] = {}
-    mut reference_blocks: Dict[str, str] = {}
     mut dependencies: list[str] = []
     mut diagnostics: list[str] = []
     mut diagrams: list[DeferredDiagram] = []
@@ -173,10 +137,9 @@ pub def fragment(
         line = lines[index]
         if profile == "incan-book" and book_start(line):
             block = book_block(lines, index, origin)?
-            mut node = block.node
-            mut reference_body = ""
             if block.markdown:
                 child = fragment(
+                    assembly,
                     block.body,
                     origin,
                     snippets,
@@ -187,20 +150,13 @@ pub def fragment(
                     mermaid,
                     diagram_offset + len(diagrams),
                     components,
-                    reference_context,
-                    collect_references,
                 )?
-                reference_body = child.reference_source
-                node.children.extend(child.nodes)
+                prepared.append(assembly.wrap(block.node, child.source))
                 dependencies.extend(child.includes)
                 diagnostics.extend(child.diagnostics)
                 diagrams.extend(child.diagrams)
-            token = "PALLAYBLOCK" + str(len(placeholders)) + "Z"
-            if source.contains(token):
-                return Err(origin + ": reserved block marker occurs in source")
-            placeholders[token] = node
-            reference_blocks[token] = reference_body
-            prepared.extend(["", token, ""])
+            else:
+                prepared.append(assembly.leaf(block.node))
             index = block.end
             continue
         mut imported = false
@@ -208,19 +164,15 @@ pub def fragment(
         if len(chain) > 0:
             source_path = chain[-1]
         for declaration in components:
-            if declaration.source_path != source_path or declaration.source == "":
+            if declaration.source_path != source_path:
                 continue
             count = len(declaration.source.split("\n"))
             if "\n".join(lines[index:index + count]) != declaration.source:
                 continue
-            mut node = declaration.node
-            mut reference_body = ""
-            errors = validate_tree(node, origin)
-            if len(errors) > 0:
-                return Err("\n".join(errors))
             match declaration.body:
                 Some(body) =>
                     child = fragment(
+                        assembly,
                         body,
                         origin,
                         snippets,
@@ -231,21 +183,12 @@ pub def fragment(
                         mermaid,
                         diagram_offset + len(diagrams),
                         components,
-                        reference_context,
-                        collect_references,
                     )?
-                    reference_body = child.reference_source
-                    node.children.extend(child.nodes)
+                    prepared.append(assembly.wrap(declaration.node, child.source))
                     dependencies.extend(child.includes)
                     diagnostics.extend(child.diagnostics)
                     diagrams.extend(child.diagrams)
-                None => pass
-            token = "PALLAYBLOCK" + str(len(placeholders)) + "Z"
-            if source.contains(token):
-                return Err(origin + ": reserved block marker occurs in source")
-            placeholders[token] = node
-            reference_blocks[token] = reference_body
-            prepared.extend(["", token, ""])
+                None => prepared.append(assembly.leaf(declaration.node))
             index += count
             imported = true
             break
@@ -272,11 +215,12 @@ pub def fragment(
             if index < len(lines):
                 raw.append(lines[index])
                 index += 1
-            mut reference_fence = "\n".join(raw)
+            # A synthetic closing fence ends only this prepared block. It never
+            # enters code text, including when this is the final included chunk.
             if len(raw) == 1 or not (fence_line(raw[-1]).startswith(marker) and fence_line(raw[-1])
                 .strip()
                 .replace(marker[0], "") == ""):
-                reference_fence += "\n" + marker
+                raw.append(marker)
             mut registered = info in ["pallay", "diagram"]
             for artifact in fences:
                 if artifact.language == info:
@@ -285,12 +229,7 @@ pub def fragment(
                 mut rendered = false
                 for artifact in fences:
                     if artifact.language == info and artifact.source == "\n".join(body):
-                        token = "PALLAYBLOCK" + str(len(placeholders)) + "Z"
-                        if source.contains(token):
-                            return Err(origin + ": reserved block marker occurs in source")
-                        placeholders[token] = artifact.node
-                        reference_blocks[token] = reference_fence
-                        prepared.extend(["", token, ""])
+                        prepared.append(assembly.leaf(artifact.node))
                         rendered = true
                         break
                 if not rendered:
@@ -310,12 +249,8 @@ pub def fragment(
                                 include_digests,
                                 renderer,
                             )?
-                            token = "PALLAYBLOCK" + str(len(placeholders)) + "Z"
-                            if source.contains(token):
-                                return Err(origin + ": reserved block marker occurs in source")
-                            placeholders[token] = node
-                            reference_blocks[token] = reference_fence
-                            prepared.extend(["", token, ""])
+                            assembly.sources.append(expanded)
+                            prepared.append(assembly.leaf(node))
                             diagrams.append(diagram)
                             continue
                         None => diagnostics.append(
@@ -324,6 +259,7 @@ pub def fragment(
                 if profile == "incan-book":
                     expanded, includes = expand_fence(body, origin, snippets, profile)?
                     dependencies.extend(includes)
+                    assembly.sources.append(expanded)
                     language = info.split(" ")[0]
                     mut code = element(
                         "pre",
@@ -339,24 +275,15 @@ pub def fragment(
                             {"class": "code-example"},
                             [element("figcaption", {}, [content(title[0:-1])]), code],
                         )
-                    token = "PALLAYBLOCK" + str(len(placeholders)) + "Z"
-                    if source.contains(token):
-                        return Err(origin + ": reserved block marker occurs in source")
-                    placeholders[token] = code
-                    reference_blocks[token] = reference_fence
-                    prepared.extend(["", token, ""])
+                    prepared.append(assembly.leaf(code))
                 else:
-                    if collect_references:
-                        prepared.extend(reference_fence.split("\n"))
-                    else:
-                        prepared.extend(raw)
+                    prepared.extend(raw)
             continue
         if profile == "incan-book" and structural_start(line):
             block = structural_block(lines, index, origin)?
-            mut node = block.node
-            mut reference_body = ""
             if block.markdown:
                 child = fragment(
+                    assembly,
                     block.body,
                     origin,
                     snippets,
@@ -367,20 +294,13 @@ pub def fragment(
                     mermaid,
                     diagram_offset + len(diagrams),
                     components,
-                    reference_context,
-                    collect_references,
                 )?
-                reference_body = child.reference_source
-                node.children.extend(child.nodes)
+                prepared.append(assembly.wrap(block.node, child.source))
                 dependencies.extend(child.includes)
                 diagnostics.extend(child.diagnostics)
                 diagrams.extend(child.diagrams)
-            token = "PALLAYBLOCK" + str(len(placeholders)) + "Z"
-            if source.contains(token):
-                return Err(origin + ": reserved block marker occurs in source")
-            placeholders[token] = node
-            reference_blocks[token] = reference_body
-            prepared.extend(["", token, ""])
+            else:
+                prepared.append(assembly.leaf(block.node))
             index = block.end
             continue
         if line.startswith("--8<-- "):
@@ -390,6 +310,7 @@ pub def fragment(
             if name in chain:
                 return Err(origin + ": cyclic snippet include: " + name)
             child = fragment(
+                assembly,
                 snippets[name],
                 origin + " → " + name,
                 snippets,
@@ -400,34 +321,62 @@ pub def fragment(
                 mermaid,
                 diagram_offset + len(diagrams),
                 components,
-                reference_context,
-                collect_references,
             )?
+            prepared.append(assembly.wrap(element("div", {"class": "snippet"}, []), child.source))
             dependencies.append(name)
             dependencies.extend(child.includes)
             diagnostics.extend(child.diagnostics)
             diagrams.extend(child.diagrams)
-            token = "PALLAYBLOCK" + str(len(placeholders)) + "Z"
-            if source.contains(token):
-                return Err(origin + ": reserved block marker occurs in source")
-            placeholders[token] = element("div", {"class": "snippet"}, child.nodes)
-            reference_blocks[token] = child.reference_source
-            prepared.extend(["", token, ""])
             index += 1
             continue
         callout = line.startswith("!!! ") or line.startswith("??? ") or line.startswith("???+ ")
-        if callout or line.startswith("=== \""):
-            mut reference_body = ""
-            mut node = element("div", {}, [])
-            if callout:
-                parts = line.split("\"")
-                first = line.split(" ")
-                kind = first[1]
-                mut title = kind
-                if len(parts) >= 3:
-                    title = parts[1]
+        if callout:
+            parts = line.split("\"")
+            kind = line.split(" ")[1]
+            mut title = kind
+            if len(parts) >= 3:
+                title = parts[1]
+            body, next_index = indent_body(lines, index + 1)
+            child = fragment(
+                assembly,
+                body,
+                origin,
+                snippets,
+                fences,
+                chain,
+                depth + 1,
+                profile,
+                mermaid,
+                diagram_offset + len(diagrams),
+                components,
+            )?
+            dependencies.extend(child.includes)
+            diagnostics.extend(child.diagnostics)
+            diagrams.extend(child.diagrams)
+            mut node = element(
+                "aside",
+                {"class": "admonition " + slug(kind)},
+                [element("p", {"class": "admonition-title"}, [content(title)])],
+            )
+            if not line.startswith("!!!"):
+                mut attrs = {"class": "admonition " + slug(kind)}
+                if line.startswith("???+"):
+                    attrs["open"] = ""
+                node = element("details", attrs, [element("summary", {}, [content(title)])])
+            prepared.append(assembly.wrap(node, child.source))
+            index = next_index
+            continue
+        if line.startswith("=== \""):
+            mut tabs: list[str] = []
+            group_id = slug(origin) + "-tabs-" + str(depth) + "-" + str(index)
+            mut number = 0
+            while index < len(lines) and lines[index].startswith("=== \""):
+                parts = lines[index].split("\"")
+                if len(parts) != 3:
+                    return Err(origin + ": tab label must be quoted")
                 body, next_index = indent_body(lines, index + 1)
                 child = fragment(
+                    assembly,
                     body,
                     origin,
                     snippets,
@@ -438,99 +387,31 @@ pub def fragment(
                     mermaid,
                     diagram_offset + len(diagrams),
                     components,
-                    reference_context,
-                    collect_references,
                 )?
                 dependencies.extend(child.includes)
                 diagnostics.extend(child.diagnostics)
                 diagrams.extend(child.diagrams)
-                reference_body = child.reference_source
-                if line.startswith("!!!"):
-                    node = element(
-                        "aside",
-                        {"class": "admonition " + slug(kind)},
-                        [element("p", {"class": "admonition-title"}, [content(title)])] + child.nodes,
-                    )
-                else:
-                    mut attrs = {"class": "admonition " + slug(kind)}
-                    if line.startswith("???+"):
-                        attrs["open"] = ""
-                    node = element("details", attrs, [element("summary", {}, [content(title)])] + child.nodes)
+                identity = group_id + "-" + str(number)
+                panel_id = group_id + "-panel-" + str(number)
+                mut attrs = {"type": "radio", "name": group_id, "id": identity, "aria-controls": panel_id}
+                if number == 0:
+                    attrs["checked"] = ""
+                panel = element("section", {"class": "tab-panel", "id": panel_id, "aria-label": parts[1]}, [])
+                tab = element(
+                    "div",
+                    {"class": "content-tab"},
+                    [element("input", attrs, []), element("label", {"for": identity}, [content(parts[1])])],
+                )
+                panel_source = assembly.wrap(panel, child.source)
+                tabs.append(assembly.wrap(tab, panel_source))
+                number += 1
                 index = next_index
-            else:
-                mut tabs: list[DocumentNode] = []
-                group_id = slug(origin) + "-tabs-" + str(depth) + "-" + str(index)
-                mut number = 0
-                while index < len(lines) and lines[index].startswith("=== \""):
-                    parts = lines[index].split("\"")
-                    if len(parts) != 3:
-                        return Err(origin + ": tab label must be quoted")
-                    body, next_index = indent_body(lines, index + 1)
-                    child = fragment(
-                        body,
-                        origin,
-                        snippets,
-                        fences,
-                        chain,
-                        depth + 1,
-                        profile,
-                        mermaid,
-                        diagram_offset + len(diagrams),
-                        components,
-                        reference_context,
-                        collect_references,
-                    )?
-                    reference_body += "\n\n" + child.reference_source
-                    dependencies.extend(child.includes)
-                    diagnostics.extend(child.diagnostics)
-                    diagrams.extend(child.diagrams)
-                    mut attrs = {"type": "radio", "name": group_id, "id": group_id + "-" + str(number), "aria-controls": group_id + "-panel-" + str(
-                        number,
-                    )}
-                    if number == 0:
-                        attrs["checked"] = ""
-                    tabs.append(
-                        element(
-                            "div",
-                            {"class": "content-tab"},
-                            [element("input", attrs, []), element(
-                                "label",
-                                {"for": group_id + "-" + str(number)},
-                                [content(parts[1])],
-                            ), element(
-                                "section",
-                                {"class": "tab-panel", "id": group_id + "-panel-" + str(number), "aria-label": parts[1]},
-                                child.nodes,
-                            )],
-                        ),
-                    )
-                    number += 1
-                    index = next_index
-                node = element("div", {"class": "content-tabs"}, tabs)
-            token = "PALLAYBLOCK" + str(len(placeholders)) + "Z"
-            if source.contains(token):
-                return Err(origin + ": reserved block marker occurs in source")
-            placeholders[token] = node
-            reference_blocks[token] = reference_body
-            prepared.extend(["", token, ""])
-        else:
-            prepared.append(line)
-            index += 1
-    mut reference_source = "\n".join(prepared)
-    for token in reference_blocks.keys():
-        reference_source = reference_source.replace(token, reference_blocks[token])
-    mut nodes: list[DocumentNode] = []
-    if not collect_references:
-        for node in standard("\n".join(prepared), origin, reference_context)?:
-            nodes.append(replace_blocks(node, placeholders))
+            prepared.append(assembly.wrap(element("div", {"class": "content-tabs"}, []), "\n".join(tabs)))
+            continue
+        prepared.append(line)
+        index += 1
     return Ok(
-        MarkdownFragment(
-            nodes=nodes,
-            includes=dependencies,
-            diagnostics=diagnostics,
-            diagrams=diagrams,
-            reference_source=reference_source,
-        ),
+        MarkdownFragment(source="\n".join(prepared), includes=dependencies, diagnostics=diagnostics, diagrams=diagrams),
     )
 
 
@@ -561,6 +442,18 @@ def annotate(node: DocumentNode, ids: list[str]) -> Tuple[DocumentNode, list[Mar
     return (result, headings, used)
 
 
+def marker_namespace(sources: list[str]) -> str:
+    """
+    Bind markers to actual traversed strings without rehashing the whole corpus.
+
+    Length-prefixed strings avoid ambiguous concatenations. The namespace never
+    reaches output; it prevents encoded source words from predicting fixed marker
+    identities while keeping preparation deterministic.
+    """
+    material = "".join([str(len(value)) + ":" + value for value in sources])
+    return digest_text(material).split(":")[1]
+
+
 pub def parse_markdown(
     source: str,
     origin: str = "Markdown",
@@ -580,21 +473,14 @@ pub def parse_markdown(
         return Err(origin + ": unknown Markdown profile: " + profile)
     validate_components(components, origin)?
     header = frontmatter(source, origin, profile)?
-    context = fragment(header.body, origin, snippets, fences, [], 0, profile, mermaid, 0, components, "", true)?
-    parsed = fragment(
-        header.body,
-        origin,
-        snippets,
-        fences,
-        [],
-        0,
-        profile,
-        mermaid,
-        0,
-        components,
-        context.reference_source,
-    )?
-    prepared = prepare_ids(highlight_nodes(element("article", {"class": "markdown"}, parsed.nodes)), origin)?
+    mut assembly = MarkdownAssembly(nonce="", next=0, leaves={}, containers={}, closes={}, sources=[])
+    parsed = fragment(assembly, header.body, origin, snippets, fences, [], 0, profile, mermaid, 0, components)?
+    assembly.validate(origin)?
+    namespace = marker_namespace(assembly.sources)
+    prepared_source = assembly.bind(parsed.source, namespace)
+    assembly.validate(origin)?
+    nodes = assembly.assemble(standard(prepared_source, origin)?, origin)?
+    prepared = prepare_ids(highlight_nodes(element("article", {"class": "markdown"}, nodes)), origin)?
     reserved = explicit_ids(prepared, origin)?
     root, headings, _ = annotate(prepared, reserved)
     errors = validate_tree(root, origin)

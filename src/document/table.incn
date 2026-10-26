@@ -37,9 +37,18 @@ pub def filter_table(key: str, children: list[DocumentNode]) -> DocumentNode:
     return element("div", {"data-table": key}, children)
 
 
-pub def disclosure_table(children: list[DocumentNode]) -> DocumentNode:
-    """Declare a table whose row buttons reveal existing native details by ID."""
-    return element("div", {"data-disclosure-table": ""}, children)
+pub def disclosure_table(
+    children: list[DocumentNode],
+    scroll_to_fragment: bool = true,
+    preserve_viewport: bool = true,
+) -> DocumentNode:
+    """Declare native row disclosures with explicit deep-link and viewport behavior."""
+    mut attributes = {"data-disclosure-table": ""}
+    if scroll_to_fragment:
+        attributes["data-disclosure-fragment-scroll"] = "smooth"
+    if preserve_viewport:
+        attributes["data-disclosure-preserve-viewport"] = "true"
+    return element("div", attributes, children)
 
 
 pub def disclosure_button(target: str, children: list[DocumentNode]) -> DocumentNode:
