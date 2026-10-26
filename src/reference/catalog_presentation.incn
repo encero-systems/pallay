@@ -1,7 +1,7 @@
 """Rich module and declaration references, composed as structured Incan documents."""
 from document.tree import DocumentNode, content, element, validate_tree
 from markdown.records import MarkdownPage, MarkdownMetadata, MarkdownHeading
-from markdown.compiler import plain, parse_markdown
+from markdown.compiler import parse_markdown
 from markdown.highlight import highlight_nodes
 from reference.catalog_records import ReferenceCatalog, CatalogGuide, CatalogSymbol, CatalogMember, CatalogCallable
 
@@ -707,6 +707,30 @@ pub def catalog_fragment(catalog: ReferenceCatalog, guide: CatalogGuide, symbol_
     return Err("Unknown public declaration: "+symbol_name)
 
 
+def search_text(node: DocumentNode) -> str:
+    """Extract reference content with block boundaries and exact inline token adjacency.
+
+    Syntax highlighting and emphasis split words across inline nodes, so inserting
+    spaces between every child would corrupt names and type expressions. Only
+    structural blocks contribute separators. Navigation, controls and duplicate
+    inspector/provenance rails are omitted; member buttons still name API facts.
+    """
+    classes = node.attributes.get("class").unwrap_or("").split(" ")
+    if node.tag in ["nav", "aside", "form", "input", "select", "script", "style", "figcaption"]:
+        return ""
+    if node.tag == "button" and "ref-member-button" not in classes:
+        return ""
+    for class_name in ["ref-provenance", "ref-source-link", "ref-inspection-back", "ref-kind", "ref-traits", "ref-catalog-controls", "ref-filters", "ref-result-count"]:
+        if class_name in classes:
+            return ""
+    if node.tag in ["br", "hr"]:
+        return "\n"
+    value = node.text + "".join([search_text(child) for child in node.children])
+    if node.tag in ["article", "section", "header", "div", "p", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "figure", "blockquote", "ul", "ol", "li", "dl", "dt", "dd", "table", "thead", "tbody", "tr", "th", "td", "details", "summary"]:
+        return "\n" + value.strip() + "\n"
+    return value
+
+
 pub def catalog_page(catalog: ReferenceCatalog, guide: CatalogGuide, origin: str, symbol_name: str = "") -> Result[MarkdownPage, str]:
     """Build a source-bound module or symbol page for the shared docs publication pipeline."""
     mut title = guide.title
@@ -798,7 +822,7 @@ pub def catalog_page(catalog: ReferenceCatalog, guide: CatalogGuide, origin: str
     errors = validate_tree(root,origin)
     if len(errors) > 0:
         return Err("\n".join(errors))
-    return Ok(MarkdownPage(origin=origin,root=root,metadata=MarkdownMetadata(title=title,description=description),headings=[MarkdownHeading(id="",title=title,level=1)],text=plain(root)))
+    return Ok(MarkdownPage(origin=origin,root=root,metadata=MarkdownMetadata(title=title,description=description),headings=[MarkdownHeading(id="",title=title,level=1)],text=search_text(root).strip()))
 
 
 pub def catalog_inspection_page(catalog: ReferenceCatalog, guide: CatalogGuide, origin: str, source: str, metadata: bool = false) -> MarkdownPage:
@@ -811,7 +835,7 @@ pub def catalog_inspection_page(catalog: ReferenceCatalog, guide: CatalogGuide, 
         language = "json"
         value = catalog.raw_metadata
     root = highlight_nodes(element("article",{"class":"reference-inspection","data-api-root":guide.api_root},[
-        link("Back to "+guide.title,guide.route),text("h1",title),
+        link("Back to "+guide.title,guide.route,"ref-inspection-back"),text("h1",title),
         text("p",catalog.source_name,"ref-caption"),element("pre",{},[text("code",value,"language-"+language)]),
     ]))
-    return MarkdownPage(origin=origin,root=root,metadata=MarkdownMetadata(title=title,description="Exact checked reference input"),text=plain(root))
+    return MarkdownPage(origin=origin,root=root,metadata=MarkdownMetadata(title=title,description="Exact checked reference input"),text=search_text(root).strip())
