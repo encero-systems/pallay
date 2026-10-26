@@ -270,7 +270,9 @@ def output_paths_conflict(first: list[str], second: list[str]) -> bool:
     for index in range(len(first)):
         if index >= len(second):
             return true
-        if not canonical_caseless_match_str(first[index], second[index]):
+        first_part = first[index]
+        second_part = second[index]
+        if not canonical_caseless_match_str(first_part, second_part):
             return false
     return true
 
