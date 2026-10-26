@@ -1,0 +1,146 @@
+[
+  {
+    "kind": "search",
+    "outcome": "results",
+    "displayed": 0,
+    "total": null,
+    "content": null,
+    "stage": "applied"
+  },
+  {
+    "kind": "search",
+    "outcome": "results",
+    "displayed": 2,
+    "total": null,
+    "content": null,
+    "stage": "applied"
+  },
+  {
+    "kind": "search",
+    "outcome": "empty",
+    "displayed": 0,
+    "total": 0,
+    "content": null,
+    "stage": "applied"
+  },
+  {
+    "kind": "catalog",
+    "outcome": "results",
+    "displayed": 50,
+    "total": 1311,
+    "content": null,
+    "stage": "applied"
+  },
+  {
+    "kind": "catalog",
+    "outcome": "empty",
+    "displayed": 0,
+    "total": 0,
+    "content": null,
+    "stage": "applied"
+  },
+  {
+    "kind": "search",
+    "outcome": "unavailable",
+    "displayed": null,
+    "total": null,
+    "content": null,
+    "stage": "rejected"
+  },
+  {
+    "kind": "search",
+    "outcome": "invalid",
+    "displayed": null,
+    "total": null,
+    "content": null,
+    "stage": "rejected"
+  },
+  {
+    "kind": "document",
+    "outcome": "presented",
+    "displayed": null,
+    "total": null,
+    "content": "testing",
+    "stage": "presented"
+  },
+  {
+    "kind": "search",
+    "outcome": "activated",
+    "displayed": null,
+    "total": null,
+    "content": "testing",
+    "stage": "intent"
+  },
+  {
+    "kind": "catalog",
+    "outcome": "results",
+    "displayed": 2,
+    "total": null,
+    "content": null,
+    "stage": null
+  },
+  {
+    "kind": "search",
+    "outcome": "empty",
+    "displayed": 1,
+    "total": 1,
+    "content": null,
+    "stage": null
+  },
+  {
+    "kind": "search",
+    "outcome": "results",
+    "displayed": 0,
+    "total": 0,
+    "content": null,
+    "stage": null
+  },
+  {
+    "kind": "search",
+    "outcome": "results",
+    "displayed": 2,
+    "total": 1,
+    "content": null,
+    "stage": null
+  },
+  {
+    "kind": "search",
+    "outcome": "unavailable",
+    "displayed": 0,
+    "total": 0,
+    "content": null,
+    "stage": null
+  },
+  {
+    "kind": "search",
+    "outcome": "results",
+    "displayed": 1000001,
+    "total": null,
+    "content": null,
+    "stage": null
+  },
+  {
+    "kind": "document",
+    "outcome": "presented",
+    "displayed": null,
+    "total": null,
+    "content": "unknown",
+    "stage": null
+  },
+  {
+    "kind": "document",
+    "outcome": "results",
+    "displayed": 1,
+    "total": 1,
+    "content": null,
+    "stage": null
+  },
+  {
+    "kind": "search",
+    "outcome": "empty",
+    "displayed": 0,
+    "total": 3,
+    "content": null,
+    "stage": "applied"
+  }
+]

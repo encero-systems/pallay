@@ -42,7 +42,7 @@ authorization of the copyright holder.
 /* Pallay ranked-search target. Policy and Unicode data are emitted by Incan. */
 (function (host, tables, identity) {
   'use strict';
-  const outcome = (status, hits = []) => ({status, hits});
+  const outcome = (status, hits = [], total = null) => ({status, hits, total});
   const owns = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
   const scalarText = value => typeof value === 'string' && !/[\uD800-\uDFFF]/u.test(value);
   const route = value => scalarText(value) && value.startsWith('/') && !value.startsWith('//') && !/[\u0000-\u001F\\?#"<>]/u.test(value);
@@ -124,7 +124,7 @@ authorization of the copyright holder.
         const beginning=Math.max(0,origin-plan.contextLength);
         return {route:entry.route,title:entry.title,excerpt:Array.from(entry.display).slice(beginning,beginning+plan.excerptLength).join(''),score:candidate.score};
       });
-      return outcome(hits.length ? 'results' : 'empty',hits);
+      return outcome(hits.length ? 'results' : 'empty',hits,candidates.length);
     } catch (_) { return outcome('unavailable'); }
   }
   // Compatibility helper for one-shot callers; mounted search retains prepare's handle.

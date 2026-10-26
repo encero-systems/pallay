@@ -59,7 +59,8 @@
         "excerpt": "test alpha",
         "score": 12
       }
-    ]
+    ],
+    "total": 3
   },
   {
     "name": "idle",
@@ -102,7 +103,8 @@
     },
     "query": "\t ",
     "status": "idle",
-    "hits": []
+    "hits": [],
+    "total": null
   },
   {
     "name": "all terms required",
@@ -145,7 +147,8 @@
     },
     "query": "test missing",
     "status": "empty",
-    "hits": []
+    "hits": [],
+    "total": 0
   },
   {
     "name": "code point limit",
@@ -188,7 +191,8 @@
     },
     "query": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
     "status": "invalid",
-    "hits": []
+    "hits": [],
+    "total": null
   },
   {
     "name": "invalid corpus identity",
@@ -225,7 +229,8 @@
     },
     "query": "test",
     "status": "unavailable",
-    "hits": []
+    "hits": [],
+    "total": null
   },
   {
     "name": "result limit",
@@ -275,7 +280,8 @@
         "excerpt": "test alpha",
         "score": 16
       }
-    ]
+    ],
+    "total": 3
   },
   {
     "name": "canonical and full fold with astral uppercase",
@@ -309,7 +315,8 @@
         "excerpt": "가 İ 😀",
         "score": 40
       }
-    ]
+    ],
+    "total": 1
   },
   {
     "name": "Hangul decomposition",
@@ -343,7 +350,8 @@
         "excerpt": "가 İ 😀",
         "score": 1
       }
-    ]
+    ],
+    "total": 1
   },
   {
     "name": "expanded fold and astral excerpt offsets",
@@ -377,7 +385,8 @@
         "excerpt": "ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀needle tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tai",
         "score": 1
       }
-    ]
+    ],
+    "total": 1
   },
   {
     "name": "canonical combining order",
@@ -411,7 +420,8 @@
         "excerpt": "",
         "score": 10
       }
-    ]
+    ],
+    "total": 1
   },
   {
     "name": "combining order before case fold",
@@ -445,7 +455,8 @@
         "excerpt": "",
         "score": 10
       }
-    ]
+    ],
+    "total": 1
   },
   {
     "name": "BOM is not Unicode White_Space",
@@ -488,7 +499,8 @@
     },
     "query": "﻿",
     "status": "empty",
-    "hits": []
+    "hits": [],
+    "total": 0
   },
   {
     "name": "non-root publication base",
@@ -550,7 +562,8 @@
         "excerpt": "test alpha",
         "score": 12
       }
-    ]
+    ],
+    "total": 3
   },
   {
     "name": "non-root publication route with spaces",
@@ -584,7 +597,8 @@
         "excerpt": "Build",
         "score": 10
       }
-    ]
+    ],
+    "total": 1
   },
   {
     "name": "sparse offsets after repeated folds and reordered marks",
@@ -618,7 +632,8 @@
         "excerpt": "ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀ß😀à̕ tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tai",
         "score": 1
       }
-    ]
+    ],
+    "total": 1
   },
   {
     "name": "boost decimals integers neutral zero and stable ties",
@@ -730,7 +745,8 @@
         "excerpt": "test",
         "score": 0
       }
-    ]
+    ],
+    "total": 7
   },
   {
     "name": "zero policy weights still retain all-term matches",
@@ -778,7 +794,8 @@
         "excerpt": "test",
         "score": 0
       }
-    ]
+    ],
+    "total": 2
   },
   {
     "name": "negative boost fails preparation",
@@ -806,7 +823,8 @@
     },
     "query": "test",
     "status": "unavailable",
-    "hits": []
+    "hits": [],
+    "total": null
   },
   {
     "name": "weighted finite boost overflow",
@@ -834,7 +852,8 @@
     },
     "query": "test",
     "status": "unavailable",
-    "hits": []
+    "hits": [],
+    "total": null
   },
   {
     "name": "decimal score uses one floating multiplication without rounding",
@@ -871,6 +890,51 @@
         "excerpt": "test",
         "score": 1.2000000000000002
       }
-    ]
+    ],
+    "total": 1
+  },
+  {
+    "name": "zero display limit retains matching total",
+    "plan": {
+      "schema": "pallay.ranked-search.v1",
+      "normalization": "unicode16-nfd-fold-nfd-v1:f2881d0f2c5c959f0ad4635f727f1ca4a0e71d4802caf18808cb025c82807900",
+      "entries": [
+        {
+          "route": "/a/",
+          "title": "Test",
+          "text": "test alpha",
+          "headings": [
+            "Test"
+          ]
+        },
+        {
+          "route": "/b/",
+          "title": "Test",
+          "text": "test alpha",
+          "headings": [
+            "Test"
+          ]
+        },
+        {
+          "route": "/c/",
+          "title": "Alpha",
+          "text": "test alpha",
+          "headings": []
+        }
+      ],
+      "weights": {
+        "title": 10,
+        "body": 1,
+        "heading": 4
+      },
+      "maxQuery": 200,
+      "limit": 0,
+      "excerptLength": 240,
+      "contextLength": 80
+    },
+    "query": "test alpha",
+    "status": "empty",
+    "hits": [],
+    "total": 3
   }
 ]

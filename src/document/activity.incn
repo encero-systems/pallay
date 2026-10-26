@@ -1,0 +1,56 @@
+"""Explicit document node bindings; no inferred reading, text capture or URL scraping."""
+
+from std.json import JsonValue
+from document.tree import DocumentNode
+from markdown.search_surface import tags_with_id
+from weave.component_activity import ComponentActivity, ComponentKind, component_identity, validate_component_activity
+
+
+pub model DocumentActivityBinding:
+    """A declared element ID maps to a closed content identity."""
+    pub node: str
+    pub content: str
+
+
+pub model DocumentActivity:
+    """Mounted content and activation intent; visibility and outcomes are not inferred."""
+    pub declaration: ComponentActivity
+    pub presented: list[DocumentActivityBinding] = []
+    pub activations: list[DocumentActivityBinding] = []
+
+
+pub def validate_document_activity(activity: DocumentActivity, body: DocumentNode) -> list[str]:
+    """Refuse duplicate, missing or unapproved nodes before the document is emitted."""
+    mut errors: list[str] = []
+    if activity.declaration.kind != ComponentKind.Document or not validate_component_activity(activity.declaration):
+        return ["Document activity requires a valid document declaration"]
+    if len(activity.presented) + len(activity.activations) > 10000:
+        return ["Document activity has too many bindings"]
+    mut presented: list[str] = []
+    for binding in activity.presented:
+        if not component_identity(binding.node) or binding.node in presented or binding.content not in activity.declaration.contents:
+            errors.append("Invalid or ambiguous document presentation binding")
+        if len(tags_with_id(body, binding.node)) != 1:
+            errors.append("Document activity requires exactly one bound node: " + binding.node)
+        presented.append(binding.node)
+    mut activated: list[str] = []
+    for binding in activity.activations:
+        if not component_identity(binding.node) or binding.node in activated or binding.content not in activity.declaration.contents:
+            errors.append("Invalid or ambiguous document activation binding")
+        tags = tags_with_id(body, binding.node)
+        if len(tags) != 1:
+            errors.append("Document activity requires exactly one bound control: " + binding.node)
+        elif tags[0] not in ["a", "button"]:
+            errors.append("Document activity activation must bind a link or button")
+        activated.append(binding.node)
+    return errors
+
+
+pub def document_activity_plan(activity: DocumentActivity) -> JsonValue:
+    """Lower declared bindings; observer enablement/context are never embedded."""
+    return JsonValue.object({
+        "declaration": JsonValue.object({"component": JsonValue.string(activity.declaration.id), "kind": JsonValue.string("document"),
+            "contents": JsonValue.array([JsonValue.string(identity) for identity in activity.declaration.contents])}),
+        "presented": JsonValue.array([JsonValue.object({"node": JsonValue.string(binding.node), "content": JsonValue.string(binding.content)}) for binding in activity.presented]),
+        "activations": JsonValue.array([JsonValue.object({"node": JsonValue.string(binding.node), "content": JsonValue.string(binding.content)}) for binding in activity.activations]),
+    })

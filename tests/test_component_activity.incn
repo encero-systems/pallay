@@ -1,0 +1,167 @@
+"""Native projection checks; shared summaries are independent of target implementation."""
+
+from std.fs import Path
+from std.json import JsonValue
+from pub::pallay import (
+    ActivityContext, ComponentKind, ComponentOutcome, ComponentActivity,
+    observe_component, component_observation_json, activity_stage_name,
+    SearchEvent, SearchEventKind, SearchOutcome, SearchStatus,
+    start_search_session, advance_search_session, observe_search_completion,
+    DocumentPage, DocumentActivity, DocumentActivityBinding, element, content,
+    validate_document_activity, lower_document,
+)
+
+
+def field(value: JsonValue, key: str) -> Result[JsonValue, str]:
+    """Read one required golden-fixture member."""
+    return value.require(key).map_err((error) => error.message())
+
+
+def text(value: JsonValue, key: str) -> Result[str, str]:
+    """Require a string rather than silently coercing a fixture value."""
+    return field(value, key)?.expect_str().map_err((error) => error.message())
+
+
+def count(value: JsonValue) -> Result[Option[int], str]:
+    """Keep fixture null distinct from zero."""
+    if value.is_null():
+        return Ok(None)
+    return Ok(Some(value.expect_int().map_err((error) => error.message())?))
+
+
+def context() -> ActivityContext:
+    """Declare a nonpersonal synthetic context for projection unit tests."""
+    return ActivityContext(site="incan.io", route="/docs/search/", publication="sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+
+
+def outcome(name: str) -> Result[ComponentOutcome, str]:
+    """Read the closed expected-outcome names in the shared oracle."""
+    match name:
+        "presented" => return Ok(ComponentOutcome.Presented)
+        "activated" => return Ok(ComponentOutcome.Activated)
+        "results" => return Ok(ComponentOutcome.Results)
+        "empty" => return Ok(ComponentOutcome.Empty)
+        "invalid" => return Ok(ComponentOutcome.Invalid)
+        "unavailable" => return Ok(ComponentOutcome.Unavailable)
+        _ => return Err("Unknown test outcome")
+
+
+def test_native_component_summaries_match_shared_oracle() -> Result[None, str]:
+    """Check all independently declared summary acceptance and refusal cases."""
+    # -- Arrange --
+    encoded = Path("tests/fixtures/component-activity/summaries.json").read_text("utf-8", "strict").map_err((error) => error.message())?
+    cases = JsonValue.parse(encoded).map_err((error) => error.message())?.expect_array().map_err((error) => error.message())?
+    # -- Act & Assert --
+    for item in cases:
+        mut kind = ComponentKind.Search
+        match text(item, "kind")?:
+            "document" => kind = ComponentKind.Document
+            "catalog" => kind = ComponentKind.Catalog
+            "search" => pass
+            _ => return Err("Unknown test component")
+        activity = ComponentActivity(id="component.test", kind=kind, contents=["testing"])
+        mut identity: Option[str] = None
+        if not field(item, "content")?.is_null():
+            identity = Some(text(item, "content")?)
+        result = observe_component(context(), activity, outcome(text(item, "outcome")?)?,
+            displayed_count=count(field(item, "displayed")?)?, total_count=count(field(item, "total")?)?, content=identity)
+        if field(item, "stage")?.is_null():
+            match result:
+                Err(_) => pass
+                Ok(_) => return Err("Invalid summary accepted")
+        else:
+            value = result?
+            assert activity_stage_name(value.stage) == text(item, "stage")?
+            encoded_observation = component_observation_json(value)
+            decoded = JsonValue.parse(encoded_observation).map_err((error) => error.message())?
+            assert text(decoded, "schema")? == "pallay.component-observation.v1"
+            assert count(field(decoded, "displayedCount")?)? == count(field(item, "displayed")?)?
+            assert count(field(decoded, "totalCount")?)? == count(field(item, "total")?)?
+    return Ok(None)
+
+
+def event(kind: SearchEventKind, revision: int = -1, query: str = "", status: SearchStatus = SearchStatus.Idle, total: Option[int] = None) -> SearchEvent:
+    """Create test session input, never an Analytics observation."""
+    return SearchEvent(kind=kind, generation="g", revision=revision, query=query, outcome=SearchOutcome(status=status, hits=[], total=total))
+
+
+def test_search_observation_rejects_stale_duplicate_and_idle() -> Result[None, str]:
+    """Only the accepted latest completion may become a component observation."""
+    # -- Arrange --
+    activity = ComponentActivity(id="docs.search", kind=ComponentKind.Search, contents=["testing"])
+    mut state = start_search_session("g", 200)
+    state = advance_search_session(state, event(SearchEventKind.Query, query="private first"))
+    state = advance_search_session(state, event(SearchEventKind.Ready))
+    state = advance_search_session(state, event(SearchEventKind.Query, query="private second"))
+    stale = event(SearchEventKind.Result, revision=1, status=SearchStatus.Empty)
+    # -- Act & Assert --
+    assert observe_search_completion(context(), activity, state, stale, 20)? == None
+    state = advance_search_session(state, stale)
+    current = event(SearchEventKind.Result, revision=2, status=SearchStatus.Empty, total=Some(0))
+    match observe_search_completion(context(), activity, state, current, 20)?:
+        Some(observation) =>
+            assert observation.outcome == ComponentOutcome.Empty
+            assert observation.total_count == Some(0)
+            assert not component_observation_json(observation).contains("private")
+        None => return Err("Current result was not observed")
+    state = advance_search_session(state, current)
+    assert observe_search_completion(context(), activity, state, current, 20)? == None
+    assert observe_search_completion(context(), activity, state, event(SearchEventKind.Ready), 20)? == None
+    return Ok(None)
+
+
+def test_limit_zero_and_failure_preserve_unknown_counts() -> Result[None, str]:
+    """Retain exact pre-limit matches while failure counts remain unknown."""
+    # -- Arrange --
+    activity = ComponentActivity(id="docs.search", kind=ComponentKind.Search, contents=[])
+    mut state = start_search_session("g", 200)
+    state = advance_search_session(state, event(SearchEventKind.Query, query="testing"))
+    state = advance_search_session(state, event(SearchEventKind.Ready))
+    completion = event(SearchEventKind.Result, revision=1, status=SearchStatus.Empty, total=Some(3))
+    # -- Act & Assert --
+    match observe_search_completion(context(), activity, state, completion, 0)?:
+        Some(observation) =>
+            assert observation.displayed_count == Some(0)
+            assert observation.total_count == Some(3)
+        None => return Err("Empty display was not observed")
+    match observe_search_completion(context(), activity, state, event(SearchEventKind.Failed), 20)?:
+        Some(observation) =>
+            assert observation.outcome == ComponentOutcome.Unavailable
+            assert observation.displayed_count == None
+            assert observation.total_count == None
+        None => return Err("Unavailable component was not observed")
+    return Ok(None)
+
+
+def test_component_context_and_counts_are_closed() -> Result[None, str]:
+    """Refuse browser-derived query context and fabricated unavailable zeros."""
+    # -- Arrange --
+    activity = ComponentActivity(id="docs.search", kind=ComponentKind.Search, contents=[])
+    bad = ActivityContext(site="incan.io", route="/docs/search/?q=private", publication="sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    # -- Act & Assert --
+    match observe_component(bad, activity, ComponentOutcome.Empty, displayed_count=Some(0), total_count=Some(0)):
+        Err(_) => pass
+        Ok(_) => return Err("Browser-derived query context accepted")
+    match observe_component(context(), activity, ComponentOutcome.Unavailable, displayed_count=Some(0)):
+        Err(_) => pass
+        Ok(_) => return Err("Unavailable was converted to a measured zero")
+    return Ok(None)
+
+
+def test_document_bindings_validate_before_lowering() -> Result[None, str]:
+    """Only authored content identities and exact link/button IDs enter the plan."""
+    # -- Arrange --
+    body = element("main", {"id": "guide"}, [element("a", {"id": "download", "href": "/example.zip"}, [content("Download")])])
+    declaration = ComponentActivity(id="testing.guide", kind=ComponentKind.Document, contents=["testing", "example"])
+    activity = DocumentActivity(declaration=declaration,
+        presented=[DocumentActivityBinding(node="guide", content="testing")],
+        activations=[DocumentActivityBinding(node="download", content="example")])
+    # -- Act & Assert --
+    assert len(validate_document_activity(activity, body)) == 0
+    html = lower_document(DocumentPage(title="Guide", body=body, activities=[activity]))?
+    assert html.contains("pallay.component-observation.v1")
+    assert html.contains("testing.guide")
+    invalid = DocumentActivity(declaration=declaration, presented=[],
+        activations=[DocumentActivityBinding(node="guide", content="example")])
+    assert len(validate_document_activity(invalid, body)) > 0
+    return Ok(None)

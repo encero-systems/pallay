@@ -9,10 +9,16 @@
   const mountedInputs=new WeakMap();
   function validOutcome(value,bootstrap){
     if(!value || !['idle','results','empty','invalid','unavailable'].includes(value.status) || !Array.isArray(value.hits) || value.hits.length>bootstrap.limit)return false;
+    const total=value.total;
+    if(total!==undefined && total!==null){
+      if(!integer(total,0,Number.MAX_SAFE_INTEGER) || !['results','empty'].includes(value.status) || total<value.hits.length)return false;
+      if(value.status==='results' && total===0)return false;
+      if(value.status==='empty' && bootstrap.limit>0 && total!==0)return false;
+    }
     if(value.status!=='results')return value.hits.length===0;
     return value.hits.length>0 && new Set(value.hits.map(hit=>hit && hit.route)).size===value.hits.length && value.hits.every(hit=>hit && route(hit.route) && scalarText(hit.title) && scalarText(hit.excerpt) && Array.from(hit.excerpt).length<=bootstrap.excerptLength && typeof hit.score==='number' && Number.isFinite(hit.score) && hit.score>=0);
   }
-  function mount(bootstrap,document,initial=null){
+  function mount(bootstrap,document,initial=null,options={}){
     const binding=bootstrap && bootstrap.bindings;
     if(!binding || !['input','results','status','count'].every(key=>typeof binding[key]==='string' && binding[key]) || new Set(['input','results','status','count'].map(key=>binding[key])).size!==4 || !binding.messages || !['idle','empty','invalid','unavailable','results','preparing','searching'].every(key=>typeof binding.messages[key]==='string'))return null;
     const input=document.getElementById(binding.input),results=document.getElementById(binding.results),status=document.getElementById(binding.status),count=document.getElementById(binding.count);
@@ -24,6 +30,17 @@
     const fallback=Array.from(results.childNodes),form=input.form,button=form && form.querySelector('button[type=submit],button:not([type])');
     const generation=String(bootstrap.digest)+':'+(++sequence),messages=binding.messages;
     let state=sessions.start(generation,bootstrap.maxQuery),worker=null,selected='',anchors=[],fallbackVisible=true;
+    const component=host.PallayComponentActivity;
+    let observe=()=>{},contentBindings=[];
+    try{
+      const activity=bootstrap.activity;
+      if(component && activity && activity.declaration.kind==='search' && Array.isArray(activity.contents) && activity.contents.length<=10000){
+        const bindings=activity.contents.map(value=>Object.freeze({route:value.route,content:value.content}));
+        if(bindings.every(value=>route(value.route) && activity.declaration.contents.includes(value.content)) && new Set(bindings.map(value=>value.route)).size===bindings.length){
+          contentBindings=Object.freeze(bindings);observe=component.create(activity.declaration,options);
+        }
+      }
+    }catch(_){/* Invalid optional observation configuration leaves search usable. */}
     input.setAttribute('aria-controls',binding.results);status.setAttribute('role','status');status.setAttribute('aria-live','polite');
     function render(){
       selected='';anchors=[];
@@ -38,12 +55,18 @@
       for(const hit of result.hits){
         const item=document.createElement('li'),heading=document.createElement('h2'),anchor=document.createElement('a'),excerpt=document.createElement('p');
         anchor.setAttribute('href',hit.route);anchor.textContent=hit.title;excerpt.textContent=hit.excerpt;
+        anchor.addEventListener('click',()=>{
+          if(state.outcome.status!=='results' || !anchors.includes(anchor) || !state.outcome.hits.some(value=>value.route===hit.route))return;
+          const binding=contentBindings.find(value=>value.route===hit.route);
+          if(binding)observe('activated',null,null,binding.content);
+        });
         anchor.addEventListener('focus',()=>{selected=hit.route;});heading.append(anchor);item.append(heading,excerpt);results.append(item);anchors.push(anchor);
       }
     }
     function apply(event){
-      const previous=state;state=sessions.advance(state,{generation,...event});
+      const previous=state,acceptedEvent={generation,...event};state=sessions.advance(state,acceptedEvent);
       if(state.phase==='disposed')return;
+      if(component){const value=component.searchCompletion(previous,acceptedEvent,state,bootstrap.limit);if(value)observe(value.outcome,value.displayedCount,value.totalCount);}
       if(state.phase!==previous.phase || state.outcome!==previous.outcome || state.revision!==previous.revision || state.busy!==previous.busy)render();
       if(state.phase==='unavailable'){if(worker)worker.terminate();return;}
       if(state.dispatch){

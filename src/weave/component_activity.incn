@@ -1,0 +1,163 @@
+"""Closed component outcomes, separate from literal-only Weave activity fields."""
+
+from weave.contracts import ActivityContext, ActivityStage
+from weave.activity import validate_activity_context, activity_stage_name
+from targets.web import quote
+
+
+pub enum ComponentKind:
+    """Components with explicitly implemented observation projections."""
+    Document
+    Search
+    Catalog
+
+
+pub enum ComponentOutcome:
+    """Local presentation, activation intent, or accepted component result."""
+    Presented
+    Activated
+    Results
+    Empty
+    Invalid
+    Unavailable
+
+
+pub model ComponentActivity:
+    """Authored component identity and the only content identities it may expose."""
+    pub id: str
+    pub kind: ComponentKind
+    pub contents: list[str] = []
+
+
+pub model ComponentObservation:
+    """No input text, arbitrary fields, event identity, transport or authentication."""
+    pub context: ActivityContext
+    pub component: str
+    pub kind: ComponentKind
+    pub stage: ActivityStage
+    pub outcome: ComponentOutcome
+    pub displayed_count: Option[int]
+    pub total_count: Option[int]
+    pub content: Option[str]
+    pub schema: str = "pallay.component-observation.v1"
+
+
+pub def component_identity(value: str) -> bool:
+    """Bound an authored identifier; scoped package names map to declared labels."""
+    if len(value) == 0 or len(value) > 128:
+        return false
+    for character in value:
+        if character not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-":
+            return false
+    return true
+
+
+pub def validate_component_activity(activity: ComponentActivity) -> bool:
+    """Reject ambiguous or unbounded content catalogs before observation starts."""
+    if not component_identity(activity.id) or len(activity.contents) > 10000:
+        return false
+    mut seen: list[str] = []
+    for content in activity.contents:
+        if not component_identity(content) or content in seen:
+            return false
+        seen.append(content)
+    return true
+
+
+pub def component_kind_name(kind: ComponentKind) -> str:
+    """Return the closed spelling used by the component observation schema."""
+    match kind:
+        ComponentKind.Document => return "document"
+        ComponentKind.Search => return "search"
+        ComponentKind.Catalog => return "catalog"
+
+
+pub def component_outcome_name(outcome: ComponentOutcome) -> str:
+    """Return display/lifecycle status without interpreting it as business success."""
+    match outcome:
+        ComponentOutcome.Presented => return "presented"
+        ComponentOutcome.Activated => return "activated"
+        ComponentOutcome.Results => return "results"
+        ComponentOutcome.Empty => return "empty"
+        ComponentOutcome.Invalid => return "invalid"
+        ComponentOutcome.Unavailable => return "unavailable"
+
+
+pub def observe_component(context: ActivityContext, activity: ComponentActivity,
+    outcome: ComponentOutcome, displayed_count: Option[int] = None,
+    total_count: Option[int] = None, content: Option[str] = None) -> Result[ComponentObservation, str]:
+    """Validate a closed summary; the owning component proves when it happened.
+
+    Empty describes the displayed list, and can have a positive search total
+    when the display limit is zero. Zero-match metrics require an exact zero
+    total. Catalog totals precede pagination; unsupported totals stay unknown.
+    """
+    if not validate_activity_context(context) or not validate_component_activity(activity):
+        return Err("Invalid component context or declaration")
+    mut stage = ActivityStage.Applied
+    if outcome == ComponentOutcome.Presented or outcome == ComponentOutcome.Activated:
+        if displayed_count != None or total_count != None:
+            return Err("Presentation and activation do not carry counts")
+        match content:
+            Some(identity) =>
+                if identity not in activity.contents:
+                    return Err("Undeclared component content")
+            None => return Err("Content identity is required")
+        if outcome == ComponentOutcome.Presented:
+            if activity.kind != ComponentKind.Document:
+                return Err("Only documents declare content presentation")
+            stage = ActivityStage.Presented
+        else:
+            stage = ActivityStage.Intent
+    else:
+        if activity.kind == ComponentKind.Document or content != None:
+            return Err("Result summary must belong to a search or catalog")
+        if outcome == ComponentOutcome.Invalid or outcome == ComponentOutcome.Unavailable:
+            if displayed_count != None or total_count != None:
+                return Err("Unavailable or invalid counts are unknown")
+            stage = ActivityStage.Rejected
+        else:
+            match displayed_count:
+                None => return Err("Result summary needs a displayed count")
+                Some(displayed) =>
+                    if displayed < 0 or displayed > 1000000:
+                        return Err("Displayed count is out of bounds")
+                    if outcome == ComponentOutcome.Empty and displayed != 0:
+                        return Err("Empty result cannot display matches")
+                    match total_count:
+                        Some(total) =>
+                            if total < displayed or total > 1000000:
+                                return Err("Total count is out of bounds")
+                            if outcome == ComponentOutcome.Empty and total != 0 and activity.kind == ComponentKind.Catalog:
+                                return Err("Empty result has a zero total")
+                            if outcome == ComponentOutcome.Results and total == 0:
+                                return Err("Results cannot claim a zero total")
+                        None => pass
+                    if activity.kind == ComponentKind.Catalog and total_count == None:
+                        return Err("Catalog results require their exact total")
+    return Ok(ComponentObservation(context=context, component=activity.id, kind=activity.kind,
+        stage=stage, outcome=outcome, displayed_count=displayed_count, total_count=total_count, content=content))
+
+
+def optional_count(value: Option[int]) -> str:
+    """Preserve an unavailable total as JSON null rather than a measured zero."""
+    match value:
+        Some(count) => return str(count)
+        None => return "null"
+
+
+pub def component_observation_json(value: ComponentObservation) -> str:
+    """Match the generic target's versioned observation shape exactly."""
+    mut content = "null"
+    match value.content:
+        Some(identity) => content = quote(identity)
+        None => pass
+    return "{\"schema\":" + quote(value.schema) + ",\"site\":" + quote(value.context.site) + ",\"route\":" + quote(
+        value.context.route) + ",\"publication\":" + quote(value.context.publication) + ",\"component\":" + quote(value.component) + ",\"kind\":" + quote(
+        component_kind_name(value.kind)) + ",\"stage\":" + quote(activity_stage_name(value.stage)) + ",\"outcome\":" + quote(
+        component_outcome_name(value.outcome)) + ",\"displayedCount\":" + optional_count(value.displayed_count) + ",\"totalCount\":" + optional_count(value.total_count) + ",\"content\":" + content + "}"
+
+
+pub def component_activity_json(value: ComponentActivity) -> str:
+    """Serialize declarations, never an enabled observer or publication context."""
+    return "{\"component\":" + quote(value.id) + ",\"kind\":" + quote(component_kind_name(value.kind)) + ",\"contents\":[" + ",".join([quote(identity) for identity in value.contents]) + "]}"

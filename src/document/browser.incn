@@ -11,6 +11,8 @@ from markdown.search_surface import StaticSearch, validate_static_search, static
 from markdown.diagram_records import DeferredDiagram, MermaidBrowser
 from markdown.mermaid import validate_mermaid_document, mermaid_head
 from targets.document_runtime import document_runtime, graph_runtime
+from document.activity import DocumentActivity, validate_document_activity, document_activity_plan
+from targets.component_activity_runtime import component_activity_runtime
 
 
 pub model ViewField:
@@ -155,6 +157,7 @@ pub model DocumentPage:
     pub theme_color: str = ""
     pub diagrams: list[DeferredDiagram] = []
     pub mermaid: Option[MermaidBrowser] = None
+    pub activities: list[DocumentActivity] = []
 
 
 def edit_json(edit: ViewEdit) -> JsonValue:
@@ -177,7 +180,7 @@ pub def document_plan(page: DocumentPage) -> str:
     commands = [JsonValue.object({"selector": JsonValue.str(command.selector), "endpoint": JsonValue.str(command.endpoint), "inputs": JsonValue.array([JsonValue.object({"name": JsonValue.str(input.name), "source": JsonValue.str(input.source), "value": JsonValue.str(input.value)}) for input in command.inputs]), "output": JsonValue.str(command.output), "completedEvent": JsonValue.str(command.completed_event), "reload": JsonValue.bool(command.reload)}) for command in page.commands]
     docks = [JsonValue.object({"selector": JsonValue.str(dock.selector), "handle": JsonValue.str(dock.handle), "toggle": JsonValue.str(dock.toggle), "initial": JsonValue.int(dock.initial), "storage": JsonValue.str(dock.storage)}) for dock in page.docks]
     inspectors = [JsonValue.object({"id": JsonValue.str(item.id), "selector": JsonValue.str(item.selector), "rows": JsonValue.str(item.rows), "panels": JsonValue.str(item.panels), "keyAttribute": JsonValue.str(item.key_attribute), "panelAttribute": JsonValue.str(item.panel_attribute), "initial": JsonValue.str(item.initial), "hash": JsonValue.str(item.hash_key), "clearSelector": JsonValue.str(item.clear_selector), "previewHover": JsonValue.bool(item.preview_hover), "previewFocus": JsonValue.bool(item.preview_focus), "selectedClass": JsonValue.str(item.selected_class), "previewClass": JsonValue.str(item.preview_class)}) for item in page.inspectors]
-    document = JsonValue.object({"schema": JsonValue.str("pallay.document-plan.v1"), "protectedBindings": JsonValue.array([JsonValue.str(identity) for identity in component_binding_ids(page)]), "views": JsonValue.array(views), "panes": JsonValue.array(panes), "graphs": JsonValue.array(graphs), "commands": JsonValue.array(commands), "docks": JsonValue.array(docks), "inspectors": JsonValue.array(inspectors)})
+    document = JsonValue.object({"schema": JsonValue.str("pallay.document-plan.v1"), "protectedBindings": JsonValue.array([JsonValue.str(identity) for identity in component_binding_ids(page)]), "activities": JsonValue.array([document_activity_plan(activity) for activity in page.activities]), "views": JsonValue.array(views), "panes": JsonValue.array(panes), "graphs": JsonValue.array(graphs), "commands": JsonValue.array(commands), "docks": JsonValue.array(docks), "inspectors": JsonValue.array(inspectors)})
     match document.to_json():
         Ok(encoded) => return encoded
         Err(error) =>
@@ -285,6 +288,12 @@ def replacement_binding_errors(page: DocumentPage, component_ids: list[str]) -> 
 pub def validate_document(page: DocumentPage) -> list[str]:
     """Reject incomplete bindings and executable author markup before publishing a page."""
     mut errors = validate_tree(page.body, page.title)
+    mut activity_ids: list[str] = []
+    for activity in page.activities:
+        if activity.declaration.id in activity_ids:
+            errors.append("Document activity identities must be unique")
+        activity_ids.append(activity.declaration.id)
+        errors.extend(validate_document_activity(activity, page.body))
     mut reserved_stylesheets: list[str] = []
     match page.mermaid:
         Some(renderer) =>
@@ -401,6 +410,8 @@ pub def lower_document(page: DocumentPage) -> Result[str, str]:
         resources += static_search_resources(search)
     resources += '<script type="application/json" id="pallay-document-plan">' + document_plan(page).replace("<", "\\u003c") + '</script>'
     mut runtime = document_runtime()
+    if len(page.activities) > 0:
+        runtime = component_activity_runtime() + runtime
     if len(page.graphs) > 0:
         runtime += graph_runtime()
     return Ok('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="generator" content="Pallay · Incan"><title>' + escape(page.title) + '</title>' + head + '<style>' + page.stylesheet + '</style></head><body>' + render_tree(page.body) + resources + '<script>' + runtime + '</script></body></html>')

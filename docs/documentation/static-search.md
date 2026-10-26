@@ -32,6 +32,8 @@ A missing `boost` in an earlier v1 projection means 1.0. An explicit null, malfo
 
 ## Unicode contract and migration
 
+`SearchOutcome.total` retains the exact number of matching entries before the display limit. It is absent for idle, invalid and unavailable outcomes, and may be absent on older manually supplied outcomes. The existing status continues to describe the displayed list: with a zero display limit it is `Empty` even if the total is positive. A zero-match measurement therefore requires an exact total of zero, not the status alone. Native and browser targets preserve this distinction without changing ranking or result order. Optional provider-neutral observation is described in [component observations](../implementation/component-observation.md); it is disabled by default.
+
 Both targets use the same pinned Unicode 16.0.0 tables: canonical decomposition, full default case folding, then canonical decomposition and stable combining-class order. They do not use browser or operating-system case conversion, normalization or collation. The plan's normalization identity includes the exact generated-data SHA-256. Source URLs, hashes and the Unicode license are retained under `tools/unicode`; the generated target includes the license notice.
 
 Compared with the earlier host-dependent lowercase/literal-space search, this deliberately adds canonical-equivalent matching (`é`/`é`), full-fold matches (`Straße`/`STRASSE`) and Unicode White_Space tokenization. It does not strip accents or apply compatibility normalization. Unicode characters introduced after this pinned version remain unchanged unless the data version is explicitly updated. Display text and routes retain their original spelling.

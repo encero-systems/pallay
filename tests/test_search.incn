@@ -117,6 +117,11 @@ def test_shared_native_browser_fixtures() -> Result[None, str]:
         # -- Assert --
         for outcome in outcomes:
             assert search_status_name(outcome.status) == string(fixture, "status")?, string(fixture, "name")?
+            total = required(fixture, "total")?
+            if total.is_null():
+                assert outcome.total == None
+            else:
+                assert outcome.total == Some(total.expect_int().map_err((error) => error.message())?)
             expected = array(fixture, "hits")?
             assert len(outcome.hits) == len(expected)
             for index in range(len(expected)):
