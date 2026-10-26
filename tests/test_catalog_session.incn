@@ -1,0 +1,208 @@
+"""Catalog lifecycle, debounce and latest-revision behavior observed by browser bindings."""
+
+from std.testing import assert_eq, assert_true, assert_false
+from pub::pallay import (
+    CatalogEventKind, CatalogEvent, CatalogPhase, CatalogHistory, CatalogStatus,
+    CatalogState, CatalogResult, default_catalog_state, unavailable_catalog_result,
+    start_catalog_session, advance_catalog_session,
+)
+
+
+def action(kind: CatalogEventKind, selection: CatalogState, revision: int = -1) -> CatalogEvent:
+    """Author actions carry no invented result payload."""
+    return CatalogEvent(kind=kind, generation="generation", selection=selection, result=unavailable_catalog_result(), revision=revision)
+
+
+def completion(revision: int, ids: list[str]) -> CatalogEvent:
+    """Use a small exact result rather than broad model equality."""
+    mut status = CatalogStatus.Results
+    if len(ids) == 0:
+        status = CatalogStatus.Empty
+    result = CatalogResult(status=status, total=len(ids), pages=1, page=1, ids=ids, diagnostic="")
+    return CatalogEvent(kind=CatalogEventKind.Result, generation="generation", selection=default_catalog_state(), result=result, revision=revision)
+
+
+def test_ready_evaluates_empty_query_before_any_user_action() -> Result[None, str]:
+    # -- Arrange --
+    initial = default_catalog_state()
+    session = start_catalog_session("generation", initial)
+    # -- Act --
+    ready = advance_catalog_session(session, action(CatalogEventKind.Ready, initial))
+    accepted = advance_catalog_session(ready, completion(0, ["test/item"]))
+    # -- Assert --
+    assert_true(ready.dispatch)
+    assert_eq(ready.sent_revision, 0)
+    assert_eq(ready.sent_state.query, "")
+    assert_eq(accepted.result.ids, ["test/item"])
+    assert_true(accepted.history == CatalogHistory.Keep)
+    assert_false(accepted.busy)
+    return Ok(None)
+
+
+def test_live_query_waits_for_its_current_debounce_then_replaces_history() -> Result[None, str]:
+    # -- Arrange --
+    initial = default_catalog_state()
+    ready = advance_catalog_session(start_catalog_session("generation", initial), action(CatalogEventKind.Ready, initial))
+    loaded = advance_catalog_session(ready, completion(0, ["test/item"]))
+    mut desired = initial
+    desired.query = "item"
+    # -- Act --
+    typing = advance_catalog_session(loaded, action(CatalogEventKind.QueryChanged, desired))
+    old_timer = advance_catalog_session(typing, action(CatalogEventKind.Debounced, initial, 0))
+    dispatch = advance_catalog_session(old_timer, action(CatalogEventKind.Debounced, initial, 1))
+    accepted = advance_catalog_session(dispatch, completion(1, ["test/item"]))
+    # -- Assert --
+    assert_true(typing.arm_debounce)
+    assert_false(typing.dispatch)
+    assert_eq(typing.desired.query, "item")
+    assert_true(old_timer.debouncing)
+    assert_true(dispatch.dispatch)
+    assert_true(accepted.history == CatalogHistory.Replace)
+    assert_eq(accepted.committed.query, "item")
+    return Ok(None)
+
+
+def test_filter_cancels_debounce_without_losing_typed_query_or_accepting_old_result() -> Result[None, str]:
+    # -- Arrange --
+    initial = default_catalog_state()
+    ready = advance_catalog_session(start_catalog_session("generation", initial), action(CatalogEventKind.Ready, initial))
+    mut typed = initial
+    typed.query = "serde"
+    typing = advance_catalog_session(ready, action(CatalogEventKind.QueryChanged, typed))
+    mut filtered = typed
+    filtered.category = "encoding"
+    # -- Act --
+    filtering = advance_catalog_session(typing, action(CatalogEventKind.CategoryChanged, filtered))
+    old_timer = advance_catalog_session(filtering, action(CatalogEventKind.Debounced, typed, 1))
+    old_result = advance_catalog_session(old_timer, completion(0, ["test/wrong"]))
+    accepted = advance_catalog_session(old_result, completion(2, ["test/serde"]))
+    # -- Assert --
+    assert_false(filtering.debouncing)
+    assert_eq(old_timer.desired.query, "serde")
+    assert_eq(old_timer.desired.category, "encoding")
+    assert_true(old_result.dispatch)
+    assert_eq(old_result.sent_revision, 2)
+    assert_eq(old_result.result.ids, [])
+    assert_true(old_result.history == CatalogHistory.Keep)
+    assert_eq(accepted.result.ids, ["test/serde"])
+    assert_true(accepted.history == CatalogHistory.Push)
+    return Ok(None)
+
+
+def test_history_restore_supersedes_pending_query_without_creating_history() -> Result[None, str]:
+    # -- Arrange --
+    initial = default_catalog_state()
+    ready = advance_catalog_session(start_catalog_session("generation", initial), action(CatalogEventKind.Ready, initial))
+    mut restored = initial
+    restored.query = "previous"
+    restored.page = 3
+    # -- Act --
+    pending = advance_catalog_session(ready, action(CatalogEventKind.HistoryRestored, restored))
+    dispatched = advance_catalog_session(pending, completion(0, ["test/old"]))
+    accepted = advance_catalog_session(dispatched, completion(1, ["test/previous"]))
+    # -- Assert --
+    assert_eq(dispatched.sent_state.page, 3)
+    assert_eq(accepted.committed.query, "previous")
+    assert_eq(accepted.committed.page, 1)
+    assert_true(accepted.history == CatalogHistory.Keep)
+    return Ok(None)
+
+
+def test_reset_clears_controls_and_stale_timer_cannot_restore_them() -> Result[None, str]:
+    # -- Arrange --
+    mut initial = default_catalog_state()
+    initial.query = "old"
+    initial.category = "encoding"
+    state = start_catalog_session("generation", initial)
+    mut typed = initial
+    typed.query = "new"
+    typing = advance_catalog_session(state, action(CatalogEventKind.QueryChanged, typed))
+    # -- Act --
+    reset = advance_catalog_session(typing, action(CatalogEventKind.Reset, typed))
+    stale = advance_catalog_session(reset, action(CatalogEventKind.Debounced, typed, 1))
+    ready = advance_catalog_session(stale, action(CatalogEventKind.Ready, initial))
+    # -- Assert --
+    assert_eq(ready.sent_state.query, "")
+    assert_eq(ready.sent_state.category, "")
+    assert_eq(ready.sent_state.page, 1)
+    assert_eq(ready.sent_revision, 2)
+    assert_false(ready.debouncing)
+    return Ok(None)
+
+
+def test_foreign_generation_failure_and_disposal_do_not_commit_results() -> Result[None, str]:
+    # -- Arrange --
+    initial = default_catalog_state()
+    ready = advance_catalog_session(start_catalog_session("generation", initial), action(CatalogEventKind.Ready, initial))
+    mut foreign = completion(0, ["test/foreign"])
+    foreign.generation = "another"
+    # -- Act --
+    ignored = advance_catalog_session(ready, foreign)
+    failed = advance_catalog_session(ignored, action(CatalogEventKind.Failed, initial))
+    late = advance_catalog_session(failed, completion(0, ["test/late"]))
+    disposed = advance_catalog_session(ready, action(CatalogEventKind.Dispose, initial))
+    # -- Assert --
+    assert_true(ignored.busy)
+    assert_true(late.phase == CatalogPhase.Unavailable)
+    assert_eq(late.result.ids, [])
+    assert_false(late.dispatch)
+    assert_true(disposed.phase == CatalogPhase.Disposed)
+    assert_false(advance_catalog_session(disposed, completion(0, ["test/late"])).busy)
+    return Ok(None)
+
+
+def test_malformed_result_arithmetic_cannot_replace_fallback() -> Result[None, str]:
+    # -- Arrange --
+    initial = default_catalog_state()
+    ready = advance_catalog_session(start_catalog_session("generation", initial), action(CatalogEventKind.Ready, initial))
+    mut bad = completion(0, ["test/item"])
+    bad.result.total = 2
+    # -- Act --
+    refused = advance_catalog_session(ready, bad)
+    # -- Assert --
+    assert_true(refused.phase == CatalogPhase.Unavailable)
+    assert_eq(refused.result.ids, [])
+    assert_true(refused.history == CatalogHistory.Keep)
+    bad.result = CatalogResult(
+        status=CatalogStatus.Results, total=101, pages=3, page=2,
+        ids=["test/item-" + str(number) for number in range(50)], diagnostic="",
+    )
+    assert_true(advance_catalog_session(ready, bad).phase == CatalogPhase.Unavailable)
+    return Ok(None)
+
+
+def test_invalid_filter_result_is_visible_but_does_not_rewrite_history() -> Result[None, str]:
+    # -- Arrange --
+    mut initial = default_catalog_state()
+    initial.category = "unknown"
+    ready = advance_catalog_session(start_catalog_session("generation", initial), action(CatalogEventKind.Ready, initial))
+    mut invalid = completion(0, [])
+    invalid.result = CatalogResult(status=CatalogStatus.Invalid, total=0, pages=1, page=1, ids=[], diagnostic="Unknown category. Reset filters to browse.")
+    # -- Act --
+    accepted = advance_catalog_session(ready, invalid)
+    # -- Assert --
+    assert_true(accepted.result.status == CatalogStatus.Invalid)
+    assert_eq(accepted.committed.category, "unknown")
+    assert_true(accepted.history == CatalogHistory.Keep)
+    return Ok(None)
+
+
+def test_coalesced_input_preserves_an_uncommitted_explicit_history_push() -> Result[None, str]:
+    # -- Arrange --
+    initial = default_catalog_state()
+    ready = advance_catalog_session(start_catalog_session("generation", initial), action(CatalogEventKind.Ready, initial))
+    mut selection = initial
+    selection.category = "encoding"
+    filtering = advance_catalog_session(ready, action(CatalogEventKind.CategoryChanged, selection))
+    selection.query = "serde"
+    # -- Act --
+    typing = advance_catalog_session(filtering, action(CatalogEventKind.QueryChanged, selection))
+    free = advance_catalog_session(typing, completion(0, ["test/old"]))
+    dispatched = advance_catalog_session(free, action(CatalogEventKind.Debounced, initial, 2))
+    accepted = advance_catalog_session(dispatched, completion(2, ["test/serde"]))
+    # -- Assert --
+    assert_false(free.dispatch)
+    assert_true(accepted.history == CatalogHistory.Push)
+    assert_eq(accepted.committed.query, "serde")
+    assert_eq(accepted.committed.category, "encoding")
+    return Ok(None)

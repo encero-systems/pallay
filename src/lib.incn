@@ -1,5 +1,11 @@
 """Pallay public library surface."""
 
+pub from catalog.records import CatalogSort, CatalogPlatform, CatalogLicenseKind, CatalogLicense, CatalogEntry, CatalogPlan, CatalogState, CatalogStatus, CatalogResult, default_catalog_state, unavailable_catalog_result
+pub from catalog.evaluator import PreparedCatalog, validate_catalog_plan
+pub from catalog.text import catalog_license_identifiers, parse_catalog_page
+pub from catalog.unicode_data import catalog_unicode_identity
+pub from catalog.session import CatalogPhase, CatalogHistory, CatalogEventKind, CatalogEvent, CatalogSession, start_catalog_session, advance_catalog_session
+
 pub from reference.records import ApiReference, ReferenceDeclaration, ReferenceMember
 pub from reference.compiler import compile_api_reference
 pub from reference.presentation import reference_page

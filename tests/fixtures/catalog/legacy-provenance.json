@@ -1,0 +1,16 @@
+{
+  "source": "https://github.com/encero-systems/incan-pub-playground",
+  "commit": "06532051f92975ff44dec98efec1308ef891f43a",
+  "files": [
+    {
+      "path": "assets/site/catalog-model.js",
+      "bytes": 2238,
+      "sha256": "1cf588aaaf79b5758b21524bf801415e306c9e50a90e379fe707143a91290ddb"
+    },
+    {
+      "path": "assets/registry/search.json",
+      "bytes": 676967,
+      "sha256": "9dd7d65ad8b7aa00e12d551105e4256266c5e444fc4937f8d89673b006c2bfdc"
+    }
+  ]
+}

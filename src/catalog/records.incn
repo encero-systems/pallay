@@ -1,0 +1,106 @@
+"""Typed catalog data, choices and outcomes, independent of registry-specific admission."""
+
+
+pub enum CatalogSort:
+    """Name relevance, indexed version count, or presence of an indexed build."""
+
+    Name
+    Versions
+    Builds
+
+
+pub enum CatalogPlatform:
+    """A discovery filter over indexed target strings, not a compatibility promise."""
+
+    All
+    Apple
+    Linux
+    Windows
+    NoneIndexed
+
+
+pub enum CatalogLicenseKind:
+    """Identifier membership and exact expression equality are different operations."""
+
+    All
+    Identifier
+    Expression
+
+
+pub model CatalogLicense:
+    """A typed license choice; All requires an empty value."""
+
+    pub kind: CatalogLicenseKind
+    pub value: str
+
+
+pub model CatalogEntry:
+    """One selected version and its ordinary destination; text remains display data."""
+
+    pub id: str
+    pub route: str
+    pub name: str
+    pub description: str
+    pub keywords: list[str]
+    pub version: str
+    pub versions: int
+    pub license: str
+    pub categories: list[str]
+    pub targets: list[str]
+
+
+pub model CatalogPlan:
+    """Closed discovery policy and admitted data; publication identity is separate."""
+
+    pub entries: list[CatalogEntry]
+    pub categories: list[str]
+    pub license_identifiers: list[str]
+    pub license_expressions: list[str]
+    pub normalization: str
+    pub source_digest: str
+    pub schema: str = "pallay.static-catalog.v1"
+    pub page_size: int = 50
+
+
+pub model CatalogState:
+    """Requested controls; evaluation clamps the page after filtering."""
+
+    pub query: str
+    pub license: CatalogLicense
+    pub category: str
+    pub platform: CatalogPlatform
+    pub sort: CatalogSort
+    pub page: int
+
+
+pub enum CatalogStatus:
+    """An empty result is distinct from an invalid choice or unavailable catalog."""
+
+    Results
+    Empty
+    Invalid
+    Unavailable
+
+
+pub model CatalogResult:
+    """Exact matching counts and ordered admitted IDs for one selected page."""
+
+    pub status: CatalogStatus
+    pub total: int
+    pub pages: int
+    pub page: int
+    pub ids: list[str]
+    pub diagnostic: str
+
+
+pub def default_catalog_state() -> CatalogState:
+    """Start with all admitted entries in name order, on the first page."""
+    return CatalogState(
+        query="", license=CatalogLicense(kind=CatalogLicenseKind.All, value=""),
+        category="", platform=CatalogPlatform.All, sort=CatalogSort.Name, page=1,
+    )
+
+
+pub def unavailable_catalog_result() -> CatalogResult:
+    """Keep failure separate from a measured zero-result query."""
+    return CatalogResult(status=CatalogStatus.Unavailable, total=0, pages=1, page=1, ids=[], diagnostic="Catalog is unavailable. Browse the links below.")

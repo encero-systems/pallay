@@ -1,0 +1,219 @@
+"""Catalog interaction revisions; only the latest accepted evaluation changes results or history."""
+
+from catalog.records import CatalogState, CatalogResult, CatalogStatus, default_catalog_state, unavailable_catalog_result
+
+
+pub enum CatalogPhase:
+    """Preparation and failure leave the ordinary static catalog available."""
+
+    Preparing
+    Ready
+    Unavailable
+    Disposed
+
+
+pub enum CatalogHistory:
+    """One history effect for the accepted transition, never for a stale completion."""
+
+    Keep
+    Replace
+    Push
+
+
+pub enum CatalogEventKind:
+    """Closed authoring actions and worker lifecycle events."""
+
+    QueryChanged
+    Debounced
+    Submit
+    LicenseChanged
+    CategoryChanged
+    PlatformChanged
+    SortChanged
+    PageRequested
+    HistoryRestored
+    Reset
+    Ready
+    Result
+    Failed
+    Dispose
+
+
+pub model CatalogEvent:
+    """Worker and debounce completions bind both generation and dispatched revision."""
+
+    pub kind: CatalogEventKind
+    pub generation: str
+    pub selection: CatalogState
+    pub result: CatalogResult
+    pub revision: int
+
+
+pub model CatalogSession:
+    """Requested/accepted controls and one in-flight request; arm_debounce requests a 120ms timer."""
+
+    pub generation: str
+    pub phase: CatalogPhase
+    pub desired: CatalogState
+    pub committed: CatalogState
+    pub result: CatalogResult
+    pub revision: int
+    pub sent_revision: int
+    pub sent_state: CatalogState
+    pub busy: bool
+    pub pending: bool
+    pub dispatch: bool
+    pub debouncing: bool
+    pub arm_debounce: bool
+    pub history: CatalogHistory
+    pub pending_history: CatalogHistory
+
+
+pub def start_catalog_session(generation: str, initial: CatalogState) -> CatalogSession:
+    """Prepare before evaluating; an empty query still requests all catalog entries."""
+    mut phase = CatalogPhase.Preparing
+    mut pending = true
+    if generation == "":
+        phase = CatalogPhase.Unavailable
+        pending = false
+    return CatalogSession(
+        generation=generation, phase=phase, desired=initial, committed=initial,
+        result=unavailable_catalog_result(), revision=0, sent_revision=-1, sent_state=initial,
+        busy=false, pending=pending, dispatch=false, debouncing=false, arm_debounce=false, history=CatalogHistory.Keep,
+        pending_history=CatalogHistory.Keep,
+    )
+
+
+pub def advance_catalog_session(state: CatalogSession, event: CatalogEvent) -> CatalogSession:
+    """Coalesce actions while busy; stale completion can free a worker but cannot commit state."""
+    mut next = state
+    next.dispatch = false
+    next.arm_debounce = false
+    next.history = CatalogHistory.Keep
+    if state.phase == CatalogPhase.Disposed or event.generation != state.generation:
+        return next
+    if event.kind == CatalogEventKind.Dispose:
+        next.phase = CatalogPhase.Disposed
+        next.busy = false
+        next.pending = false
+        next.debouncing = false
+        return next
+    if state.phase == CatalogPhase.Unavailable:
+        return next
+    if event.kind == CatalogEventKind.Failed:
+        return unavailable_session(next)
+    if event.kind == CatalogEventKind.Ready:
+        if state.phase != CatalogPhase.Preparing:
+            return next
+        next.phase = CatalogPhase.Ready
+    elif event.kind == CatalogEventKind.Debounced:
+        if not state.debouncing or event.revision != state.revision:
+            return next
+        next.debouncing = false
+    elif event.kind == CatalogEventKind.Result:
+        if state.phase != CatalogPhase.Ready or not state.busy or event.revision != state.sent_revision:
+            return next
+        next.busy = false
+        if event.revision == state.revision:
+            if not valid_result_shape(event.result, state.sent_state.page):
+                return unavailable_session(next)
+            next.result = event.result
+            next.committed = state.sent_state
+            next.committed.page = event.result.page
+            if event.result.status != CatalogStatus.Invalid:
+                next.history = state.pending_history
+            next.pending_history = CatalogHistory.Keep
+    else:
+        if state.revision >= 9007199254740991:
+            return unavailable_session(next)
+        next.revision += 1
+        next.pending = true
+        next.debouncing = false
+        next.pending_history = CatalogHistory.Push
+        if event.kind == CatalogEventKind.QueryChanged or event.kind == CatalogEventKind.Submit:
+            next.desired.query = event.selection.query
+            next.desired.page = 1
+            if event.kind == CatalogEventKind.QueryChanged:
+                next.pending_history = CatalogHistory.Replace
+                if state.pending_history == CatalogHistory.Push:
+                    next.pending_history = CatalogHistory.Push
+                next.debouncing = true
+                next.arm_debounce = true
+        elif event.kind == CatalogEventKind.LicenseChanged:
+            next.desired.license = event.selection.license
+            next.desired.page = 1
+        elif event.kind == CatalogEventKind.CategoryChanged:
+            next.desired.category = event.selection.category
+            next.desired.page = 1
+        elif event.kind == CatalogEventKind.PlatformChanged:
+            next.desired.platform = event.selection.platform
+            next.desired.page = 1
+        elif event.kind == CatalogEventKind.SortChanged:
+            next.desired.sort = event.selection.sort
+            next.desired.page = 1
+        elif event.kind == CatalogEventKind.PageRequested:
+            next.desired.page = event.selection.page
+        elif event.kind == CatalogEventKind.HistoryRestored:
+            next.desired = event.selection
+            next.pending_history = CatalogHistory.Keep
+        elif event.kind == CatalogEventKind.Reset:
+            next.desired = default_catalog_state()
+    if next.phase == CatalogPhase.Ready and not next.busy and next.pending and not next.debouncing:
+        next.dispatch = true
+        next.busy = true
+        next.pending = false
+        next.sent_revision = next.revision
+        next.sent_state = next.desired
+    return next
+
+
+def unavailable_session(state: CatalogSession) -> CatalogSession:
+    """Stop dispatch after failure and keep the enhancement from presenting stale results."""
+    mut next = state
+    next.phase = CatalogPhase.Unavailable
+    next.busy = false
+    next.pending = false
+    next.debouncing = false
+    next.arm_debounce = false
+    next.dispatch = false
+    next.history = CatalogHistory.Keep
+    next.pending_history = CatalogHistory.Keep
+    next.result = unavailable_catalog_result()
+    return next
+
+
+def valid_result_shape(result: CatalogResult, requested_page: int) -> bool:
+    """Check result arithmetic; entry admission remains the prepared evaluator's responsibility."""
+    if result.status == CatalogStatus.Invalid:
+        return result.total == 0 and result.pages == 1 and result.page == 1 and len(result.ids) == 0 and result.diagnostic != ""
+    if result.status == CatalogStatus.Unavailable or result.total < 0 or result.total > 9007199254740991:
+        return false
+    mut pages = result.total // 50
+    if result.total % 50 != 0:
+        pages += 1
+    if pages < 1:
+        pages = 1
+    if result.pages != pages or result.page < 1 or result.page > pages:
+        return false
+    mut expected_page = requested_page
+    if expected_page < 1:
+        expected_page = 1
+    if expected_page > pages:
+        expected_page = pages
+    if result.page != expected_page:
+        return false
+    mut visible = result.total - (result.page - 1) * 50
+    if visible > 50:
+        visible = 50
+    if len(result.ids) != visible or result.diagnostic != "":
+        return false
+    if result.total == 0 and result.status != CatalogStatus.Empty:
+        return false
+    if result.total > 0 and result.status != CatalogStatus.Results:
+        return false
+    mut seen: list[str] = []
+    for id in result.ids:
+        if id == "" or id in seen:
+            return false
+        seen.append(id)
+    return true
