@@ -193,11 +193,11 @@ pub from targets.web import WebOutput, lower_web, plan_json, reference_trace
 pub from targets.publication import BuildInput, BuildIdentity, publish_web, digest_text
 
 # Structured document target for existing Incan product surfaces.
-pub from document.tree import DocumentNode, element, content, parse_template, render_tree
+pub from document.tree import DocumentNode, DocumentUrlBase, element, content, parse_template, render_tree
 pub from document.browser import ViewField, ViewEdit, ViewGesture, RemoteView, SplitPane, GraphView, CommandInput, ViewCommand, DetailDock, RowInspector, DocumentPage, document_plan, validate_document, lower_document
 
 # Experimental documentation profile; parser dependencies stay behind this facade.
-pub from markdown.records import MarkdownHeading, MarkdownMetadata, MarkdownFence, MarkdownPage, DocsSource, DocsPage, DocsAsset, DocsConfig, DocsSite, DocsSearchHit
+pub from markdown.records import MarkdownHeading, MarkdownMetadata, MarkdownFence, MarkdownPage, DocsSource, DocsPage, DocsAsset, DocsDownload, DocsConfig, DocsSite, DocsSearchHit
 pub from markdown.compiler import parse_markdown
 pub from markdown.highlight import highlight_code
 pub from markdown.site import load_docs, search_docs, docs_index_json, publish_docs

@@ -1,0 +1,154 @@
+"""Source anchors, structural content and URL origins survive documentation import."""
+from std.testing import assert_eq, assert_false, assert_true
+from pub::pallay import DocumentNode, DocumentUrlBase, content, element, parse_markdown, render_tree
+
+
+def origins(node: DocumentNode, tag: str) -> list[DocumentUrlBase]:
+    """Inspect provenance without depending on parser whitespace-node positions."""
+    mut values: list[DocumentUrlBase] = []
+    if node.tag == tag:
+        values.append(node.url_base)
+    for child in node.children:
+        values.extend(origins(child,tag))
+    return values
+
+
+def test_explicit_heading_ids_preserve_inline_content_and_heading_records() -> Result[None, str]:
+    # -- Arrange --
+    source = "# Guide\n\n## Decorators (`@staticmethod`, **methods**) {#decorators-methods}\n"
+    # -- Act --
+    page = parse_markdown(source,"guide.md")?
+    html = render_tree(page.root)
+    # -- Assert --
+    assert_eq(page.headings[1].id,"decorators-methods")
+    assert_eq(page.headings[1].title,"Decorators (@staticmethod, methods)")
+    assert_true(html.contains('<h2 id="decorators-methods">'))
+    assert_true(html.contains('<code>@staticmethod</code>'))
+    assert_true(html.contains('<strong>methods</strong>'))
+    assert_false(page.text.contains("{#decorators-methods}"))
+    return Ok(None)
+
+
+def test_heading_attributes_inside_code_remain_literal() -> Result[None, str]:
+    # -- Arrange --
+    source = "# Literal `{#example}`\n\n```markdown\n# Sample {#unchanged}\n```"
+    # -- Act --
+    page = parse_markdown(source,"guide.md")?
+    # -- Assert --
+    assert_eq(page.headings[0].title,"Literal {#example}")
+    assert_true(render_tree(page.root).contains("# Sample {#unchanged}"))
+    return Ok(None)
+
+
+def test_explicit_and_automatic_ids_have_one_collision_namespace() -> Result[None, str]:
+    # -- Arrange --
+    source = "# Repeated\n\n## Repeated {#repeated-1}\n\n## Repeated"
+    # -- Act --
+    page = parse_markdown(source,"guide.md")?
+    # -- Assert --
+    assert_eq([heading.id for heading in page.headings],["repeated","repeated-1","repeated-2"])
+    return Ok(None)
+
+
+def test_duplicate_and_unsafe_explicit_ids_are_refused() -> None:
+    # -- Arrange --
+    sources = ["# A {#same}\n## B {#same}","# A {#bad id}","# A {#}","# A {#bad\"id}","# A {#same}\n\n<section id=\"same\"><p>Content</p></section>"]
+    # -- Act & Assert --
+    for source in sources:
+        match parse_markdown(source,"guide.md",{},[],"incan-book"):
+            Err(_) => pass
+            Ok(_) => assert_false(true,"Duplicate or unsafe explicit ID was accepted")
+
+
+def test_structural_sections_retain_content_headings_links_and_image_origins() -> Result[None, str]:
+    # -- Arrange --
+    source = '# Guide\n\n<section id="outcomes" aria-labelledby="outcomes-title"><h2 id="outcomes-title">Build something real</h2><p>Keep <strong>all this text</strong>.</p><a href="../next/">Next</a><img src="../../shared/picture.svg" alt="Picture"></section>\n\n![Markdown picture](../shared/picture.svg)'
+    # -- Act --
+    page = parse_markdown(source,"release/guide.md",{},[],"incan-book")?
+    html = render_tree(page.root)
+    # -- Assert --
+    assert_true(html.contains('<section aria-labelledby="outcomes-title" id="outcomes">'))
+    assert_true(html.contains('<h2 id="outcomes-title">Build something real</h2>'))
+    assert_true(html.contains('<strong>all this text</strong>'))
+    assert_true(page.text.contains("Build something real"))
+    assert_true(page.text.contains("Keep all this text."))
+    assert_eq(page.headings[1].id,"outcomes-title")
+    assert_true(origins(page.root,"section")[0] == DocumentUrlBase.RenderedDirectory)
+    image_origins = origins(page.root,"img")
+    assert_true(image_origins[0] == DocumentUrlBase.RenderedDirectory)
+    assert_true(image_origins[1] == DocumentUrlBase.Source)
+    assert_false(html.contains("url_base"))
+    return Ok(None)
+
+
+def test_nested_markdown_wrappers_keep_markdown_and_raw_html_distinct() -> Result[None, str]:
+    # -- Arrange --
+    source = '<article markdown="1">\n\n# Intro {#intro}\n\n<section id="raw"><p>Raw <em>HTML</em> text.</p></section>\n\n<div markdown="1">\n\n## Nested\n\n**Markdown** paragraph.\n\n![Source image](../image.svg)\n\n```incan\nif left < right:\n    println("</div>")\n```\n\n</div>\n\n</article>'
+    # -- Act --
+    page = parse_markdown(source,"chapter/page.md",{},[],"incan-book")?
+    html = render_tree(page.root)
+    # -- Assert --
+    assert_true(html.contains('<h1 id="intro">Intro</h1>'))
+    assert_true(html.contains('<section id="raw"><p>Raw <em>HTML</em> text.</p></section>'))
+    assert_true(html.contains('<strong>Markdown</strong>'))
+    assert_true(page.text.contains('println("</div>")'))
+    assert_false(html.contains('markdown="1"'))
+    assert_true(origins(page.root,"img")[0] == DocumentUrlBase.Source)
+    return Ok(None)
+
+
+def test_structural_markup_inside_fences_is_never_imported() -> Result[None, str]:
+    # -- Arrange --
+    source = '```html\n<section id="not-an-anchor"><script>bad()</script></section>\n```'
+    # -- Act --
+    page = parse_markdown(source,"guide.md",{},[],"incan-book")?
+    # -- Assert --
+    html = render_tree(page.root)
+    assert_false(html.contains('<section id="not-an-anchor">'))
+    assert_true(page.text.contains('<section id="not-an-anchor">'))
+    assert_eq(len(page.headings),0)
+    return Ok(None)
+
+
+def test_executable_structural_markup_is_refused() -> None:
+    # -- Arrange --
+    sources = ['<section><script>bad()</script></section>','<section onclick="bad()"><p>Text</p></section>','<section><a href="javascript:bad()">Bad</a></section>','<section><iframe src="https://example.test"></iframe></section>']
+    # -- Act & Assert --
+    for source in sources:
+        match parse_markdown(source,"guide.md",{},[],"incan-book"):
+            Err(_) => pass
+            Ok(_) => assert_false(true,"Executable structural markup was accepted")
+
+
+def test_factory_nodes_have_source_origin_without_rendered_metadata() -> None:
+    # -- Arrange --
+    node = element("p",{},[content("Ordinary text")])
+    # -- Act & Assert --
+    assert_true(node.url_base == DocumentUrlBase.Source)
+    assert_true(node.children[0].url_base == DocumentUrlBase.Source)
+    assert_eq(render_tree(node),"<p>Ordinary text</p>")
+
+
+def test_literal_backticks_in_html_do_not_disable_markdown_wrapper_boundaries() -> Result[None, str]:
+    # -- Arrange --
+    source = '<article markdown="1">\n\n<p><code>A literal ` character</code></p>\n\n<div markdown="1">\n\nA literal `</div>` in inline code.\n\n</div>\n\n</article>'
+    # -- Act --
+    page = parse_markdown(source,"guide.md",{},[],"incan-book")?
+    # -- Assert --
+    assert_true(page.text.contains("A literal ` character"))
+    assert_true(render_tree(page.root).contains("<code>&lt;/div&gt;</code>"))
+    return Ok(None)
+
+
+def test_structural_code_preserves_source_text_and_escaped_markup() -> Result[None, str]:
+    # -- Arrange --
+    source = '<section id="example"><h2>Example</h2><pre><code><span class="keyword">def</span> run() -&gt; None:\n    println(&quot;&lt;script&gt;literal&lt;/script&gt;&quot;)</code></pre><p>Run the example.</p></section>'
+    # -- Act --
+    page = parse_markdown(source,"guide.md",{},[],"incan-book")?
+    html = render_tree(page.root)
+    # -- Assert --
+    assert_true(page.text.contains('def run() -> None:\n    println("<script>literal</script>")'))
+    assert_true(page.text.contains("Run the example."))
+    assert_false(html.contains("<script>"))
+    assert_true(html.contains("&lt;script&gt;literal&lt;/script&gt;"))
+    return Ok(None)

@@ -6,12 +6,19 @@ interactive mechanisms must come from declared, registered Pallay components.
 from targets.web import escape
 
 
+pub enum DocumentUrlBase:
+    """Import provenance for local URLs; never serialized as an HTML attribute."""
+    Source
+    RenderedDirectory
+
+
 pub model DocumentNode:
     """One semantic HTML/SVG node with text, attributes and structured children."""
     pub tag: str
     pub text: str = ""
     pub attributes: Dict[str, str] = {}
     pub children: list[DocumentNode] = []
+    pub url_base: DocumentUrlBase = DocumentUrlBase.Source
 
 
 model ParsedAttributes:
@@ -38,7 +45,8 @@ def whitespace(value: str) -> bool:
     return value == " " or value == "\n" or value == "\r" or value == "\t"
 
 
-def void_tag(tag: str) -> bool:
+pub def void_tag(tag: str) -> bool:
+    """Identify childless HTML elements consistently across parsing and serialization."""
     return tag in ["input", "img", "br", "hr", "meta", "link", "col", "wbr"]
 
 
