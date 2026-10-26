@@ -67,11 +67,32 @@ pub def validate_import_element(node: DocumentNode, origin: str, markdown: bool)
     return Ok(None)
 
 
+def entity_candidate(part: str) -> bool:
+    """Recognize bounded reference syntax without decoding ordinary ampersands."""
+    if part.startswith("#"):
+        if len(part) > 1 and part[1] in "0123456789":
+            return true
+        return len(part) > 2 and part[1] in "xX" and part[2] in "0123456789abcdefABCDEF"
+    mut end = 0
+    while end < len(part) and part[end] in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789":
+        end += 1
+    if end > 0 and end < len(part) and part[end] == ";":
+        return true
+    # WHATWG named character references, all 106 names accepted without ';'.
+    # https://html.spec.whatwg.org/entities.json (2026-10-26). Names only, no decoder.
+    legacy = "AElig AMP Aacute Acirc Agrave Aring Atilde Auml COPY Ccedil ETH Eacute Ecirc Egrave Euml GT Iacute Icirc Igrave Iuml LT Ntilde Oacute Ocirc Ograve Oslash Otilde Ouml QUOT REG THORN Uacute Ucirc Ugrave Uuml Yacute aacute acirc acute aelig agrave amp aring atilde auml brvbar ccedil cedil cent copy curren deg divide eacute ecirc egrave eth euml frac12 frac14 frac34 gt iacute icirc iexcl igrave iquest iuml laquo lt macr micro middot nbsp not ntilde oacute ocirc ograve ordf ordm oslash otilde ouml para plusmn pound quot raquo reg sect shy sup1 sup2 sup3 szlig thorn times uacute ucirc ugrave uml uuml yacute yen yuml"
+    for name in legacy.split(" "):
+        if part.startswith(name):
+            return true
+    return false
+
+
 pub def validate_import_entities(source: str, origin: str) -> Result[None, str]:
     """Refuse entity syntax the existing template decoder cannot preserve.
 
-    This is an admission check, not a replacement decoder. Literal ampersands
-    before letters or a hash must be escaped; accepted references stay untouched.
+    This admission check preserves ordinary ampersands and leaves supported
+    references untouched. Legacy reference prefixes are refused in both text
+    and attributes; callers can escape an intended literal prefix with &amp;.
     """
     parts = source.split("&")
     for part in parts[1:]:
@@ -82,6 +103,6 @@ pub def validate_import_entities(source: str, origin: str) -> Result[None, str]:
             if part.startswith(reference):
                 supported = true
                 break
-        if not supported:
-            return Err(origin+": unsupported HTML entity or unescaped ampersand in documentation HTML")
+        if not supported and entity_candidate(part):
+            return Err(origin+": unsupported HTML entity in documentation HTML")
     return Ok(None)

@@ -208,12 +208,38 @@ def test_matched_inline_spans_can_contain_inline_html_across_lines() -> Result[N
 
 def test_unsupported_raw_html_entities_fail_instead_of_changing_text() -> None:
     # -- Arrange --
-    entities = ["&#169;", "&copy;", "&copy", "&bogus;", "&#x3c;"]
+    entities = ["&#169;", "&#169", "&#X3c", "&copy;", "&copy", "&COPY", "&notin", "&nbsp", "&frac12", "&bogus;", "&#x3c;"]
     # -- Act & Assert --
     for entity in entities:
         match parse_markdown('<p>'+entity+'</p>',"guide.md",{},[],"incan-book"):
             Err(error) => assert_true(error.contains("unsupported HTML entity"))
             Ok(_) => assert_false(true,"An unsupported raw entity was silently changed")
+
+
+def test_ordinary_ampersands_survive_in_prose_and_query_attributes() -> Result[None, str]:
+    # -- Arrange --
+    source = '<section><p>R&D and AT&T, A&B, &#topic &unknown</p><a href="https://example.test/?x=1&y=2&z=3">Query</a></section>'
+    wrapper = '<div markdown="1" title="R&D">\n\n<p><a href="https://example.test/?x=1&y=2">AT&T</a></p>\n\n</div>'
+    # -- Act --
+    page = parse_markdown(source,"guide.md",{},[],"incan-book")?
+    nested = parse_markdown(wrapper,"guide.md",{},[],"incan-book")?
+    # -- Assert --
+    assert_true(page.text.contains("R&D and AT&T, A&B, &#topic &unknown"))
+    assert_true(render_tree(page.root).contains('href="https://example.test/?x=1&amp;y=2&amp;z=3"'))
+    assert_true(render_tree(nested.root).contains('title="R&amp;D"'))
+    assert_true(render_tree(nested.root).contains('href="https://example.test/?x=1&amp;y=2"'))
+    assert_true(nested.text.contains("AT&T"))
+    return Ok(None)
+
+
+def test_legacy_entity_prefixes_in_attributes_require_explicit_escaping() -> None:
+    # -- Arrange --
+    sources = ['<p title="&copy">Copyright</p>', '<a href="https://example.test/?x=1&copy=2">Query</a>']
+    # -- Act & Assert --
+    for source in sources:
+        match parse_markdown(source,"guide.md",{},[],"incan-book"):
+            Err(error) => assert_true(error.contains("unsupported HTML entity"))
+            Ok(_) => assert_false(true,"A legacy reference prefix bypassed the bounded HTML policy")
 
 
 def test_supported_entities_and_literal_entity_text_survive() -> Result[None, str]:
