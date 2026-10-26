@@ -2,7 +2,7 @@
 
 from pub::pallay import (
     DocumentPage, StaticSearch, SearchBindings, DocsSite, DocsConfig, docs_search_plan,
-    RemoteView, ViewCommand, GraphView,
+    RemoteView, ViewCommand, GraphView, DetailDock, SplitPane,
     content, element, lower_document, validate_document,
     parse_markdown, MermaidBrowser, RendererAsset,
 )
@@ -97,7 +97,7 @@ def fixture_renderer() -> MermaidBrowser:
             source="unavailable-license",
             route="assets/pallay/LICENSE.mermaid",
             digest="sha256:a21fd31e82ecd3739be615360c117c6a014bab576695e3f46718a2ba3ce516f4",
-            integrity="sha256-oh/THoLs03Ob5hU2DBF8agFLq1dml5+0ZxiiojzlFvQ=",
+            integrity="sha256-oh/THoLs03Ob5hU2DBF8agFLq1dmleP0ZxiiujzlFvQ=",
         ),
         mount="/corpus/",
         includes=[],
@@ -231,3 +231,110 @@ def test_mixed_graph_components_are_explicitly_unsupported() -> None:
     # -- Act & Assert --
     assert_refused(mixed, "GraphView cannot share this document")
     assert len(validate_document(legacy)) == 0
+
+
+def legacy_label_page(kind: str, relation: str) -> DocumentPage:
+    """Exercise structural mutation ownership without depending on selector parsing."""
+    mut page = search_fixture_page()
+    page.body.attributes = {"id": "root"}
+    page.body.children.append(element("div", {"id": "drag"}, []))
+    mut label = element("span", {"id": "label"}, [content("Label")])
+    if kind == "time":
+        label.tag = "time"
+        label.attributes["DATA-UNIX"] = "0"
+    if kind == "pane":
+        label.attributes["DATA-COLLAPSE"] = "first"
+    mut target = "label"
+    if relation == "ancestor":
+        label.children = [page.body.children[0]]
+        page.body.children[0] = label
+    elif relation == "same":
+        label.attributes["id"] = "status"
+        page.body.children[0].children[1] = label
+        target = "status"
+    elif relation == "descendant":
+        page.body.children[0].children[1].children = [label]
+    else:
+        page.body.children.append(label)
+    if kind == "dock":
+        page.docks = [DetailDock(selector="#root", handle="#drag", toggle="#" + target)]
+    if kind == "pane":
+        page.views = [RemoteView(id="remote", selector="#root", target="#remote", endpoint="/api/view")]
+        page.panes = [SplitPane(view="remote", selector="#root", separator="#drag", collapse_attribute="data-collapse", first="first", second="second")]
+    return page
+
+
+def test_implicit_time_localization_cannot_own_component_content() -> Result[None, str]:
+    # -- Arrange --
+    relations = ["ancestor", "same", "descendant"]
+    # -- Act & Assert --
+    for relation in relations:
+        assert_refused(legacy_label_page("time", relation), "overlaps content mutation: time[data-unix]")
+    safe = legacy_label_page("time", "disjoint")
+    assert len(validate_document(safe)) == 0
+    html = lower_document(safe)?
+    assert html.contains('"protectedBindings":["query","results","status","count"]')
+    mut legacy = legacy_label_page("time", "ancestor")
+    legacy.searches = []
+    assert len(validate_document(legacy)) == 0
+    return Ok(None)
+
+
+def test_dock_labels_require_disjoint_unique_literal_targets() -> None:
+    # -- Arrange --
+    relations = ["ancestor", "same", "descendant"]
+    # -- Act & Assert --
+    for relation in relations:
+        page = legacy_label_page("dock", relation)
+        assert len(validate_document(page)) > 0
+        match lower_document(page):
+            Err(_) => pass
+            Ok(_) => assert false, "Dock label must not replace component content"
+    assert len(validate_document(legacy_label_page("dock", "disjoint"))) == 0
+    for selector in [".label", "#missing", "#label span"]:
+        mut unsupported = legacy_label_page("dock", "disjoint")
+        unsupported.docks[0].toggle = selector
+        assert_refused(unsupported, "unique literal #id replacement target")
+    mut duplicate = legacy_label_page("dock", "disjoint")
+    duplicate.body.children.append(element("span", {"id": "label"}, []))
+    assert_refused(duplicate, "unique literal #id replacement target")
+    mut legacy = legacy_label_page("dock", "ancestor")
+    legacy.searches = []
+    assert len(validate_document(legacy)) == 0
+
+
+def test_split_pane_labels_check_every_matching_attribute_node() -> None:
+    # -- Arrange --
+    relations = ["ancestor", "same", "descendant"]
+    # -- Act & Assert --
+    for relation in relations:
+        assert_refused(legacy_label_page("pane", relation), "overlaps content mutation: [data-collapse]")
+    assert len(validate_document(legacy_label_page("pane", "disjoint"))) == 0
+    mut multiple = legacy_label_page("pane", "disjoint")
+    multiple.body.children[0].attributes["data-collapse"] = "second"
+    assert_refused(multiple, "overlaps content mutation")
+    for attribute in ["", "data-", "data-collapse], #status, [data-other", "DATA-COLLAPSE", "class"]:
+        mut unsupported = legacy_label_page("pane", "disjoint")
+        unsupported.panes[0].collapse_attribute = attribute
+        assert_refused(unsupported, "literal data attribute")
+    mut legacy = legacy_label_page("pane", "ancestor")
+    legacy.searches = []
+    assert len(validate_document(legacy)) == 0
+
+
+def test_legacy_label_mutations_cannot_wrap_diagram_content() -> Result[None, str]:
+    # -- Arrange --
+    renderer = fixture_renderer()
+    diagram = parse_markdown("```mermaid\nflowchart TD\n A --> B\n```", "guide.md", {}, [], "", Some(renderer))?
+    # -- Act & Assert --
+    for kind in ["time", "pane", "dock"]:
+        mut page = legacy_label_page(kind, "ancestor")
+        page.searches = []
+        page.body.children[0].children = [diagram.root]
+        page.diagrams = diagram.diagrams
+        page.mermaid = Some(renderer)
+        assert len(validate_document(page)) > 0
+        match lower_document(page):
+            Err(_) => pass
+            Ok(_) => assert false, "Legacy label cannot replace diagram source"
+    return Ok(None)

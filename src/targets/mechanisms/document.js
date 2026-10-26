@@ -4,8 +4,34 @@
   const plan = JSON.parse(document.getElementById('pallay-document-plan').textContent);
   if (plan.schema !== 'pallay.document-plan.v1') throw Error('Unsupported document plan');
   const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  // Ownership is declared by the Incan plan; this target only resolves actual DOM roots.
+  const protectedNodes=(plan.protectedBindings||[]).map(id=>{
+    const matches=Array.from(document.querySelectorAll('[id]')).filter(node=>node.id===id);
+    if(matches.length!==1)throw Error('Missing or duplicate protected component binding: '+id);
+    return matches[0];
+  });
+  function guardMutation(root){
+    if(root&&protectedNodes.some(node=>root===node||root.contains(node)||node.contains(root)))throw Error('Refusing overlapping component mutation');
+  }
+  function checkPane(spec,root){
+    root.querySelectorAll('['+spec.attribute+']').forEach(guardMutation);
+  }
+  // Fail before mounting any mechanism, including implicit timestamp localization.
+  if(protectedNodes.length){
+    if(plan.graphs.length)throw Error('Graph mutation roots are not supported with protected components');
+    document.querySelectorAll('time[data-unix]').forEach(guardMutation);
+    for(const spec of plan.views){
+      const root=document.querySelector(spec.selector);if(!root)continue;
+      guardMutation(spec.target?root.querySelector(spec.target):root);
+      if(spec.notice)guardMutation(document.querySelector(spec.notice));
+      for(const pane of plan.panes.filter(p=>p.view===spec.id))checkPane(pane,root);
+    }
+    for(const spec of plan.commands)if(spec.output)guardMutation(document.querySelector(spec.output));
+    for(const spec of plan.docks){const root=document.querySelector(spec.selector);if(root)guardMutation(root.querySelector(spec.toggle));}
+  }
   function localize(root) {
     root.querySelectorAll('time[data-unix]').forEach(el => {
+      guardMutation(el);
       const date = new Date(Number(el.dataset.unix) * 1000);
       if (!Number.isFinite(date.valueOf())) return;
       el.dateTime = date.toISOString(); el.title = date.toISOString();
@@ -44,15 +70,16 @@
     const installed = () => {localize(root);for(const pane of plan.panes.filter(p=>p.view===spec.id))mountPane(pane,root);document.dispatchEvent(new CustomEvent('pallay:fragment',{detail:{id:spec.id}}));};
     async function refresh(){
       const current=++revision, notice=spec.notice?document.querySelector(spec.notice):null;
+      guardMutation(target);guardMutation(notice);
       persist();root.setAttribute('aria-busy','true');
       if(notice)notice.textContent='Refreshing engine records…';
       try{
         const params=new URLSearchParams(spec.parameters.map(key=>[key,state[key]]));
         const response=await fetch(spec.endpoint+'?'+params);if(!response.ok)throw Error('View unavailable ('+response.status+')');
         const html=await response.text();if(current!==revision)return;
-        const restore=retain(target);target.innerHTML=html;installed();restore();root.removeAttribute('aria-busy');
-        if(notice)notice.textContent='Engine records · refreshed '+new Date().toLocaleTimeString('en-US',{hour12:false});
-      }catch(error){if(current!==revision)return;root.removeAttribute('aria-busy');if(notice)notice.textContent='Recorded snapshot · live refresh unavailable. '+error.message;else{root.setAttribute('data-pallay-error',error.message);}}
+        guardMutation(target);guardMutation(notice);const restore=retain(target);target.innerHTML=html;installed();restore();root.removeAttribute('aria-busy');
+        if(notice){guardMutation(notice);notice.textContent='Engine records · refreshed '+new Date().toLocaleTimeString('en-US',{hour12:false});}
+      }catch(error){if(current!==revision)return;root.removeAttribute('aria-busy');if(notice){guardMutation(notice);notice.textContent='Recorded snapshot · live refresh unavailable. '+error.message;}else{root.setAttribute('data-pallay-error',error.message);}}
     }
     for(const event of new Set(spec.gestures.map(g=>g.event)))(event==='keydown'?document:root).addEventListener(event,e=>{
       for(const binding of spec.gestures.filter(g=>g.event===event)){
@@ -80,6 +107,7 @@
     }
     const state=paneStates.get(spec.view), selector='['+spec.attribute+']';
     function render(notify=true){
+      checkPane(spec,root);
       const first=state.collapsed===spec.first?(spec.collapsedFirst+'px'):state.collapsed===spec.second?'minmax(100px,1fr)':`minmax(${spec.firstMin}px,${state.split}fr)`;
       const second=state.collapsed===spec.second?'42px':state.collapsed===spec.first?'minmax(150px,1fr)':`minmax(${spec.secondMin}px,${100-state.split}fr)`;
       stack.style.gridTemplateRows=spec.prefix+first+' 8px '+second;stack.dataset.collapsed=state.collapsed;
@@ -120,15 +148,16 @@
       params.set(input.name,value);
     }
     const output=spec.output?document.querySelector(spec.output):null;
+    guardMutation(output);
     button.disabled=true;if(output){output.hidden=false;output.textContent='Working…';}
-    try{const response=await fetch(spec.endpoint+'?'+params,{method:'POST'});if(!response.ok)throw Error('Command unavailable ('+response.status+')');const result=await response.json();if(output)output.textContent=result.output||(result.ok?'Completed':'Failed');if(result.ok){if(spec.completedEvent)document.dispatchEvent(new CustomEvent(spec.completedEvent,{detail:{arguments:Object.fromEntries(params)}}));if(spec.reload)location.reload();}}
-    catch(error){if(output)output.textContent=error.message;else button.setAttribute('title',error.message);}
+    try{const response=await fetch(spec.endpoint+'?'+params,{method:'POST'});if(!response.ok)throw Error('Command unavailable ('+response.status+')');const result=await response.json();guardMutation(output);if(output)output.textContent=result.output||(result.ok?'Completed':'Failed');if(result.ok){if(spec.completedEvent)document.dispatchEvent(new CustomEvent(spec.completedEvent,{detail:{arguments:Object.fromEntries(params)}}));if(spec.reload)location.reload();}}
+    catch(error){if(output){guardMutation(output);output.textContent=error.message;}else button.setAttribute('title',error.message);}
     finally{button.disabled=false;}
   });
   for(const spec of plan.docks){
     const root=document.querySelector(spec.selector),handle=root?.querySelector(spec.handle),toggle=root?.querySelector(spec.toggle);if(!handle||!toggle)continue;
     let width=spec.initial,dragging=false;if(spec.storage)try{const saved=Number(sessionStorage.getItem(spec.storage));if(saved>=290&&saved<=root.clientWidth*.75)width=saved;}catch{}
-    const render=()=>{root.style.gridTemplateColumns=`minmax(0,1fr) ${width}px`;toggle.textContent=width>spec.initial?'Narrow dock':'Expand dock';handle.setAttribute('aria-valuenow',String(Math.round(width)));if(spec.storage)try{sessionStorage.setItem(spec.storage,String(width));}catch{}window.dispatchEvent(new Event('resize'));};
+    const render=()=>{guardMutation(toggle);root.style.gridTemplateColumns=`minmax(0,1fr) ${width}px`;toggle.textContent=width>spec.initial?'Narrow dock':'Expand dock';handle.setAttribute('aria-valuenow',String(Math.round(width)));if(spec.storage)try{sessionStorage.setItem(spec.storage,String(width));}catch{}window.dispatchEvent(new Event('resize'));};
     if(width!==spec.initial&&root.clientWidth>650)render();
     toggle.addEventListener('click',()=>{width=width>spec.initial?spec.initial:Math.max(spec.initial,root.clientWidth*.55);render();});
     handle.addEventListener('pointerdown',e=>{dragging=true;handle.setPointerCapture(e.pointerId);e.preventDefault();});

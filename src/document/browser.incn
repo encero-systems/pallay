@@ -177,7 +177,7 @@ pub def document_plan(page: DocumentPage) -> str:
     commands = [JsonValue.object({"selector": JsonValue.str(command.selector), "endpoint": JsonValue.str(command.endpoint), "inputs": JsonValue.array([JsonValue.object({"name": JsonValue.str(input.name), "source": JsonValue.str(input.source), "value": JsonValue.str(input.value)}) for input in command.inputs]), "output": JsonValue.str(command.output), "completedEvent": JsonValue.str(command.completed_event), "reload": JsonValue.bool(command.reload)}) for command in page.commands]
     docks = [JsonValue.object({"selector": JsonValue.str(dock.selector), "handle": JsonValue.str(dock.handle), "toggle": JsonValue.str(dock.toggle), "initial": JsonValue.int(dock.initial), "storage": JsonValue.str(dock.storage)}) for dock in page.docks]
     inspectors = [JsonValue.object({"id": JsonValue.str(item.id), "selector": JsonValue.str(item.selector), "rows": JsonValue.str(item.rows), "panels": JsonValue.str(item.panels), "keyAttribute": JsonValue.str(item.key_attribute), "panelAttribute": JsonValue.str(item.panel_attribute), "initial": JsonValue.str(item.initial), "hash": JsonValue.str(item.hash_key), "clearSelector": JsonValue.str(item.clear_selector), "previewHover": JsonValue.bool(item.preview_hover), "previewFocus": JsonValue.bool(item.preview_focus), "selectedClass": JsonValue.str(item.selected_class), "previewClass": JsonValue.str(item.preview_class)}) for item in page.inspectors]
-    document = JsonValue.object({"schema": JsonValue.str("pallay.document-plan.v1"), "views": JsonValue.array(views), "panes": JsonValue.array(panes), "graphs": JsonValue.array(graphs), "commands": JsonValue.array(commands), "docks": JsonValue.array(docks), "inspectors": JsonValue.array(inspectors)})
+    document = JsonValue.object({"schema": JsonValue.str("pallay.document-plan.v1"), "protectedBindings": JsonValue.array([JsonValue.str(identity) for identity in component_binding_ids(page)]), "views": JsonValue.array(views), "panes": JsonValue.array(panes), "graphs": JsonValue.array(graphs), "commands": JsonValue.array(commands), "docks": JsonValue.array(docks), "inspectors": JsonValue.array(inspectors)})
     match document.to_json():
         Ok(encoded) => return encoded
         Err(error) =>
@@ -202,8 +202,50 @@ def literal_selector_id(selector: str) -> str:
     return identity
 
 
+def component_binding_ids(page: DocumentPage) -> list[str]:
+    """Declare the subtree owners protected from legacy content replacement."""
+    mut identities = [diagram.id for diagram in page.diagrams]
+    for search in page.searches:
+        identities.extend([search.bindings.input, search.bindings.results, search.bindings.status, search.bindings.count])
+    return identities
+
+
+def has_html_attribute(node: DocumentNode, attribute: str) -> bool:
+    """Match the case-insensitive HTML attribute names used by browser selectors."""
+    for name in node.attributes.keys():
+        if name.lower() == attribute:
+            return true
+    return false
+
+
+def attribute_mutation_errors(node: DocumentNode, component_ids: list[str], attribute: str, tag: str = "", inside_component: bool = false, inside_mutation: bool = false) -> list[str]:
+    """Reject equal, enclosing and enclosed mutation roots, including anonymous wrappers."""
+    mut component = inside_component
+    if node.attributes.get("id").unwrap_or("") in component_ids:
+        component = true
+    mut mutation = inside_mutation
+    if has_html_attribute(node, attribute) and (tag == "" or node.tag == tag):
+        mutation = true
+    if component and mutation:
+        return ["Component subtree overlaps content mutation: " + tag + "[" + attribute + "]"]
+    mut errors: list[str] = []
+    for child in node.children:
+        errors.extend(attribute_mutation_errors(child, component_ids, attribute, tag, component, mutation))
+    return errors
+
+
+def literal_data_attribute(value: str) -> bool:
+    """Accept one literal data attribute, never an interpolated CSS selector expression."""
+    if not value.startswith("data-") or len(value) <= 5:
+        return false
+    for character in value:
+        if character not in "abcdefghijklmnopqrstuvwxyz0123456789_-":
+            return false
+    return true
+
+
 def replacement_binding_errors(page: DocumentPage, component_ids: list[str]) -> list[str]:
-    """Protect new components from directly declared destructive legacy ID targets."""
+    """Account for every document-runtime child-content mutation in mixed pages."""
     if len(component_ids) == 0:
         return []
     mut selectors: list[str] = []
@@ -217,7 +259,15 @@ def replacement_binding_errors(page: DocumentPage, component_ids: list[str]) -> 
     for command in page.commands:
         if command.output != "":
             selectors.append(command.output)
-    mut errors: list[str] = []
+    for dock in page.docks:
+        selectors.append(dock.toggle)
+    mut errors = attribute_mutation_errors(page.body, component_ids, "data-unix", "time")
+    for pane in page.panes:
+        if not literal_data_attribute(pane.collapse_attribute):
+            errors.append("Mixed components require a literal data attribute for pane labels")
+        else:
+            # Conservatively cover every matching node; arbitrary view-root CSS is not interpreted.
+            errors.extend(attribute_mutation_errors(page.body, component_ids, pane.collapse_attribute))
     if len(page.graphs) > 0:
         errors.append("GraphView cannot share this document with search or Mermaid until its replacement roots are explicit")
     for selector in selectors:
