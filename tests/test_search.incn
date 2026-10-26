@@ -92,7 +92,7 @@ def fixture_plan(value: JsonValue) -> Result[SearchPlan, str]:
 def test_shared_native_browser_fixtures() -> Result[None, str]:
     """Native evaluation must match the exact expected fixtures used by the browser tests."""
     # -- Arrange --
-    source = Path("tests/fixtures/search/parity.json").read_text().map_err((error) => error.message())?
+    source = Path("tests/fixtures/search/parity.json").read_text("utf-8", "strict").map_err((error) => error.message())?
     cases = JsonValue.parse(source).map_err((error) => error.message())?.expect_array().map_err(
         (error) => error.message(),
     )?
