@@ -26,11 +26,11 @@ def reject_publication(file_paths: list[str], asset_routes: list[str]) -> Result
     sources: list[DocsSource] = []
     pages: list[DocsPage] = []
     assets = [DocsAsset(source="asset.bin", route=route, data=data) for route in asset_routes]
-    site = DocsSite(config=DocsConfig(name="Safety", root=str(root), sources=sources), pages=pages, assets=assets)
+    site = DocsSite(config=DocsConfig(name="Safety", root=root.0, sources=sources), pages=pages, assets=assets)
     files = [GeneratedFile(path=path, content="generated") for path in file_paths]
     output = root.joinpath("output")
     identity = BuildIdentity(compiler="fixture", builder="publication-safety", inputs=[])
-    result = publish_docs(site, str(output), identity, files)
+    result = publish_docs(site, output.0, identity, files)
     match result:
         Ok(_) => assert_false(true, "Unsafe publication unexpectedly succeeded")
         Err(error) => assert_true(error.contains("publication output"), error)
@@ -99,7 +99,7 @@ def test_valid_nested_publication_matches_its_receipt() -> Result[None, str]:
     sources: list[DocsSource] = []
     pages: list[DocsPage] = []
     site = DocsSite(
-        config=DocsConfig(name="Safety", root=str(root), sources=sources),
+        config=DocsConfig(name="Safety", root=root.0, sources=sources),
         pages=pages,
         assets=[DocsAsset(source="asset.txt", route="assets/nested/asset.txt", data=data)],
     )
@@ -110,7 +110,7 @@ def test_valid_nested_publication_matches_its_receipt() -> Result[None, str]:
     identity = BuildIdentity(compiler="fixture", builder="publication-safety", inputs=[])
     output = root.joinpath("output")
     # -- Act --
-    publication = publish_docs(site, str(output), identity, files)?
+    publication = publish_docs(site, output.0, identity, files)?
     receipt = output.joinpath("receipt.json").read_text("utf-8", "strict").map_err((error) => error.message())?
     # -- Assert --
     for file in files:
@@ -143,14 +143,14 @@ def test_rejection_preserves_an_existing_output_directory() -> Result[None, str]
         .map_err((error) => error.message())?
     sources: list[DocsSource] = []
     pages: list[DocsPage] = []
-    site = DocsSite(config=DocsConfig(name="Safety", root=str(output), sources=sources), pages=pages)
+    site = DocsSite(config=DocsConfig(name="Safety", root=output.0, sources=sources), pages=pages)
     files = [GeneratedFile(path="index.html", content="replacement"), GeneratedFile(
         path="receipt.json",
         content="forged receipt",
     )]
     identity = BuildIdentity(compiler="fixture", builder="publication-safety", inputs=[])
     # -- Act --
-    result = publish_docs(site, str(output), identity, files)
+    result = publish_docs(site, output.0, identity, files)
     # -- Assert --
     match result:
         Ok(_) => assert_false(true, "Reserved receipt output unexpectedly succeeded")
@@ -216,7 +216,7 @@ def test_distinct_unicode_nested_paths_keep_their_spelling() -> Result[None, str
     pages: list[DocsPage] = []
     asset_route = "café/画像.bin"
     site = DocsSite(
-        config=DocsConfig(name="Unicode", root=str(root), sources=sources),
+        config=DocsConfig(name="Unicode", root=root.0, sources=sources),
         pages=pages,
         assets=[DocsAsset(source="asset.txt", route=asset_route, data=data)],
     )
@@ -230,7 +230,7 @@ def test_distinct_unicode_nested_paths_keep_their_spelling() -> Result[None, str
     identity = BuildIdentity(compiler="fixture", builder="publication-safety", inputs=[])
     output = root.joinpath("output")
     # -- Act --
-    publish_docs(site, str(output), identity, files)?
+    publish_docs(site, output.0, identity, files)?
     receipt = output.joinpath("receipt.json").read_text("utf-8", "strict").map_err((error) => error.message())?
     # -- Assert --
     for file in files:
