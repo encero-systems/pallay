@@ -1,0 +1,56 @@
+"""Verify the higher-level authoring boundary against checked Weave."""
+
+from std.testing import assert_eq
+from weave.authoring import NarrativeStep, NarrativeReveal, narrative, compose, authored_experience
+from weave.contracts import text_node, Value
+from weave.compiler import validate, initial_state, reduce
+
+def test_narrative_bounds_and_independent_composition() -> Result[None, str]:
+    # -- Arrange --
+    first = narrative("first", [
+        NarrativeStep(id="start", content=[text_node("first-start", "Start")]),
+        NarrativeStep(id="end", content=[text_node("first-end", "End")]),
+    ])?
+    second = narrative("second", [NarrativeStep(id="only", content=[text_node("second-only", "Only")])])?
+    app = authored_experience("fixture", "Fixture", compose("root", [first, second]))
+    # -- Act --
+    before = initial_state(app)
+    advanced = reduce(app, before, "first-next", Value())
+    bounded = reduce(app, advanced.state, "first-next", Value())
+    reset = reduce(app, bounded.state, "first-reset", Value())
+    # -- Assert --
+    assert_eq(len(validate(app)), 0)
+    assert advanced.applied
+    assert bounded.applied
+    assert_eq(bounded.state["first-point"].number_value, 1)
+    assert_eq(bounded.state["second-point"].number_value, 0)
+    assert_eq(reset.state["first-point"].number_value, 0)
+    return Ok(None)
+
+def test_invalid_narrative_refuses() -> None:
+    # -- Arrange --
+    step = NarrativeStep(id="one", content=[text_node("content", "Content")])
+    # -- Act & Assert --
+    match narrative("empty", []):
+        Ok(_) => assert false, "Empty narrative accepted"
+        Err(_) => pass
+    match narrative("duplicate", [step, step]):
+        Ok(_) => assert false, "Duplicate step accepted"
+        Err(_) => pass
+    match narrative("unknown", [step], reveals=[NarrativeReveal(step="missing", node=text_node("reveal", "Reveal"))]):
+        Ok(_) => assert false, "Unknown reveal anchor accepted"
+        Err(_) => pass
+
+def test_static_has_no_runtime_contract() -> Result[None, str]:
+    # -- Arrange --
+    fragment = narrative("static", [NarrativeStep(id="one", content=[text_node("content", "Content")])],
+        interactive=false, reveals=[NarrativeReveal(step="one", node=text_node("reveal", "Reveal"))])?
+    # -- Act --
+    app = authored_experience("static", "Static", fragment)
+    # -- Assert --
+    assert_eq(len(validate(app)), 0)
+    assert_eq(len(app.fields), 0)
+    assert_eq(len(app.transitions), 0)
+    assert_eq(len(app.events), 0)
+    assert_eq(len(app.presentations), 0)
+    return Ok(None)
