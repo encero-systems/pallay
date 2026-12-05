@@ -224,3 +224,6 @@ pub from markdown.mermaid import admit_mermaid_browser, diagram_transition, merm
 
 pub from markdown.components import MarkdownComponent
 pub from document.table import TableFilter, table_filter, filter_table, disclosure_table, disclosure_button
+
+# Experimental higher-level authoring components.
+pub from weave.authoring import Fragment, NarrativeStep, NarrativeReveal, content_fragment, compose, authored_experience, narrative
