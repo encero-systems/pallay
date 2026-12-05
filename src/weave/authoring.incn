@@ -1,0 +1,125 @@
+"""Experimental authoring components lowering to the existing checked Weave model."""
+
+from weave.contracts import (
+    SurfaceNode, NodeKind, Experience, StateField, Value, ValueKind,
+    Transition, Mutation, Presentation, PresentationKind, EventBinding,
+    Expression, group, button, text_node, experience, literal, state,
+    equal, choose, add, activate,
+)
+
+pub model Fragment:
+    """Composable surface with its local projection declarations."""
+    pub surface: SurfaceNode
+    pub fields: list[StateField] = []
+    pub transitions: list[Transition] = []
+    pub presentations: list[Presentation] = []
+    pub events: list[EventBinding] = []
+
+pub model NarrativeStep:
+    """A stable teaching or explanation point and its authored content."""
+    pub id: str
+    pub content: list[SurfaceNode]
+
+pub model NarrativeReveal:
+    """A visual element revealed from the named step onward."""
+    pub step: str
+    pub node: SurfaceNode
+
+pub def content_fragment(node: SurfaceNode) -> Fragment:
+    """Lift static content into the composition API."""
+    return Fragment(surface=node)
+
+pub def compose(id: str, parts: list[Fragment], appearance: str = "") -> Fragment:
+    """Compose independent fragments; Weave validates conflicting identities."""
+    mut children: list[SurfaceNode] = []
+    mut fields: list[StateField] = []
+    mut transitions: list[Transition] = []
+    mut presentations: list[Presentation] = []
+    mut events: list[EventBinding] = []
+    for part in parts:
+        children.append(part.surface)
+        for field in part.fields:
+            fields.append(field)
+        for transition in part.transitions:
+            transitions.append(transition)
+        for binding in part.presentations:
+            presentations.append(binding)
+        for event in part.events:
+            events.append(event)
+    return Fragment(surface=group(id, children, appearance), fields=fields,
+        transitions=transitions, presentations=presentations, events=events)
+
+pub def authored_experience(name: str, title: str, body: Fragment, stylesheet: str = "") -> Experience:
+    """Lower one composed authoring fragment into the canonical Weave contract."""
+    return experience(name, title, body.surface, body.fields, body.transitions,
+        body.presentations, body.events, stylesheet)
+
+def at(field: str, index: int) -> Expression:
+    """Check a local narrative position."""
+    return equal(state(field), literal(Value.number(index)))
+
+def revealed(field: str, first: int, count: int) -> Expression:
+    """Build a bounded inclusive reveal over the supported expression vocabulary."""
+    mut value = literal(Value.flag(false))
+    for index in range(first, count):
+        value = choose(at(field, index), literal(Value.flag(true)), value)
+    return value
+
+pub def narrative(id: str, steps: list[NarrativeStep], interactive: bool = true, reveals: list[NarrativeReveal] = []) -> Result[Fragment, str]:
+    """Derive progression, controls and synchronized reveals from named steps.
+
+    Static projection retains every step and reveal without runtime bindings.
+    Empty or duplicate step IDs and unknown reveal anchors are refused.
+    """
+    if id == "" or len(steps) == 0:
+        return Err("Narrative requires an identity and at least one step")
+    mut names: list[str] = []
+    mut children: list[SurfaceNode] = []
+    mut presentations: list[Presentation] = []
+    field = id + "-point"
+    count = len(steps)
+    last = count - 1
+    for index in range(count):
+        step = steps[index]
+        if step.id == "" or step.id in names:
+            return Err("Duplicate or empty narrative step: " + step.id)
+        names.append(step.id)
+        key = id + "-step-" + step.id
+        children.append(group(key, step.content))
+        if interactive:
+            presentations.append(Presentation(node=key, kind=PresentationKind.Visible, value=at(field, index)))
+    mut visuals: list[SurfaceNode] = []
+    for reveal in reveals:
+        mut anchor = -1
+        for index in range(count):
+            if names[index] == reveal.step:
+                anchor = index
+        if anchor == -1:
+            return Err("Unknown narrative reveal anchor: " + reveal.step)
+        visuals.append(reveal.node)
+        if interactive:
+            presentations.append(Presentation(node=reveal.node.id, kind=PresentationKind.Visible,
+                value=revealed(field, anchor, count)))
+    if len(visuals) > 0:
+        children.append(group(id + "-visuals", visuals, "narrative-visuals"))
+    if not interactive:
+        return Ok(content_fragment(group(id + "-narrative", children)))
+    mut position = literal(Value.text(""))
+    for index in range(count):
+        position = choose(at(field, index), literal(Value.text(str(index + 1) + " / " + str(count))), position)
+    children.append(group(id + "-controls", [
+        button(id + "-previous", "Previous point"), text_node(id + "-position", "1 / " + str(count)),
+        button(id + "-next", "Next point"), button(id + "-reset", "Replay"),
+    ], "controls"))
+    presentations.append(Presentation(node=id + "-position", kind=PresentationKind.Content, value=position))
+    presentations.append(Presentation(node=id + "-previous", kind=PresentationKind.Disabled, value=at(field, 0)))
+    presentations.append(Presentation(node=id + "-next", kind=PresentationKind.Disabled, value=at(field, last)))
+    return Ok(Fragment(surface=group(id + "-narrative", children),
+        fields=[StateField(name=field, kind=ValueKind.Number, initial=Value.number(0))],
+        transitions=[
+            Transition(name=id + "-next", mutations=[Mutation(state=field, value=choose(at(field, last), state(field), add(state(field), literal(Value.number(1))))]),
+            Transition(name=id + "-previous", mutations=[Mutation(state=field, value=choose(at(field, 0), state(field), add(state(field), literal(Value.number(-1))))]),
+            Transition(name=id + "-reset", mutations=[Mutation(state=field, value=literal(Value.number(0)))]),
+        ], presentations=presentations, events=[
+            activate(id + "-previous", id + "-previous"), activate(id + "-next", id + "-next"), activate(id + "-reset", id + "-reset"),
+        ]))
