@@ -1,0 +1,30 @@
+#!/bin/bash
+# Add the experimental public Motion API to an isolated dev.17 document profile.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+base=${1:?dev.17 profile}
+dest=${2:?new directory}
+test ! -e "$dest"
+test -f "$base/src/document/projection.incn"
+mkdir -p "$dest"
+cp -R "$base/src" "$base/loaf.toml" "$base/LICENSE" "$dest/"
+mkdir -p "$dest/src/weave/motion"
+cp "$root/src/weave/motion/"{score,assets,geometry,comic,scroll}.incn "$dest/src/weave/motion/"
+cp "$root/src/targets/"{motion_web,motion_document,scroll_web}.incn "$dest/src/targets/"
+cat >> "$dest/src/lib.incn" <<'FACADE'
+
+pub from weave.motion.score import Scene, Score, Pose, Motion, Span, tween, linear, swing, together, sequence, wait
+pub from weave.motion.assets import MotionAsset, MotionMount, MotionPart, MotionBinding, MotionResource, MotionProperty, Signal, drive, relative_to, reaction, motion_slot
+pub from weave.motion.geometry import Drawing, Point, Field, number, Distance, Angle, Duration, Percent, px, degrees, ms, percent
+pub from weave.motion.comic import Handle, Reel, read_motion_take
+pub from targets.motion_document import lower_motion_web
+pub from weave.motion.scroll import ScrollTransition, on_scroll
+FACADE
+# Only this isolated profile admits these four additional static SVG elements.
+sed -i '' 's/"clipPath", "linearGradient"/"clipPath", "radialGradient", "image", "use", "pattern", "linearGradient"/' "$dest/src/document/tree.incn"
+dest=$(cd "$dest" && pwd)
+(
+  cd "$root/tools/player"
+  "$INCAN_HOME/bin/oven" build src/main.incn "$dest/../player-bin" --locked
+  PALLAY_PLAYER=managed OUT="$dest" "$dest/../player-bin/player"
+)

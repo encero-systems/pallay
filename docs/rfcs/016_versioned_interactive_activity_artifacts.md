@@ -4,7 +4,7 @@
 - **Created:** 2026-08-13
 - **Author(s):** Danny Meijer
 - **Related:** Pallay RFC 000, Pallay RFC 003, Pallay RFC 014, Pallay RFC 015
-- **Issue:** https://github.com/encero-systems/pallay/issues/2
+- **Issue:** -
 - **RFC PR:** -
 - **Parent issue:** -
 - **Written against:** Incan v0.5 direction

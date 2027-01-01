@@ -1,7 +1,7 @@
 """Actual-product document target contracts, independent of a particular workflow engine."""
 from std.testing import assert_true, assert_eq
-from document.tree import element, content
-from document.browser import (
+from pub::pallay.document.tree import element, content
+from pub::pallay.document.browser import (
     DocumentPage, RemoteView, ViewField, ViewGesture, ViewEdit, GraphView,
     CommandInput, ViewCommand, SplitPane, validate_document, lower_document,
 )

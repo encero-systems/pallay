@@ -69,7 +69,7 @@ pub def start_search_session(generation: str, max_query: int = 200) -> SearchSes
 
 pub def advance_search_session(state: SearchSession, event: SearchEvent) -> SearchSession:
     """Coalesce queries while busy and accept only the outstanding completion."""
-    mut next = state
+    mut next = state.clone()
     next.dispatch = false
     if state.phase == SearchPhase.Disposed or event.generation != state.generation:
         return next

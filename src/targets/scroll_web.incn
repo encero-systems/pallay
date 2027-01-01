@@ -1,0 +1,441 @@
+"""Lower checked scroll transitions into the existing Motion slot protocol."""
+from targets.bindings import Flow, r, lit, call, callback, n, create, options, array, scroll_span, scroll_fraction
+from weave.motion.scroll import ScrollTransition
+from weave.motion.assets import MotionMount
+from document.tree import DocumentNode
+
+
+def count_id(node: DocumentNode, name: str) -> int:
+    mut count = 0
+    if "id" in node.attributes and node.attributes["id"]==name:
+        count = 1
+    for child in node.children:
+        count += count_id(child,name)
+    return count
+
+
+def placed(node: DocumentNode, t: ScrollTransition, inside: bool=false, pinned: bool=false) -> bool:
+    mut section = inside.clone()
+    mut pin = pinned.clone()
+    if "id" in node.attributes:
+        if node.attributes["id"]==t.section:
+            section = true
+        if section and node.attributes["id"]==t.pin:
+            pin = true
+    if pin and "data-motion-slot" in node.attributes and node.attributes["data-motion-slot"]==t.slot:
+        return true
+    for child in node.children:
+        if placed(child,t,section,pin):
+            return true
+    return false
+
+
+def owner(t: ScrollTransition, body: DocumentNode) -> str:
+    if t.section=="" or t.pin=="" or t.pin==t.section or count_id(body,t.section)!=1 or count_id(body,t.pin)!=1 or not placed(body,t):
+        return "expected section > pinned element > motion slot"
+    if t.pause_id!="" and count_id(body,t.pause_id)!=1:
+        return "missing or ambiguous pause control"
+    if t.source!="" or t.destination!="":
+        if t.source=="" or t.destination=="" or count_id(body,t.destination)!=1:
+            return "invalid scroll destination"
+    if t.duration_ms<0 or t.duration_ms>3600000 or (t.accelerate and t.duration_ms==0):
+        return "invalid scroll playback duration"
+    if (t.opening=="" and t.fade_by!=0) or (t.opening!="" and (t.fade_by<=0 or t.fade_by>1000)):
+        return "invalid opening layer fade"
+    return ""
+
+
+pub def scroll_program(body: DocumentNode, mounts: list[MotionMount], transitions: list[ScrollTransition]) -> Result[str,str]:
+    if len(transitions)==0:
+        return Ok("")
+    mut f = Flow()
+    controller(f)
+    mut claimed: list[str] = []
+    mut sections: list[str] = []
+    mut buttons: list[str] = []
+    for t in transitions:
+        issue = owner(t,body)
+        if issue!="":
+            return Err(t.slot+" / "+issue)
+        if t.section in sections or (t.pause_id!="" and t.pause_id in buttons):
+            return Err("duplicate scroll section or pause control")
+        sections.append(t.section)
+        buttons.append(t.pause_id)
+        mut start = 0
+        mut end_ms = 0
+        mut slots = [t.slot]+t.layers
+        if t.opening!="":
+            slots.append(t.opening)
+        for key in slots:
+            if key in claimed:
+                return Err("two scroll roles for "+key)
+            mut found = false
+            for m in mounts:
+                if m.slot==key:
+                    found = true
+                    if key==t.slot:
+                        if t.source!="" and count_id(m.asset.view,t.source)!=1:
+                            return Err("unknown scroll source "+t.source)
+                        if m.loop_at>=0:
+                            return Err("scroll requires a finite score")
+                        if t.cue!="":
+                            if t.cue not in m.score.cues:
+                                return Err("missing scroll cue "+t.cue)
+                            start = m.score.start_of(t.cue)*m.tick_ms
+                        end_ms = m.score.duration*m.tick_ms
+            if not found:
+                return Err("unknown scroll slot "+key)
+            claimed.append(key)
+        if start>=end_ms:
+            return Err("empty scroll interval")
+        mut boost = r("false")
+        if t.accelerate:
+            boost = r("true")
+        f.apply("pallayScroll",[options({
+            "section":lit(t.section),"pin":lit(t.pin),"slot":lit(t.slot),
+            "source":lit(t.source),"destination":lit(t.destination),
+            "start":n(start),"length":n(end_ms-start),"duration":n(t.duration_ms),
+            "boost":boost,"pause":lit(t.pause_id),
+            "layers":array([lit(k) for k in t.layers]),"opening":lit(t.opening),"fade":n(t.fade_by),
+        })])
+    return Ok(f.emit())
+
+
+def coast(mut f: Flow) -> None:
+    # A scroll starts a clock. Further forward motion adds speed, never a seek.
+    # Only the clock advances the shot. Reverse input hands it back to the reader.
+    f.define("seenY",r("window.scrollY"),true)
+    f.define("touching",r("false"),true)
+    f.define("coasting",n(0),true)
+    f.define("cursor",n(0),true)
+    f.define("previousTick",n(0),true)
+    f.define("boostTo",n(0),true)
+    f.define("navigating",r("false"),true)
+    f.define("alignOnLift",r("false"),true)
+    f.begin("interrupt",[])
+    f.set_to("alignOnLift",r("false"))
+    f.branch(r("coasting"))
+    f.apply("cancelAnimationFrame",[r("coasting")])
+    f.set_to("coasting",n(0))
+    f.apply("rest",[])
+    f.end()
+    f.set_to("boostTo",n(0))
+    f.end()
+    f.begin("navigate",[])
+    f.apply("interrupt",[])
+    f.set_to("navigating",r("true"))
+    f.end()
+    f.begin("takeControl",[])
+    f.set_to("navigating",r("false"))
+    f.apply("interrupt",[])
+    f.end()
+    f.each("link",call("document.querySelectorAll",[lit("a[href^='#']")]))
+    f.apply("link.addEventListener",[lit("click"),r("navigate")])
+    f.end()
+    f.begin("available",[])
+    f.result(r("config.duration").test(">",n(0)).both(r("paused").no()).both(r("document.hidden").no()).both(r("reduced.matches").no()).both(r("seenY").test("<",r("origin")+r("span"))))
+    f.end()
+    f.begin("advance",["now"])
+    f.set_to("coasting",n(0))
+    f.guard(call("available",[]))
+    # Each Motion track already eases. A steady clock avoids accelerating twice.
+    f.define("step",call("Math.min",[n(25),call("Math.max",[n(0),r("now")-r("previousTick")])]))
+    f.set_to("previousTick",r("now"))
+    f.define("lead",r("config.boost").when(call("Math.max",[n(0),r("boostTo")-r("cursor")]),n(0)))
+    f.define("speed",n(1)+call("Math.min",[n(4),r("lead").over(n(95))]))
+    f.set_to("cursor",call("Math.min",[n(1000),r("cursor")+r("step")*r("speed")*n(1000).over(r("config.duration"))]))
+    f.define("goal",r("origin")+r("span")*r("cursor").over(n(1000)))
+    # Never rewind native momentum or write over a pending gesture.
+    f.branch(r("window.scrollY").eq(r("seenY")).both(r("goal").test(">",r("seenY"))).both(r("touching").no().either(r("captured"))))
+    f.apply("window.scrollTo",[options({"top":r("goal"),"behavior":lit("instant")})])
+    f.set_to("seenY",r("window.scrollY"))
+    f.end()
+    f.apply("renderAt",[call("Math.round",[r("cursor")])])
+    f.branch(r("cursor").test("<",n(1000)).both(r("seenY").test("<",r("origin")+r("span"))))
+    f.set_to("coasting",call("requestAnimationFrame",[r("advance")]))
+    f.result(r("true"))
+    f.end()
+    f.apply("renderAt",[n(1000)])
+    f.set_to("alignOnLift",r("touching").both(r("seenY").test("<",r("origin")+r("span"))))
+    f.apply("rest",[])
+    f.end()
+    f.begin("playFrom",["offset"])
+    f.guard(r("coasting").no().both(call("available",[])))
+    f.apply("clearTimeout",[r("timer")])
+    f.set_to("cursor",call("Math.max",[n(0),(r("offset")-r("origin"))*n(1000).over(r("span"))]))
+    f.set_to("previousTick",call("performance.now",[]))
+    f.set_to("coasting",call("requestAnimationFrame",[r("advance")]))
+    f.branch(r("compact.matches"))
+    f.set_to("moving",r("true"))
+    f.apply("ambient",[])
+    f.end()
+    f.end()
+    f.begin("direction",[])
+    f.define("before",r("seenY"))
+    f.set_to("seenY",r("window.scrollY"))
+    f.branch(r("navigating"))
+    f.set_to("navigating",r("seenY").test(">",r("origin")).both(r("seenY").test("<",r("origin")+r("span"))))
+    f.result(r("false"))
+    f.end()
+    f.branch(r("seenY").test(">",r("origin")).both(r("seenY").test(">",r("before"))).both(call("available",[])))
+    f.set_to("boostTo",(r("seenY")-r("origin"))*n(1000).over(r("span"))-r("before").test("<=",r("origin")).when(n(115),n(0)))
+    f.apply("playFrom",[r("before")])
+    f.result(r("true"))
+    f.end()
+    f.apply("interrupt",[])
+    f.result(r("false"))
+    f.end()
+    opening_swipe(f)
+    f.begin("wheelIntent",["event"])
+    f.set_to("navigating",r("false"))
+    f.branch(r("event.deltaY").test("<",n(0)))
+    f.apply("interrupt",[])
+    f.end()
+    f.end()
+    for event, handler in [("wheel","wheelIntent"),("pointerdown","takeControl"),("keydown","takeControl"),("pagehide","interrupt")]:
+        f.apply("window.addEventListener",[lit(event),r(handler),options({"passive":r("true")})])
+    f.begin("go",["event"])
+    f.apply("navigate",[])
+    f.apply("window.scrollTo",[n(0),r("origin")+r("event.detail").eq(lit("end")).when(r("span"),n(0))])
+    f.end()
+    f.apply("passage.addEventListener",[lit("pallay:navigate"),r("go")])
+    f.apply("document.addEventListener",[lit("visibilitychange"),r("interrupt")])
+
+
+def opening_swipe(mut f: Flow) -> None:
+    # Only the opening upward finger gesture has a travel allowance. A short
+    # flick launches the light, a long pull accelerates it. Later swipes are native.
+    f.define("captured",r("false"),true)
+    f.define("candidate",r("false"),true)
+    for name in ["startX","startY","fingerY"]:
+        f.define(name,n(0),true)
+    f.begin("holdPage",["event"])
+    f.set_to("navigating",r("false"))
+    f.set_to("touching",r("true"))
+    f.set_to("captured",r("false"))
+    f.set_to("candidate",r("event.touches.length").eq(n(1)).both(r("window.scrollY").eq(r("origin"))).both(call("available",[])))
+    f.guard(r("candidate"))
+    f.set_to("startX",r("event.touches").at(n(0)).field("clientX"))
+    f.set_to("startY",r("event.touches").at(n(0)).field("clientY"))
+    f.set_to("fingerY",r("startY"))
+    f.end()
+    f.begin("pull",["event"])
+    f.guard(r("candidate").both(r("event.cancelable")).both(r("event.touches.length").eq(n(1))).both(r("paused").no()).both(r("reduced.matches").no()))
+    f.define("finger",r("event.touches").at(n(0)))
+    f.define("distance",r("startY")-r("finger.clientY"))
+    f.define("dy",r("fingerY")-r("finger.clientY"))
+    f.branch(r("captured").no())
+    f.branch(r("distance").test("<=",call("Math.abs",[r("finger.clientX")-r("startX")])).either(r("window.scrollY").test(">",r("origin"))))
+    f.set_to("candidate",r("false"))
+    f.result(r("true"))
+    f.end()
+    f.set_to("captured",r("true"))
+    f.end()
+    f.apply("event.preventDefault",[])
+    f.branch(r("dy").test("<",n(0)).both(r("dy").test(">",n(-2))))
+    f.result(r("true"))
+    f.end()
+    f.set_to("fingerY",r("finger.clientY"))
+    f.branch(r("dy").test("<=",n(-2)).either(r("seenY").test(">=",r("origin")+r("span"))))
+    f.apply("interrupt",[])
+    f.apply("window.scrollBy",[options({"top":r("dy"),"behavior":lit("instant")})])
+    f.result(r("true"))
+    f.end()
+    f.guard(r("dy").test(">",n(0)))
+    f.apply("playFrom",[r("seenY")])
+    f.set_to("boostTo",call("Math.max",[n(0),r("distance")*n(1550).over(r("span"))-n(320)]))
+    f.end()
+    f.begin("releasePage",["event"])
+    f.set_to("touching",r("event.touches.length").test(">",n(0)))
+    f.set_to("captured",r("false"))
+    f.set_to("candidate",r("false"))
+    f.branch(r("touching").no().both(r("coasting").either(r("alignOnLift"))).both(r("cursor").test(">",(r("seenY")-r("origin"))*n(1000).over(r("span")))))
+    f.set_to("alignOnLift",r("false"))
+    f.apply("window.scrollTo",[options({"top":r("origin")+r("span")*r("cursor").over(n(1000)),"behavior":lit("instant")})])
+    f.set_to("seenY",r("window.scrollY"))
+    f.end()
+    f.end()
+    f.branch(r("config.duration").test(">",n(0)))
+    f.apply("pin.addEventListener",[lit("touchmove"),r("pull"),options({"passive":r("false")})])
+    f.end()
+    for event, handler in [("touchstart","holdPage"),("touchend","releasePage"),("touchcancel","releasePage")]:
+        f.apply("window.addEventListener",[lit(event),r(handler),options({"passive":r("true")})])
+
+
+def controller(mut f: Flow) -> None:
+    f.begin("pallayScroll",["config"])
+    f.begin("slot",["key"])
+    f.result(call("document.querySelector",[lit("[data-motion-slot='")+r("key")+lit("']")]))
+    f.end()
+    f.define("passage",call("slot",[r("config.slot")]))
+    f.define("quiet",call("document.getElementById",[r("config.pause")]))
+    f.define("journey",call("document.getElementById",[r("config.section")]))
+    f.define("pin",call("document.getElementById",[r("config.pin")]))
+    f.define("opening",r("config.opening").when(call("slot",[r("config.opening")]),r("null")))
+    f.define("layers",call("config.layers.map",[r("slot")]))
+    f.define("reduced",call("window.matchMedia",[lit("(prefers-reduced-motion: reduce)")]))
+    f.define("origin",n(0),true)
+    f.define("span",n(1),true)
+    f.define("lastFrame",n(-1),true)
+    f.define("arriving",r("true"),true)
+    f.define("timer",n(0),true)
+    f.define("compact",call("window.matchMedia",[lit("(max-width: 1100px), (pointer: coarse)")]))
+    f.define("queued",r("false"),true)
+    f.define("paused",r("false"),true)
+    f.define("moving",r("false"),true)
+    coast(f)
+    layers(f)
+    sampling(f)
+    f.end()
+
+
+def layers(mut f: Flow) -> None:
+    f.begin("holdLayer",["layer","hold"])
+    f.branch(r("layer.motion").both(call("layer.motion.status",[]).field("paused").test("!==",r("hold"))))
+    f.apply("layer.motion.command",[lit("toggle")])
+    f.end()
+    f.end()
+    f.begin("ambient",[])
+    f.guard(r("reduced.matches").no())
+    f.define("hold",r("moving").either(r("paused")))
+    f.each("layer",r("layers"))
+    f.apply("holdLayer",[r("layer"),r("hold")])
+    f.end()
+    f.branch(r("opening"))
+    f.apply("holdLayer",[r("opening"),r("hold").either(r("opening.dataset.settled").eq(lit("false")))])
+    f.end()
+    f.end()
+    f.begin("freeze",[])
+    f.apply("interrupt",[])
+    f.set_to("paused",r("paused").no())
+    f.apply("ambient",[])
+    f.apply("sync",[])
+    f.set_to("quiet.dataset.paused",call("String",[r("paused")]))
+    f.set_to("quiet.title",r("paused").when(lit("Resume motion and autoplay"),lit("Pause motion and autoplay")))
+    f.apply("quiet.setAttribute",[lit("aria-label"),r("quiet.title")])
+    f.end()
+    f.branch(r("quiet"))
+    f.apply("quiet.addEventListener",[lit("click"),r("freeze")])
+    f.end()
+
+
+def destination(mut f: Flow) -> None:
+    # Measure the stationary wrapper. Transforming its child cannot feed back
+    # into the measurements. The target box is fixed at the top of the viewport.
+    f.define("source",call("document.getElementById",[lit("pm-")+r("config.slot")+lit("-")+r("config.source")]))
+    f.define("target",call("document.getElementById",[r("config.destination")]))
+    f.begin("measureDock",[])
+    f.guard(r("config.source"))
+    f.define("box",call("source.getBoundingClientRect",[]))
+    f.define("dest",call("target.getBoundingClientRect",[]))
+    f.define("base",call("passage.getBoundingClientRect",[]))
+    f.guard(r("box.width").both(r("dest.width")))
+    for axis, side, dimension in [("x","left","width"),("y","top","height")]:
+        offset = r("box."+side)-r("base."+side)
+        mut center = r("box."+side)
+        if axis=="y":
+            center = offset
+        delta = r("dest."+side)-center+(r("dest."+dimension)-r("box."+dimension)).over(n(2))
+        f.apply("pin.style.setProperty",[lit("--pm-dock-"+axis),delta+lit("px")])
+        f.apply("pin.style.setProperty",[lit("--pm-source-"+axis),offset+lit("px")])
+        f.apply("pin.style.setProperty",[lit("--pm-source-"+dimension),r("box."+dimension)+lit("px")])
+    f.apply("pin.style.setProperty",[lit("--pm-dock-scale"),r("dest.width").over(r("box.width"))])
+    f.end()
+
+
+def sampling(mut f: Flow) -> None:
+    destination(f)
+    f.begin("locate",[])
+    f.apply("measureDock",[])
+    f.set_to("span",scroll_span(r("journey.offsetHeight"),r("pin.offsetHeight")))
+    f.set_to("origin",call("Math.round",[r("window.scrollY")+call("journey.getBoundingClientRect",[]).field("top")]))
+    f.apply("sync",[])
+    f.end()
+    f.define("bounds",create("ResizeObserver",[r("locate")]))
+    for target in ["journey","pin","document.body"]:
+        f.apply("bounds.observe",[r(target)])
+    f.branch(r("config.source"))
+    f.apply("bounds.observe",[r("source")])
+    f.apply("bounds.observe",[r("target")])
+    f.end()
+    f.apply("locate",[])
+    f.apply("document.fonts.ready.then",[r("locate")])
+    f.begin("sample",[])
+    f.set_to("queued",r("false"))
+    f.guard(r("coasting").no())
+    f.apply("renderAt",[call("Math.round",[scroll_fraction(r("window.scrollY")-r("origin"),r("span"))*n(1000)])])
+    f.end()
+    f.begin("notifyProgress",["at","intro"])
+    f.define("time",call("passage.motion.status",[]).field("time"))
+    f.define("detail",options({"progress":r("at"),"arriving":r("intro"),"time":r("time"),"paused":r("paused"),"reduced":r("reduced.matches")}))
+    f.apply("passage.dispatchEvent",[create("CustomEvent",[lit("pallay:progress"),options({"detail":r("detail")})])])
+    f.end()
+    f.begin("renderAt",["at"])
+    f.guard(r("passage.motion"))
+    f.branch(r("reduced.matches"))
+    f.apply("notifyProgress",[r("at"),r("false")])
+    f.result(r("true"))
+    f.end()
+    f.guard(r("at").test("!==",r("lastFrame")))
+    f.branch(r("arriving").both(r("at").eq(n(0))).both(r("paused").no()).both(call("passage.motion.status",[]).field("time").test("<",r("config.start"))))
+    f.apply("notifyProgress",[r("at"),r("true")])
+    f.apply("sync",[])
+    f.result(r("true"))
+    f.end()
+    f.set_to("arriving",r("false"))
+    f.branch(r("opening"))
+    f.branch(r("lastFrame").test("<",r("config.fade")).either(r("at").test("<",r("config.fade"))))
+    f.set_to("opening.style.opacity",call("String",[call("Math.max",[n(0),n(1)-r("at").over(r("config.fade"))])]))
+    f.end()
+    f.branch(r("lastFrame").test("<",r("config.fade")).test("!==",r("at").test("<",r("config.fade"))).either(r("lastFrame").eq(n(-1))))
+    f.set_to("opening.dataset.settled",call("String",[r("at").test("<",r("config.fade"))]))
+    f.apply("ambient",[])
+    f.end()
+    f.end()
+    f.set_to("lastFrame",r("at"))
+    f.apply("passage.motion.command",[lit("seek"),r("config.start")+call("Math.round",[r("config.length")*r("at").over(n(1000))])])
+    f.apply("notifyProgress",[r("at"),r("false")])
+    f.end()
+    f.begin("sync",[])
+    f.guard(r("queued").no())
+    f.set_to("queued",r("true"))
+    f.apply("requestAnimationFrame",[r("sample")])
+    f.end()
+    f.begin("rest",[])
+    f.set_to("moving",r("false"))
+    f.apply("ambient",[])
+    f.end()
+    f.begin("scrub",[])
+    # An autoplay write has already been painted. Don't queue a second animation
+    # frame or restart the input timer in response to our own scroll events.
+    f.guard(r("window.scrollY").test("!==",r("seenY")))
+    f.branch(call("direction",[]))
+    f.result(r("true"))
+    f.end()
+    f.branch(r("compact.matches").both(r("reduced.matches").no()))
+    f.branch(r("moving").no())
+    f.set_to("moving",r("true"))
+    f.apply("ambient",[])
+    f.end()
+    f.apply("clearTimeout",[r("timer")])
+    f.set_to("timer",call("setTimeout",[r("rest"),n(175)]))
+    f.end()
+    f.apply("sync",[])
+    f.end()
+    f.apply("window.addEventListener",[lit("scroll"),r("scrub"),options({"passive":r("true")})])
+    for key in ["load","pageshow"]:
+        f.apply("window.addEventListener",[lit(key),r("sync")])
+    f.begin("refresh",[])
+    f.apply("interrupt",[])
+    f.set_to("lastFrame",n(-1))
+    f.apply("sync",[])
+    f.apply("ambient",[])
+    f.end()
+    f.apply("reduced.addEventListener",[lit("change"),r("refresh")])
+    f.define("watch",create("MutationObserver",[r("sync")]))
+    f.define("change",create("Object",[]))
+    f.set_to("change.attributes",r("true"))
+    f.set_to("change.attributeFilter",call("Array.of",[lit("data-playing-ready")]))
+    f.apply("watch.observe",[r("passage"),r("change")])
+    f.apply("sample",[])
+    f.apply("sync",[])

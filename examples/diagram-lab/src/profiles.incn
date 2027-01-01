@@ -1,6 +1,6 @@
 """Named editorial profiles and content-derived legend policy."""
 from geometry import Route
-from typography import advance
+from pub::pallay import text_advance
 
 
 pub model Profile:
@@ -49,7 +49,7 @@ pub def legend_rows(routes: list[Route], width: int) -> int:
     mut x = 48
     mut rows = 1
     for route in legend_routes(routes):
-        item_width = advance(legend_caption(route),"legend",11)+72
+        item_width = text_advance(legend_caption(route),"legend",11)+72
         if x > 48 and x+item_width > width-48:
             rows += 1
             x = 48

@@ -1,0 +1,60 @@
+"""A director can change a performance without rewriting the approved score."""
+from std.testing import test
+from pub::pallay.weave.motion.objects import actor, px, frames, degrees
+from pub::pallay.weave.motion.score import Scene, together
+from pub::pallay.weave.motion.comic import Reel, Handle
+
+@test
+def test_typed_pose_and_reversible_endpoint() -> Result[None,str]:
+    # -- Arrange --
+    lamp = actor("lamp")
+    mut scene = Scene()
+    scene.after("spin","start",3)
+    scene.cue("start",0)
+    scene.at("spin",together([
+        lamp.slide(px(0),px(40)).over(frames(10)),
+        lamp.turn(degrees(-3),degrees(7)).evenly(frames(10)),
+        lamp.appear().pulse(frames(4),frames(2),frames(4))
+    ]))
+    mut reel = Reel(revision="lab.1")
+    reel.add("test",scene.resolve()?)
+    control = Handle(shot="test",channel="lamp.x",start=3,unit="px",minimum=10,maximum=70)
+
+    # -- Act --
+    original = reel.save()?
+    loaded = reel.reopen(original)?
+    edit = loaded.edit(control,60)?
+    changed = loaded.apply(control,edit)?
+    base = loaded.scores["test"].sample(8)
+    pose = changed.scores["test"].sample(8)
+
+    # -- Assert --
+    assert loaded.save()? == original
+    assert lamp.x(base)==20 and lamp.x(pose)==30
+    assert lamp.angle(pose)==2000 and lamp.opacity(pose)==1000
+    assert lamp.opacity(changed.scores["test"].sample(13))==0
+    assert changed.scores["test"].start_of("spin")==3
+    assert loaded.edit(control,100).is_err()
+    assert loaded.apply(control,edit.replace("lab.1","lab.2")).is_err()
+    assert loaded.apply(control,edit.replace("lamp.x","lamp.pitch")).is_err()
+    assert loaded.apply(control,edit+edit).is_err()
+    assert reel.reopen(changed.save()?).is_err()
+    return Ok(None)
+
+@test
+def test_director_refuses_invalid_actions() -> None:
+    # -- Arrange --
+    mut scene = Scene()
+    scene.cue("start",0)
+    scene.at("start",actor("").lift(px(1),px(0)).over(frames(2)))
+    mut instant = Scene()
+    instant.cue("go",0)
+    instant.at("go",actor("ship").appear().over(frames(0)))
+
+    # -- Act --
+    missing = scene.resolve()
+    invalid = instant.resolve()
+
+    # -- Assert --
+    assert missing.is_err()
+    assert invalid.is_err()

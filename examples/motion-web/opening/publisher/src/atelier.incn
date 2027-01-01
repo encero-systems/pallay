@@ -1,0 +1,4 @@
+"""Bundle the same three Incan scores, drawing and browser target as a runnable project."""
+pub def starter(source: str) -> str:
+    clean = source.replace("from journey import publish\n","").replace("../web/","web/")
+    return clean.replace("    publish(copy,colors,cloth.attributes())",'    emit("index.html",stage_page(copy,colors,cloth.attributes()))')

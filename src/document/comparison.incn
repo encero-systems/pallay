@@ -1,0 +1,41 @@
+"""One selected example, picture and caption per radio group."""
+from document.tree import DocumentNode, element, content
+from document.sections import stack, live, paragraph
+
+
+pub model Specimen:
+    pub name: str
+    pub label: str
+    pub picture: DocumentNode
+    pub caption: str
+
+    pub def control(self, group: str, selected: str) -> DocumentNode:
+        mut attrs = {"type":"radio","name":group,"id":self.name}
+        if selected==self.name:
+            attrs["checked"] = ""
+        return element("label",{},[element("input",attrs,[]),content(self.label)])
+
+
+pub model Comparison:
+    pub name: str
+    pub group: str
+    pub title: str
+    pub selected: str
+    pub examples: list[Specimen]
+
+    pub def view(self) -> DocumentNode:
+        mut pictures: list[DocumentNode] = []
+        mut labels = [element("legend",{},[content(self.title)])]
+        mut captions: list[DocumentNode] = []
+        mut keys: list[str] = []
+        for example in self.examples:
+            assert example.name!="" and example.name not in keys
+            assert example.label!="" and example.caption!=""
+            keys.append(example.name)
+            pictures.append(stack("view-"+example.name,[example.picture]))
+            labels.append(example.control(self.group,self.selected))
+            captions.append(paragraph(example.caption,"view-"+example.name))
+        assert self.selected in keys
+        return element("div",{"class":"bench","id":self.name},[
+            stack("specimen",pictures),element("fieldset",{},labels),live(captions,"reading"),
+        ])

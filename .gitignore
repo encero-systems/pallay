@@ -4,3 +4,23 @@ target/
 
 # Incan-generated consumer publications
 examples/*/dist/
+
+# Private production inputs and visual review material stay outside release source.
+# Tracked history is separate. Publish only a reviewed, independent snapshot.
+/private/
+/__research__/
+/examples/motion-lab/
+/examples/crystal-forge/
+/examples/motion-web/managed/
+/docs/brand/
+/docs/implementation/qa/
+/docs/implementation/motion-acceptance.md
+/docs/implementation/motion-score.md
+/motion.project-plan.md
+/motion.backlog.md
+/crystal-forge.project-plan.md
+
+# Local example output and staged consumer tests
+/examples/presentations/ferry.html
+/examples/presentations/still.html
+/checks/tests/

@@ -1,0 +1,101 @@
+"""WebGL 2 bindings. Shader texts come exclusively from the Incan shading target."""
+from bindings import Flow, Port, array, call, callback, create, n, decimal, options, lit, r
+
+
+pub def gl(key: str) -> Port:
+    return r("gl."+key)
+
+
+pub def use(mut f: Flow, pipe: str) -> None:
+    f.apply("gl.useProgram",[r(pipe)])
+
+
+pub def uniform(mut f: Flow, pipe: str, kind: str, name: str, values: list[Port]) -> None:
+    assert kind in ["1i","1f","2f","3fv"]
+    mut params = [call("location",[r(pipe),lit(name)])]
+    for v in values:
+        params.append(v)
+    f.apply("gl.uniform"+kind,params)
+
+
+pub def scalar(mut f: Flow, name: str, val: Port) -> None:
+    uniform(f,"pipe","1f",name,[val])
+
+
+pub def pair(mut f: Flow, name: str, x: Port, y: Port) -> None:
+    uniform(f,"pipe","2f",name,[x,y])
+
+
+pub def programs(mut f: Flow) -> None:
+    f.define("gl",call("canvas.getContext",[lit("webgl2"),options({
+        "alpha":r("false"),"antialias":r("false"),"powerPreference":lit("low-power"),
+    })]))
+    f.require(r("gl"),lit("WebGL2 unavailable"))
+    f.define("locations",create("WeakMap",[]))
+    f.begin("location",["program","key"])
+    f.define("map",call("locations.get",[r("program")]))
+    f.branch(call("map.has",[r("key")]).no())
+    f.apply("map.set",[r("key"),call("gl.getUniformLocation",[r("program"),r("key")])])
+    f.end()
+    f.result(call("map.get",[r("key")]))
+    f.end()
+    f.begin("link",["vertex","fragment"])
+    f.define("p",call("gl.createProgram",[]))
+    f.each("part",array([array([gl("VERTEX_SHADER"),r("vertex")]),array([gl("FRAGMENT_SHADER"),r("fragment")])]))
+    f.define("shader",call("gl.createShader",[r("part").at(n(0))]))
+    f.apply("gl.shaderSource",[r("shader"),r("part").at(n(1))])
+    f.apply("gl.compileShader",[r("shader")])
+    f.require(call("gl.getShaderParameter",[r("shader"),gl("COMPILE_STATUS")]),call("gl.getShaderInfoLog",[r("shader")]))
+    f.apply("gl.attachShader",[r("p"),r("shader")])
+    f.apply("gl.deleteShader",[r("shader")])
+    f.end()
+    f.apply("gl.linkProgram",[r("p")])
+    f.require(call("gl.getProgramParameter",[r("p"),gl("LINK_STATUS")]),call("gl.getProgramInfoLog",[r("p")]))
+    f.apply("locations.set",[r("p"),create("Map",[])])
+    f.result(r("p"))
+    f.end()
+
+
+pub model Ribbon:
+    pub segments: int
+    pub rows: int
+
+    pub def append(self, mut f: Flow) -> None:
+        assert self.segments>=1 and self.rows>=1
+        f.repeat("x",n(self.segments+1))
+        f.repeat("y",n(self.rows+1))
+        f.define("k",r("mesh.length").over(n(2)))
+        u = (r("x").over(n(self.segments))-decimal(0.5))*r("extent")*n(2)
+        v = r("y").over(n(self.rows))*n(2)-n(1)
+        f.apply("mesh.push",[u,v])
+        f.branch(r("x").both(r("y")))
+        k = r("k")
+        previous = k-n(self.rows+1)
+        f.apply("idx.push",[k,k-n(1),previous-n(1),k,previous-n(1),previous])
+        f.end()
+        f.end()
+        f.end()
+
+
+pub def geometry(mut f: Flow, body: Ribbon, fiber: Ribbon) -> None:
+    assert (body.segments+1)*(body.rows+1)+(fiber.segments+1)*(fiber.rows+1)<=65535
+    f.define("mesh",array([]))
+    f.define("idx",array([]))
+    body.append(f)
+    f.define("offset",r("idx.length"))
+    fiber.append(f)
+    for target in ["ARRAY_BUFFER","ELEMENT_ARRAY_BUFFER"]:
+        mut data = create("Float32Array",[r("mesh")])
+        if target=="ELEMENT_ARRAY_BUFFER":
+            data = create("Uint16Array",[r("idx")])
+        f.apply("gl.bindBuffer",[gl(target),call("gl.createBuffer",[])])
+        f.apply("gl.bufferData",[gl(target),data,gl("STATIC_DRAW")])
+    f.define("uv",call("gl.getAttribLocation",[r("pipe"),lit("uv")]))
+    f.apply("gl.enableVertexAttribArray",[r("uv")])
+    f.apply("gl.vertexAttribPointer",[r("uv"),n(2),gl("FLOAT"),r("false"),n(0),n(0)])
+    f.apply("gl.enable",[gl("DEPTH_TEST")])
+    f.apply("gl.disable",[gl("DITHER")])
+    mut rgb: list[Port] = []
+    for i in [1,3,5]:
+        rgb.append(call("parseInt",[call("color.slice",[n(i),n(i+2)]),n(16)]).over(n(255)))
+    f.define("colors",call("palette.map",[callback(["color"],array(rgb))]))

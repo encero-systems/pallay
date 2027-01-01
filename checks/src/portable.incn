@@ -1,0 +1,65 @@
+"""Reproduce the portable test projection from the original capture. Never change execution evidence."""
+from std.json import JsonValue
+from std.fs import Path
+from pub::pallay import usage_bundle_files, compile_loaf_usage, digest_text
+from pub::pallay.reference.metadata import string, required, array
+
+
+def encode(value: JsonValue) -> Result[str,str]:
+    return value.to_json().map_err((error) => error.message())
+
+
+def select(data: str, keys: list[str]) -> Result[JsonValue,str]:
+    doc = JsonValue.parse(data).map_err((error) => error.message())?
+    mut fields: dict[str,JsonValue] = {}
+    for key in keys:
+        fields[key] = required(doc,key)?
+    return Ok(JsonValue.object(fields))
+
+
+def project(metadata: str, rustdoc: str) -> Result[list[str],str]:
+    raw = JsonValue.parse(metadata).map_err((error) => error.message())?
+    for package in array(raw,"packages")?:
+        if string(package,"name")?=="regex" and string(package,"version")?=="1.12.3":
+            identity = string(package,"id")?
+            prefix = string(package,"manifest_path")?.split("/Cargo.toml")[0]
+            producer = select(rustdoc,["root","format_version","index","paths"])?
+            normalized = encode(producer)?.replace(prefix,"regex-1.12.3")
+            item = select(encode(package)?,["name","version","id","description","license"])?
+            for node in array(required(raw,"resolve")?,"nodes")?:
+                if string(node,"id")?==identity:
+                    features = select(encode(node)?,["id","features"])?
+                    resolution = JsonValue.object({"nodes":JsonValue.array([features])})
+                    summary = JsonValue.object({"packages":JsonValue.array([item]),"resolve":resolution})
+                    return Ok([encode(summary)?,normalized])
+    return Err("Missing regex resolution")
+
+
+pub def prepare(path: str) -> Result[None,str]:
+    raw = Path(path).read_text("utf-8","strict").map_err((error) => error.message())?
+    if digest_text(raw)!="sha256:a6d1071b664846eac2bbb6174c0d03afbdc9c3ee55c64e2983edbf2f4a055117":
+        return Err("Unknown capture")
+    original = compile_loaf_usage(raw)?
+    files = usage_bundle_files(raw)?
+    projected = project(files["producer/cargo-metadata.json"],files["producer/rustdoc.json"])?
+    mut entries: list[JsonValue] = []
+    for key in sorted([k for k in files.keys()]):
+        if key.startswith("package/") and key not in ["package/src/regex/string.rs","package/LICENSE-APACHE","package/LICENSE-MIT"]:
+            continue
+        mut content = files[key].clone()
+        if key=="producer/cargo-metadata.json":
+            content = projected[0]
+        if key=="producer/rustdoc.json":
+            content = projected[1]
+        entry = JsonValue.object({"path":JsonValue.string(key),"content":JsonValue.string(content),"digest":JsonValue.string(digest_text(content))})
+        entries.append(entry)
+    bundle = JsonValue.object({"schema_version":JsonValue.int(1),"kind":JsonValue.string("pallay-loaf-usage-spike"),"files":JsonValue.array(entries)})
+    data = encode(bundle)?+"\n"
+    if data.contains("/Users/") or data.contains("/Volumes/") or data.contains("/private/") or data.contains("/home/"):
+        return Err("Unresolved machine path")
+    proof = compile_loaf_usage(data)?
+    if proof.to_json().replace(proof.bundle_digest,original.bundle_digest)!=original.to_json():
+        return Err("Projection changed the usage reference")
+    Path("target/regex-1.12.3.bundle").write_text(data,encoding="utf-8",errors="strict",newline=None).map_err((error) => error.message())?
+    println(digest_text(data))
+    return Ok(None)

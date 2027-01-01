@@ -1,7 +1,7 @@
 """Behavior tests for Pallay's executable experience-contract laboratory."""
 
 from std.testing import assert_eq, assert_false, assert_true
-from core.experience_contract import (
+from pub::pallay.core.experience_contract import (
     AssuranceLevel,
     CompiledExperience,
     ConcurrencySemantic,

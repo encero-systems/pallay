@@ -1,0 +1,105 @@
+"""Host rendering must preserve input, accessibility and the sandbox boundary."""
+
+from std.testing import test
+from pub::pallay.weave.contracts import NodeKind, SurfaceNode, experience, group
+from pub::pallay.targets.hosted import host_surface, host_document, HostReply, HostEvent, HostFile
+
+
+@test
+def test_hosted_form_preserves_untrusted_text_as_text() -> Result[None, str]:
+    # -- Arrange --
+    note = SurfaceNode(id="note", kind=NodeKind.Multiline, label="Note", content="</textarea><script>alert(1)</script>")
+    send = SurfaceNode(id="save", kind=NodeKind.Submit, content="Save")
+    root = SurfaceNode(id="form", kind=NodeKind.Form, children=[note, send])
+    app = experience("Notes", "Notes", root, [], [], [], [])
+
+    # -- Act --
+    rendered = host_surface(app)?
+
+    # -- Assert --
+    assert rendered.contains("&lt;/textarea&gt;&lt;script&gt;")
+    assert not rendered.contains("<script>")
+    assert rendered.contains("type=\"submit\"")
+    assert rendered.contains("aria-label=\"Note\"")
+    return Ok(None)
+
+
+@test
+def test_embedded_view_has_a_non_overridable_sandbox() -> Result[None, str]:
+    # -- Arrange --
+    frame = SurfaceNode(
+        id="frame",
+        kind=NodeKind.EmbeddedView,
+        attributes={"title": "Preview", "src": "/sample?preview=1"},
+    )
+    app = experience("Reader", "Reader", group("root", [frame]), [], [], [], [])
+
+    # -- Act --
+    html = host_surface(app)?
+
+    # -- Assert --
+    assert html.contains("sandbox=\"allow-scripts\"")
+    assert not html.contains("allow-same-origin")
+    assert host_document(app, HostReply(), "//remote.invalid", "status").is_err()
+    return Ok(None)
+
+
+@test
+def test_reject_unsafe_and_inaccessible_host_controls() -> None:
+    # -- Arrange --
+    invalid = [
+        SurfaceNode(id="preview", kind=NodeKind.EmbeddedView, attributes={"title": "Preview", "src": "//remote.invalid"}),
+        SurfaceNode(id="raw", kind=NodeKind.EmbeddedView, attributes={"title": "Preview", "srcdoc": "untrusted"}),
+        SurfaceNode(
+            id="sandbox",
+            kind=NodeKind.EmbeddedView,
+            attributes={"title": "Preview", "sandbox": "allow-same-origin"},
+        ),
+        SurfaceNode(id="image", kind=NodeKind.Image, attributes={"alt": "Image", "src": "https://remote.invalid"}),
+        SurfaceNode(id="handler", kind=NodeKind.Form, attributes={"onsubmit": "untrusted"}),
+        SurfaceNode(id="spoof", kind=NodeKind.Group, attributes={"data-pallay-node": "spoof"}),
+        SurfaceNode(id="blank", kind=NodeKind.Multiline),
+        SurfaceNode(id="preset", kind=NodeKind.Input, label="File", attributes={"type": "file", "value": "a"}),
+        SurfaceNode(id="filter", kind=NodeKind.Input, label="Text", attributes={"accept": ".txt"}),
+    ]
+    for node in invalid:
+        # -- Act --
+        output = host_surface(experience("Invalid", "Invalid", node, [], [], [], []))
+
+        # -- Assert --
+        assert output.is_err()
+
+
+@test
+def test_file_field_has_a_separate_event_payload() -> Result[None, str]:
+    # -- Arrange --
+    field = SurfaceNode(id="source", kind=NodeKind.Input, label="Source", attributes={"type": "file", "accept": ".txt"})
+    app = experience("Files", "Files", group("root", [field]), [], [], [], [])
+    file = HostFile(name="example.txt", encoded="QUJD")
+    event = HostEvent(node="send", state="", result="", values={}, preferences="", files=Some({"source": file}))
+
+    # -- Act --
+    rendered = host_surface(app)?
+    decoded = HostEvent.from_json(event.to_json()).map_err((_error) => "File event did not round trip.")?
+
+    # -- Assert --
+    assert rendered.contains("type=\"file\"")
+    assert rendered.contains("accept=\".txt\"")
+    assert decoded.files.unwrap()["source"].encoded == "QUJD"
+    assert len(decoded.values) == 0
+    return Ok(None)
+
+
+@test
+def test_mount_event_is_optional_and_survives_projection() -> Result[None, str]:
+    # -- Arrange --
+    reply = HostReply(on_mount="observe", storage="local.view", preferences="overview")
+
+    # -- Act --
+    decoded = HostReply.from_json(reply.to_json()).map_err((_error) => "Cannot decode a host frame.")?
+
+    # -- Assert --
+    assert HostReply().on_mount == ""
+    assert decoded.on_mount == "observe"
+    assert decoded.preferences == "overview"
+    return Ok(None)

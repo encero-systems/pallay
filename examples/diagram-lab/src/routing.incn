@@ -1,7 +1,7 @@
 """Deterministic orthogonal routing with measured labels and obstacle checks."""
 from geometry import Bounds, Layout, Point, Route, bounds, overlaps, segment_hits, simplified
 from records import Diagnostic, larger, smaller, index_of
-from typography import advance, wrap, widest
+from pub::pallay import text_advance, wrap_text, widest_line
 
 
 model Candidate:
@@ -10,7 +10,7 @@ model Candidate:
     score: int = 1000000000
 
 
-def clear(points: list[Point], layout: Layout, previous: list[Route], source: str, target: str) -> bool:
+def clear(points: list[Point], layout: Borrowed[Layout], previous: Borrowed[list[Route]], source: str, target: str) -> bool:
     for i in range(len(points)-1):
         a = points[i]
         b = points[i+1]
@@ -36,7 +36,7 @@ def clear(points: list[Point], layout: Layout, previous: list[Route], source: st
     return true
 
 
-def label_clear(label: Bounds, points: list[Point], layout: Layout, previous: list[Route]) -> bool:
+def label_clear(label: Bounds, points: list[Point], layout: Borrowed[Layout], previous: Borrowed[list[Route]]) -> bool:
     if label.x < 12 or label.y < 64:
         return false
     for box in layout.boxes:
@@ -60,7 +60,7 @@ def label_clear(label: Bounds, points: list[Point], layout: Layout, previous: li
     return true
 
 
-def place_label(points: list[Point], width: int, height: int, layout: Layout, previous: list[Route]) -> Bounds:
+def place_label(points: list[Point], width: int, height: int, layout: Borrowed[Layout], previous: Borrowed[list[Route]]) -> Bounds:
     for i in range(len(points)-1):
         a = points[i]
         b = points[i+1]
@@ -74,7 +74,7 @@ def place_label(points: list[Point], width: int, height: int, layout: Layout, pr
     return Bounds(x=0,y=0,w=0,h=0)
 
 
-pub def crossing(a: Point, b: Point, c: Point, d: Point) -> bool:
+pub def crossing(a: Borrowed[Point], b: Borrowed[Point], c: Borrowed[Point], d: Borrowed[Point]) -> bool:
     if a.y == b.y and c.x == d.x:
         return c.x > smaller(a.x,b.x) and c.x < larger(a.x,b.x) and a.y > smaller(c.y,d.y) and a.y < larger(c.y,d.y)
     if a.x == b.x and c.y == d.y:
@@ -82,7 +82,7 @@ pub def crossing(a: Point, b: Point, c: Point, d: Point) -> bool:
     return false
 
 
-pub def shared(a: Point, b: Point, c: Point, d: Point) -> bool:
+pub def shared(a: Borrowed[Point], b: Borrowed[Point], c: Borrowed[Point], d: Borrowed[Point]) -> bool:
     if a.y == b.y and c.y == d.y and a.y == c.y:
         return smaller(larger(a.x,b.x),larger(c.x,d.x))-larger(smaller(a.x,b.x),smaller(c.x,d.x)) > 2
     if a.x == b.x and c.x == d.x and a.x == c.x:
@@ -90,7 +90,7 @@ pub def shared(a: Point, b: Point, c: Point, d: Point) -> bool:
     return false
 
 
-def candidate(raw: list[Point], layout: Layout, previous: list[Route], source: str, target: str, label_width: int, label_height: int) -> Candidate:
+def candidate(raw: list[Point], layout: Borrowed[Layout], previous: Borrowed[list[Route]], source: str, target: str, label_width: int, label_height: int) -> Candidate:
     points = simplified(raw)
     if not clear(points,layout,previous,source,target):
         return Candidate()
@@ -113,66 +113,74 @@ def candidate(raw: list[Point], layout: Layout, previous: list[Route], source: s
     return Candidate(points=points,label_bounds=label,score=score)
 
 
-pub def route_graph(layout: Layout) -> Result[Layout, str]:
-    mut result = layout
-    mut routes: list[Route] = []
-    mut diagnostics = layout.diagnostics
-    mut right = layout.width-48
-    mut bottom = layout.bottom
-    mut exterior_y = layout.bottom
-    for edge_index in range(len(layout.diagram.edges)):
-        edge = layout.diagram.edges[edge_index]
-        a = layout.boxes[index_of(layout.diagram.nodes,edge.source)]
-        b = layout.boxes[index_of(layout.diagram.nodes,edge.target)]
-        mut outgoing = 0
-        mut incoming = 0
-        mut outgoing_position = 0
-        mut incoming_position = 0
-        for i in range(len(layout.diagram.edges)):
-            other = layout.diagram.edges[i]
-            if other.source == edge.source:
-                outgoing += 1
-                if i == edge_index:
-                    outgoing_position = outgoing
-            if other.target == edge.target:
-                incoming += 1
-                if i == edge_index:
-                    incoming_position = incoming
-        start = Point(x=a.x+a.w,y=a.y+16+(a.h-32)*outgoing_position//(outgoing+1))
-        end = Point(x=b.x,y=b.y+16+(b.h-32)*incoming_position//(incoming+1))
-        labels = wrap(edge.label.upper(),200,"label",11)
-        mut label_width = 0
-        mut label_height = 0
-        if len(labels) > 0:
-            label_width = widest(labels,"label",11)+16
-            label_height = len(labels)*15+6
-        mut best = Candidate()
-        if not edge.below and not layout.feedback[edge_index] and start.x < end.x:
-            for x in range(start.x+16,end.x-15,16):
-                proposed = candidate([start,Point(x=x,y=start.y),Point(x=x,y=end.y),end],layout,routes,edge.source,edge.target,label_width,label_height)
+def find_route(layout: Borrowed[Layout], routes: Borrowed[list[Route]], edge_index: int, labels: Borrowed[list[str]], exterior_y: int) -> Candidate:
+    edge = layout.diagram.edges[edge_index]
+    a = layout.boxes[index_of(layout.diagram.nodes,edge.source)]
+    b = layout.boxes[index_of(layout.diagram.nodes,edge.target)]
+    mut outgoing = 0
+    mut incoming = 0
+    mut outgoing_position = 0
+    mut incoming_position = 0
+    for i in range(len(layout.diagram.edges)):
+        other = layout.diagram.edges[i]
+        if other.source == edge.source:
+            outgoing += 1
+            if i == edge_index:
+                outgoing_position = outgoing
+        if other.target == edge.target:
+            incoming += 1
+            if i == edge_index:
+                incoming_position = incoming
+    start = Point(x=a.x+a.w,y=a.y+16+(a.h-32)*outgoing_position//(outgoing+1))
+    end = Point(x=b.x,y=b.y+16+(b.h-32)*incoming_position//(incoming+1))
+    mut label_width = 0
+    mut label_height = 0
+    if len(labels) > 0:
+        label_width = widest_line(labels,"label",11)+16
+        label_height = len(labels)*15+6
+    mut best = Candidate(points=[],label_bounds=Bounds(x=0,y=0,w=0,h=0),score=1000000000)
+    if not edge.below and not layout.feedback[edge_index] and start.x < end.x:
+        for x in range(start.x+16,end.x-15,16):
+            path_points = [start.clone(),Point(x=x,y=start.y),Point(x=x,y=end.y),end.clone()]
+            proposed = candidate(path_points,layout,routes,edge.source,edge.target,label_width,label_height)
+            if proposed.score < best.score:
+                best = proposed
+    mut lanes: list[int] = []
+    for box in layout.boxes:
+        for y in [box.y-32,box.y+box.h+32]:
+            if y not in lanes:
+                lanes.append(y)
+    for group in layout.groups:
+        for y in [group.bounds.y-24,group.bounds.y+group.bounds.h+32]:
+            if y not in lanes:
+                lanes.append(y)
+    lanes.append(exterior_y+label_height+40)
+    for lane in lanes:
+        if edge.below or layout.feedback[edge_index]:
+            if lane < layout.bottom+32:
+                continue
+        for exit_corridor in range(4):
+            exit_x = start.x+24+((outgoing_position+exit_corridor)%4)*16
+            for entry_corridor in range(4):
+                entry_x = end.x-24-((incoming_position+entry_corridor)%4)*16
+                path_points = [start.clone(),Point(x=exit_x,y=start.y),Point(x=exit_x,y=lane),Point(x=entry_x,y=lane),Point(x=entry_x,y=end.y),end.clone()]
+                proposed = candidate(path_points,layout,routes,edge.source,edge.target,label_width,label_height)
                 if proposed.score < best.score:
                     best = proposed
-        mut lanes: list[int] = []
-        for box in layout.boxes:
-            for y in [box.y-32,box.y+box.h+32]:
-                if y not in lanes:
-                    lanes.append(y)
-        for group in layout.groups:
-            for y in [group.bounds.y-24,group.bounds.y+group.bounds.h+32]:
-                if y not in lanes:
-                    lanes.append(y)
-        lanes.append(exterior_y+label_height+40)
-        for lane in lanes:
-            if edge.below or layout.feedback[edge_index]:
-                if lane < layout.bottom+32:
-                    continue
-            for exit_corridor in range(4):
-                exit_x = start.x+24+((outgoing_position+exit_corridor)%4)*16
-                for entry_corridor in range(4):
-                    entry_x = end.x-24-((incoming_position+entry_corridor)%4)*16
-                    proposed = candidate([start,Point(x=exit_x,y=start.y),Point(x=exit_x,y=lane),Point(x=entry_x,y=lane),Point(x=entry_x,y=end.y),end],layout,routes,edge.source,edge.target,label_width,label_height)
-                    if proposed.score < best.score:
-                        best = proposed
+    return best
+
+
+pub def route_graph(layout: Layout) -> Result[Layout, str]:
+    mut routes: list[Route] = []
+    mut right = layout.width-48
+    mut diagnostics = layout.diagnostics.clone()
+    mut bottom = layout.bottom.clone()
+    mut exterior_y = layout.bottom.clone()
+    for edge_index in range(len(layout.diagram.edges)):
+        edge = layout.diagram.edges[edge_index].clone()
+        caption = edge.label.upper()
+        labels = wrap_text(caption,200,"label",11)
+        best = find_route(layout,routes,edge_index,labels,exterior_y)
         if len(best.points) == 0:
             return Err("No clear route and label space for "+edge.source+" -> "+edge.target+"; try a different composition")
         mut crossings = 0
@@ -185,18 +193,21 @@ pub def route_graph(layout: Layout) -> Result[Layout, str]:
                     if shared(best.points[i],best.points[i+1],prior.points[j],prior.points[j+1]):
                         overlaps_count += 1
         if crossings > 0:
-            diagnostics.append(Diagnostic(code="routing.crossing",severity="info",message=str(crossings)+" connector crossings use a visible gap",objects=[edge.source,edge.target]))
+            detail = str(crossings)+" connector crossings use a visible gap"
+            diagnostics.append(Diagnostic(code="routing.crossing",severity="info",message=detail,objects=[edge.source.clone(),edge.target.clone()]))
         if overlaps_count > 0:
-            diagnostics.append(Diagnostic(code="routing.shared-corridor",message="Some connector segments share a corridor; inspect "+edge.source+" -> "+edge.target,objects=[edge.source,edge.target]))
+            detail = "Some connector segments share a corridor; inspect "+edge.source+" -> "+edge.target
+            diagnostics.append(Diagnostic(code="routing.shared-corridor",message=detail,objects=[edge.source.clone(),edge.target.clone()]))
         mut dashed = edge.kind in ["signal", "response", "event"]
         if edge.stroke != "auto":
             dashed = edge.stroke == "dashed"
-        routes.append(Route(source=edge.source,target=edge.target,points=best.points,label=edge.label,labels=labels,label_bounds=best.label_bounds,kind=edge.kind,feedback=layout.feedback[edge_index],emphasis=edge.emphasis or edge.kind == "accent",dashed=dashed,open_head=edge.kind == "event"))
         for point in best.points:
             right = larger(right,point.x)
             bottom = larger(bottom,point.y)
             exterior_y = larger(exterior_y,point.y)
         right = larger(right,best.label_bounds.x+best.label_bounds.w)
+        routes.append(Route(source=edge.source.clone(),target=edge.target.clone(),points=best.points.clone(),label=edge.label.clone(),labels=labels,label_bounds=best.label_bounds.clone(),kind=edge.kind.clone(),feedback=layout.feedback[edge_index],emphasis=edge.emphasis or edge.kind == "accent",dashed=dashed,open_head=edge.kind == "event",id=edge.id.clone()))
+    mut result = layout.clone()
     result.routes = routes
     result.diagnostics = diagnostics
     result.width = larger(560,right+48)

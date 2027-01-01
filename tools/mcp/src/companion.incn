@@ -1,0 +1,68 @@
+"""Read-only sketch inspection, revision-bound proposals and previews."""
+from pub::pallay import digest_text
+from pub::pallay_diagram_lab import parse, arrange, svg, pipeline, preview, DrawingEdit
+from pub::ferry import departure
+from scenes import inspect_score, score_image
+
+
+pub model Reply:
+    pub summary: str
+    pub image: str = ""
+
+
+pub def example(kind: str) -> Result[str,str]:
+    if kind=="diagram":
+        return Ok(pipeline().replace("connect orders -> validate","edge ingest orders -> validate"))
+    if kind=="scene":
+        return departure()
+    return Err("Choose diagram or scene")
+
+
+def bounded(source: str) -> Result[None,str]:
+    if len(source)>24000 or len(source.split("\n"))>256:
+        return Err("Keep a sketch within 24000 characters and 256 lines")
+    for ch in source:
+        if ch<" " and ch not in ["\n","\r","\t"]:
+            return Err("Remove control characters from the sketch")
+    return Ok(None)
+
+
+pub def diagram(source: str, image: bool) -> Result[Reply,str]:
+    bounded(source)?
+    drawing = parse(source)?
+    if len(drawing.edges)>64:
+        return Err("Split sketches with more than 64 connections")
+    layout = arrange(drawing)?
+    mut lines = ["Revision "+digest_text(source),f"{drawing.family} · {layout.width} × {layout.height} px · {len(layout.boxes)} nodes · {len(layout.routes)} routes"]
+    for box in layout.boxes:
+        lines.append(f"{box.node.id} at ({box.x}, {box.y}) · {box.w} × {box.h} px")
+    for route in layout.routes:
+        lines.append(f"{route.id} {route.source} -> {route.target} · {len(route.points)} points")
+    for note in layout.diagnostics:
+        lines.append(note.severity+" "+note.code+" "+note.message)
+    mut result = Reply(summary="\n".join(lines))
+    if image:
+        result.image = svg(layout)
+    return Ok(result)
+
+
+pub def propose(source: str, base: str, action: str, target: str, value: str) -> Result[Reply,str]:
+    bounded(source)?
+    bounded(value)?
+    if action not in ["label","below"]:
+        return Err("Choose label for a named edge or below for two nodes")
+    edit = DrawingEdit(base=base,action=action,target=target,value=value)
+    changed = preview(source,edit)?
+    mut lines = ["Proposed revision "+changed.revision,"Based on "+changed.base]
+    for warning in changed.warnings:
+        lines.append(warning)
+    lines.append(changed.source)
+    return Ok(Reply(summary="\n".join(lines),image=changed.image))
+
+
+pub def scene(source: str, shot: str, cue: str, frame: int, image: bool) -> Result[Reply,str]:
+    selection = inspect_score(source,shot,cue,frame)?
+    mut result = Reply(summary=selection.report())
+    if image:
+        result.image = score_image(selection)?
+    return Ok(result)

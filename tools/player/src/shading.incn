@@ -1,0 +1,131 @@
+"""Bounded shader vocabulary. Only this target spells GPU declarations and operators."""
+from numbers import identifier
+
+
+def path(name: str) -> str:
+    pieces = name.split(".")
+    assert len(pieces)<=2 and identifier(pieces[0])
+    if len(pieces)==2:
+        assert len(pieces[1])>0 and len(pieces[1])<=4
+        for c in pieces[1]:
+            assert c in "xyzwrgba"
+    return name
+
+
+pub model Light:
+    pub source: str
+
+    pub def binary(self, operator: str, other: Light) -> Light:
+        assert operator in ["+","-","*","/","<",">","==",">=","<=","&&","||"]
+        return Light(source="("+self.source+operator+other.source+")")
+
+    def __add__(self, other: Light) -> Light:
+        return self.binary("+",other)
+
+    def __sub__(self, other: Light) -> Light:
+        return self.binary("-",other)
+
+    def __mul__(self, other: Light) -> Light:
+        return self.binary("*",other)
+
+    pub def over(self, other: Light) -> Light:
+        return self.binary("/",other)
+
+    pub def part(self, channels: str) -> Light:
+        return Light(source=self.source+"."+path(channels))
+
+
+pub def channel(name: str) -> Light:
+    return Light(source=path(name))
+
+
+pub def scalar(v: float) -> Light:
+    return Light(source=str(v))
+
+
+pub def index(v: int) -> Light:
+    return Light(source=str(v))
+
+
+pub def negative(v: Light) -> Light:
+    return Light(source="(-"+v.source+")")
+
+
+pub def pick(test: Light, a: Light, b: Light) -> Light:
+    return Light(source="("+test.source+"?"+a.source+":"+b.source+")")
+
+
+pub def fn_call(name: str, args: list[Light]) -> Light:
+    if name in ["vec2","vec3","vec4","mat2"]:
+        assert len(args)>=1 and len(args)<=4
+    elif name in ["fract","exp","sqrt","sin","cos","tanh","hash","float","length","abs","sq","floor","sign","noise","light"]:
+        assert len(args)==1
+    elif name in ["max","min","mod","step","pow","dot","texture"]:
+        assert len(args)==2
+    else:
+        assert name in ["mix","clamp","smoothstep"] and len(args)==3, "Unknown lighting operation "+name
+    return Light(source=name+"("+",".join([arg.source for arg in args])+")")
+
+
+def datatype(kind: str) -> str:
+    assert kind in ["float","vec2","vec3","vec4","bool","sampler2D","void"]
+    return kind
+
+
+pub model Shader:
+    pub lines: list[str] = []
+    pub depth: int = 0
+
+    pub def port(mut self, qualifier: str, kind: str, names: list[str]) -> None:
+        assert qualifier in ["uniform","in","out","flat in","flat out"]
+        for name in names:
+            assert identifier(name)
+        self.lines.append(qualifier+" "+datatype(kind)+" "+",".join(names)+";")
+
+    pub def begin(mut self, name: str, kind: str="void", arg_type: str="", arg: str="") -> None:
+        assert self.depth==0 and identifier(name)
+        mut args = ""
+        if arg_type!="":
+            assert identifier(arg)
+            args = datatype(arg_type)+" "+arg
+        self.lines.append(datatype(kind)+" "+name+"("+args+"){")
+        self.depth = 1
+
+    pub def define(mut self, kind: str, name: str, expr: Light) -> None:
+        assert self.depth>0 and identifier(name)
+        self.lines.append(datatype(kind)+" "+name+"="+expr.source+";")
+
+    pub def assign(mut self, name: str, op: str, expr: Light) -> None:
+        assert self.depth>0 and op in ["=","+=","-=","*="]
+        self.lines.append(path(name)+op+expr.source+";")
+
+    pub def branch(mut self, expr: Light) -> None:
+        self.lines.append("if("+expr.source+"){")
+        self.depth += 1
+
+    pub def otherwise(mut self) -> None:
+        assert self.depth>1
+        self.lines.append("}else{")
+
+    pub def result(mut self, expr: Light) -> None:
+        self.lines.append("return "+expr.source+";")
+
+    pub def skip(mut self) -> None:
+        self.lines.append("discard;")
+
+    pub def finish(mut self) -> None:
+        self.lines.append("return;")
+
+    pub def samples(mut self, count: int) -> None:
+        assert count>0 and count<=16
+        self.lines.append("for(int k=1;k<="+str(count)+";k++){")
+        self.depth += 1
+
+    pub def close(mut self) -> None:
+        assert self.depth>0
+        self.depth -= 1
+        self.lines.append("}")
+
+    pub def emit(self) -> str:
+        assert self.depth==0 and len(self.lines)>0
+        return "#version 300 es\nprecision highp float;\n"+"\n".join(self.lines)+"\n"

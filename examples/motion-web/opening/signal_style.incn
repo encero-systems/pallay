@@ -1,0 +1,9 @@
+"""Signal colors, typography, presentation and reduced motion."""
+pub def appearance(ink: str, end: int, distance: int) -> str:
+    mut styles: list[str] = []
+    styles.append('.orbit{color:'+ink+';--period:'+str(end*20)+'ms;max-width:1280px;margin:auto;font:1rem/1.5 system-ui,sans-serif;text-align:center}.orbit svg{width:100%;display:block}.orbit .spark{animation:transmit var(--period) linear infinite}')
+    styles.append('@keyframes transmit{from{stroke-dashoffset:0}to{stroke-dashoffset:-'+str(distance)+'}}')
+    styles.append('.orbit fieldset{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;border:0;padding:0;margin:0 auto 12px}.orbit label{display:flex;align-items:center;gap:9px;padding:10px 14px;cursor:pointer;color:#f8e9dc;border:1px solid #ffffff36;border-radius:30px;font-size:1rem}.orbit label:has(:checked){background:#ffe5cb;color:#211225}.orbit input{width:16px;height:16px;margin:0;accent-color:#e9600c}.orbit p{color:#edd9c9;margin:1.5em auto 0;max-width:40em}')
+    styles.append('@media(prefers-reduced-motion:reduce){.orbit .spark{animation:none;stroke-dashoffset:-500}.orbit .moving{display:none}}@media(max-width:550px){.orbit label{padding:10px;font-size:.92rem}}')
+    styles.append('.orbit .blocked{color:#ffaf85}.orbit label{min-height:44px;box-sizing:border-box}.orbit input{flex-shrink:0}')
+    return "".join(styles)

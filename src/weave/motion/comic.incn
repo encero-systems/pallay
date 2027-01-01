@@ -1,0 +1,261 @@
+"""COMIC profile for a resolved score and one reversible, director-approved visual edit."""
+from weave.motion.score import Score, Span
+from std.primitives.crumb import Budget, TextContext, TextDocument, read_comic_text, print_comic
+from std.primitives.crumb.text_syntax import type_spelling
+from std.primitives.crumb.values import Value, IntegerValue, ValueField
+from std.primitives.text import decode_utf8
+
+model Document:
+    pub parsed: TextDocument
+    pub canonical: str
+
+def document(source: str) -> Result[Document,str]:
+    mut budget = Budget.create(16777216,300000,64).map_err((e) => e.message())?
+    context = TextContext.core(budget).map_err((e) => e.message())?
+    doc = read_comic_text(source, context, budget).map_err((e) => e.message())?
+    data = print_comic(doc, context, budget).map_err((e) => e.message())?
+    valid, result = decode_utf8(data,false)
+    if not valid:
+        return Err("Invalid UTF-8")
+    return Ok(Document(parsed=doc,canonical=result))
+
+def integer(field: ValueField) -> Result[int,str]:
+    match field.value:
+        Value.Integer(number) =>
+            match number:
+                IntegerValue.Signed(n) => return Ok(int(n))
+                _ => return Err("Expected signed integer")
+        _ => return Err("Expected integer")
+
+def flag(field: ValueField) -> Result[bool,str]:
+    match field.value:
+        Value.Boolean(b) => return Ok(b)
+        _ => return Err("Expected boolean")
+
+def text(field: ValueField) -> Result[str,str]:
+    match field.value:
+        Value.Text(s) => return Ok(s)
+        _ => return Err("Expected text")
+
+def fields(doc: TextDocument, index: int, count: int) -> Result[list[ValueField],str]:
+    if index>=len(doc.values):
+        return Err("Missing record")
+    match doc.values[index].value:
+        Value.Record(row) =>
+            if len(row)==count:
+                return Ok(row)
+            return Err("Wrong record width")
+        _ => return Err("Expected record")
+
+pub def quoted(value: str) -> str:
+    return '"' + value.replace('\\','\\\\').replace('"','\\"').replace('\n','\\n').replace('\r','\\r').replace('\t','\\t') + '"'
+
+pub model Handle:
+    """Only these endpoints can move. A visual edit cannot retime a cue or change a decision."""
+    pub shot: str
+    pub channel: str
+    pub start: int
+    pub unit: str
+    pub minimum: int
+    pub maximum: int
+
+    pub def matches(self, name: str, span: Span) -> bool:
+        return name==self.shot and span.channel==self.channel and span.start==self.start
+
+pub model Reel:
+    pub revision: str
+    pub shots: list[str] = []
+    pub scores: dict[str,Score] = {}
+
+    pub def add(mut self, name: str, score: Score) -> None:
+        self.shots.append(name)
+        self.scores[name] = score
+
+    pub def save(self) -> Result[str,str]:
+        if len(self.shots)==0 or len(self.shots)!=len(self.scores) or self.revision=="":
+            return Err("Expected a revision and unique shot names")
+        mut data = "motion.Reel = Record { version: i64, revision: string }\n"
+        data += "motion.Shot = Record { name: string, duration: i64 }\n"
+        data += "motion.Cue = Record { name: string, frame: i64 }\n"
+        data += "motion.Span = Record { channel: string, start: i64, length: i64, stop: i64, first: i64, last: i64, smooth: boolean, returning: boolean }\n"
+        data += "motion.Reel << [(1," + quoted(self.revision) + ")]\n"
+        for name in self.shots:
+            score = self.scores[name]
+            data += "motion.Shot << [(" + quoted(name) + f",{score.duration})]\n"
+            for cue in sorted([key for key in score.cues.keys()]):
+                data += "motion.Cue << [(" + quoted(cue) + f",{score.cues[cue]})]\n"
+            for s in score.spans:
+                data += "motion.Span << [(" + quoted(s.channel) + f",{s.start},{s.length},{s.stop},{s.first},{s.last},{s.smooth},{s.returning})]\n"
+        return Ok(document(data)?.canonical)
+
+    pub def reopen(self, source: str) -> Result[Reel,str]:
+        """Require the full approved schema, shot order and values before materializing any pose."""
+        saved = document(source)?
+        if saved.canonical!=self.save()?:
+            return Err("Different score, take or schema. Use a visual override for changes.")
+        header = fields(saved.parsed,0,2)?
+        mut result = Reel(revision=text(header[1])?)
+        mut index = 1
+        for shot in self.shots:
+            spec = self.scores[shot]
+            row = fields(saved.parsed,index,2)?
+            index += 1
+            mut cues: dict[str,int] = {}
+            for i in range(len(spec.cues)):
+                cue = fields(saved.parsed,index,2)?
+                index += 1
+                cues[text(cue[0])?] = integer(cue[1])?
+            mut spans: list[Span] = []
+            for j in range(len(spec.spans)):
+                entry = fields(saved.parsed,index,8)?
+                index += 1
+                spans.append(Span(channel=text(entry[0])?,start=integer(entry[1])?,length=integer(entry[2])?,
+                                  stop=integer(entry[3])?,first=integer(entry[4])?,last=integer(entry[5])?,
+                                  smooth=flag(entry[6])?,returning=flag(entry[7])?))
+            result.add(text(row[0])?,Score(cues=cues,spans=spans,duration=integer(row[1])?))
+        return Ok(result)
+
+    pub def edit(self, handle: Handle, value: int) -> Result[str,str]:
+        if value<handle.minimum or value>handle.maximum:
+            return Err("Endpoint outside the director's range")
+        if handle.shot not in self.scores:
+            return Err("Missing shot")
+        for span in self.scores[handle.shot].spans:
+            if handle.matches(handle.shot,span):
+                mut data = "motion.Override = Record { version: i64, revision: string, shot: string, channel: string, start: i64, unit: string, before: i64, after: i64 }\n"
+                data += "motion.Override << [(1," + quoted(self.revision) + "," + quoted(handle.shot) + "," + quoted(handle.channel)
+                data += f",{span.start}," + quoted(handle.unit) + f",{span.last},{value})]"
+                return Ok(document(data)?.canonical)
+        return Err("Missing visual endpoint")
+
+    pub def apply(self, handle: Handle, source: str) -> Result[Reel,str]:
+        """Rebuild the approved edit from the requested value to reject stale and extra writes."""
+        patch = document(source)?
+        row = fields(patch.parsed,0,8)?
+        value = integer(row[7])?
+        if patch.canonical!=self.edit(handle,value)?:
+            return Err("Stale, unknown or duplicate visual edit")
+        mut result = Reel(revision=self.revision)
+        for name in self.shots:
+            score = self.scores[name]
+            mut spans: list[Span] = []
+            for span in score.spans:
+                if handle.matches(name,span):
+                    spans.append(Span(channel=span.channel,start=span.start,length=span.length,stop=span.stop,
+                                      first=span.first,last=value,smooth=span.smooth,returning=span.returning))
+                else:
+                    spans.append(span)
+            result.add(name,Score(cues=score.cues,spans=spans,duration=score.duration))
+        return Ok(result)
+
+def checked_span(row: list[ValueField], duration: int) -> Result[Span,str]:
+    channel = text(row[0])?
+    start = integer(row[1])?
+    length = integer(row[2])?
+    stop = integer(row[3])?
+    first = integer(row[4])?
+    last = integer(row[5])?
+    if channel=="" or len(channel)>128 or start< -1000000 or start>duration or length<1 or length>1000000:
+        return Err("Invalid channel, start or length on "+channel)
+    if stop<=start or stop>duration or stop>start+length:
+        return Err("Invalid end frame on "+channel)
+    if first< -1000000000 or first>1000000000 or last< -1000000000 or last>1000000000:
+        return Err("Endpoint outside inspection range on "+channel)
+    return Ok(Span(channel=channel,start=start,length=length,stop=stop,first=first,last=last,
+                   smooth=flag(row[6])?,returning=flag(row[7])?))
+
+
+pub def inspect_reel(source: str) -> Result[Reel,str]:
+    """Bounded inspection of untrusted COMIC. For production approval use Reel.reopen with the author's score."""
+    if len(source)>65536:
+        return Err("Inspection supports up to 65536 characters")
+    doc = document(source)?
+    data = doc.parsed
+    if len(data.values)<2 or len(data.values)>512:
+        return Err("Expected a reel and at most 511 shot, cue and span records")
+    header = fields(data,0,2)?
+    if integer(header[0])?!=1:
+        return Err("Unsupported reel version")
+    mut reel = Reel(revision=text(header[1])?)
+    mut index = 1
+    while index<len(data.values):
+        if type_spelling(data.values[index].storage_type)!="motion.Shot":
+            return Err("Expected motion.Shot")
+        shot = fields(data,index,2)?
+        name = text(shot[0])?
+        duration = integer(shot[1])?
+        if name=="" or len(name)>128 or name in reel.shots or duration<0 or duration>1000000:
+            return Err("Invalid or duplicate shot "+name)
+        index += 1
+        mut cues: dict[str,int] = {}
+        mut spans: list[Span] = []
+        while index<len(data.values):
+            kind = type_spelling(data.values[index].storage_type)
+            if kind=="motion.Shot":
+                break
+            if kind=="motion.Cue":
+                cue = fields(data,index,2)?
+                label = text(cue[0])?
+                at = integer(cue[1])?
+                if label=="" or len(label)>128 or label in cues or at<0 or at>duration:
+                    return Err("Invalid or duplicate cue "+label)
+                cues[label] = at
+            elif kind=="motion.Span":
+                span = checked_span(fields(data,index,8)?,duration)?
+                for other in spans:
+                    if span.channel==other.channel and span.start<other.stop and other.start<span.stop:
+                        return Err("Overlapping writes to "+span.channel)
+                spans.append(span)
+            else:
+                return Err("Unexpected record in "+name)
+            index += 1
+        reel.add(name,Score(cues=cues,spans=spans,duration=duration))
+    if reel.save()?!=doc.canonical:
+        return Err("Unexpected reel schema or record order")
+    return Ok(reel)
+
+
+pub def canonical_motion(source: str) -> Result[str,str]:
+    return Ok(document(source)?.canonical)
+
+
+pub def read_motion_take(source: str, asset: str, revision: str, end: int) -> Result[str,str]:
+    """Accept only a matching, bounded take and return native canonical COMIC."""
+    if len(source)>524288:
+        return Err("Oversized recording")
+    doc = document(source)?
+    header = fields(doc.parsed,0,5)?
+    if integer(header[0])?!=1 or text(header[1])?!=asset or text(header[2])?!=revision:
+        return Err("Recording belongs to another production")
+    variant = flag(header[3])?
+    duration = integer(header[4])?
+    if duration<0 or duration>60000 or len(doc.parsed.values)>4097:
+        return Err("Recording outside the supported duration or input count")
+    mut data = "motion.Take = Record { version: i64, asset: string, revision: string, variant: boolean, duration: i64 }\n"
+    data += "motion.TakeEvent = Record { at: i64, action: string, x: i64, y: i64, proximity: i64, position: i64 }\n"
+    data += "motion.Take << [(1,"+quoted(asset)+","+quoted(revision)+f",{variant},{duration})]\n"
+    mut previous = 0
+    mut records: list[str] = []
+    for i in range(1,len(doc.parsed.values)):
+        row = fields(doc.parsed,i,6)?
+        stamp = integer(row[0])?
+        action = text(row[1])?
+        x = integer(row[2])?
+        y = integer(row[3])?
+        proximity = integer(row[4])?
+        position = integer(row[5])?
+        if stamp<previous or stamp>duration or action not in ["pointer","pulse","restart","seek","variant"]:
+            return Err("Invalid recording event")
+        if x< -1000 or x>1000 or y< -1000 or y>1000 or proximity<0 or proximity>1000 or position<0 or position>end:
+            return Err("Recording value out of range")
+        if action!="pointer" and (x!=0 or y!=0 or proximity!=0):
+            return Err("Unexpected pointer")
+        if action!="seek" and position!=0:
+            return Err("Unexpected position")
+        previous = stamp
+        records.append(f"({stamp},"+quoted(action)+f",{x},{y},{proximity},{position})")
+    if len(records)>0:
+        data += "motion.TakeEvent << ["+",".join(records)+"]\n"
+    if canonical_motion(data)?!=doc.canonical:
+        return Err("Unknown or stale recording schema")
+    return Ok(doc.canonical)

@@ -193,7 +193,7 @@ def attachment_policy() -> Result[None, str]:
     document = parse_markdown(SOURCE, "README.md", {}, [], "", Some(admitted))?
     validate_mermaid_document(document.root, document.diagrams, Some(admitted))?
     for mutation in ["mount", "runtime-route", "license-route", "digest", "integrity"]:
-        mut forged = admitted
+        mut forged = admitted.clone()
         if mutation == "mount":
             forged.mount = "//elsewhere/"
         elif mutation == "runtime-route":
@@ -214,7 +214,7 @@ def attachment_policy() -> Result[None, str]:
         Ok(_) => assert_false(true, "Missing renderer was accepted")
         Err(error) => assert_true(error.contains("no admitted renderer"), error)
     # An unused optional renderer neither reads files nor emits a runtime.
-    mut unused = admitted
+    mut unused = admitted.clone()
     unused.runtime.source = "absent-runtime"
     validate_mermaid_document(element("div", {}, []), [], Some(unused))?
     assert_eq(mermaid_head([], unused), "")

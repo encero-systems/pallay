@@ -1,7 +1,7 @@
 """Activity records preserve projection behavior while exposing declared labels only."""
 
 from std.testing import assert_eq, assert_true, assert_false
-from weave.contracts import (
+from pub::pallay.weave.contracts import (
     ActivityContext,
     ActivityDeclaration,
     ActivityField,
@@ -16,9 +16,9 @@ from weave.contracts import (
     group,
     payload,
 )
-from weave.activity import validate_activities, validate_activity_context, observe_activity
-from weave.compiler import initial_state, reduce
-from targets.web import lower_web, plan_json
+from pub::pallay.weave.activity import validate_activities, validate_activity_context, observe_activity
+from pub::pallay.weave.compiler import initial_state, reduce
+from pub::pallay.targets.web import lower_web, plan_json
 
 
 def sample() -> Experience:

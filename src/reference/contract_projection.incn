@@ -84,7 +84,7 @@ pub def contract_type_name(shape: ContractType, language: str) -> str:
         return "Sequence["+contract_type_name(shape.arguments[0],language)+"]"
     if shape.kind == "tuple":
         return "("+", ".join([contract_type_name(item,language) for item in shape.arguments])+")"
-    mut name = shape.name
+    mut name = shape.name.clone()
     if shape.kind == "primitive":
         if language == "rust" and name == "owned_text":
             name = "String"
@@ -120,7 +120,7 @@ pub def project_reference_contract(contract: ReferenceContract, language: str) -
         return Err("Unknown authoring perspective: "+language)
     mut catalog = ReferenceCatalog(module="coexistence",package=contract.name,version="spike",source_name="Source-bound Incan and Rust producers",source_digest=digest_text(contract.to_json()),producer="Checked Incan metadata + Rustdoc JSON 61",metadata_digest=digest_text(contract.to_json()),raw_metadata=contract.to_json(),symbols=[],perspective=language)
     for declaration in contract.declarations:
-        mut kind = declaration.kind
+        mut kind = declaration.kind.clone()
         if kind == "struct":
             kind = "model"
         mut symbol = CatalogSymbol(name=declaration.name,identity=declaration.identity,kind=kind,summary=declaration.documentation.split("\n")[0],documentation=declaration.documentation,callable=CatalogCallable(name="",identity="",signature=""),definition_language=declaration.definition_language)

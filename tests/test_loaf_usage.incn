@@ -10,8 +10,13 @@ from pub::pallay import compile_loaf_usage, usage_bundle_files, contract_type_na
 
 
 def fixture() -> Result[str, str]:
-    root = get_or("PALLAY_DOCS_ROOT","../..")
-    return Path(root+"/target/api-inputs/loaf-usage/bundle.json").read_text("utf-8","strict").map_err((error) => error.message())
+    root = get_or("PALLAY_DOCS_ROOT","")
+    if root!="":
+        return Path(root+"/target/api-inputs/loaf-usage/bundle.json").read_text("utf-8","strict").map_err((error) => error.message())
+    data = Path("tests/fixtures/usage/regex-1.12.3.bundle").read_text("utf-8","strict").map_err((error) => error.message())?
+    if digest_text(data)!="sha256:ca47cd16f48d58a3181b0b6fbcf04f575c1701b49db31b534dc424500ca9bf24":
+        return Err("Unexpected Regex fixture digest")
+    return Ok(data)
 
 
 def check_usage_reference() -> Result[None, str]:

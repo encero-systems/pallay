@@ -1,0 +1,59 @@
+"""Stable authoring references through sketch, typed layout and SVG output."""
+from std.testing import assert_eq, assert_true
+from authoring import sketch
+from language import parse
+from layout import arrange
+from drawing import svg
+from editing import DrawingEdit, preview
+from pub::pallay import digest_text
+
+
+def test_named_edges_preserve_parallel_style_and_target_identity() -> None:
+    # -- Arrange --
+    source = 'source a "Desk"\nservice b "Press"\nedge art a -> b "Art" data\nedge proof a -> b "Proof" event below\nstroke proof dashed\nemphasize art\n'
+    # -- Act --
+    saved = sketch(parse(source).unwrap())
+    layout = arrange(parse(saved).unwrap()).unwrap()
+    image = svg(layout)
+    # -- Assert --
+    assert_eq(sketch(layout.diagram),saved)
+    assert_eq(layout.routes[0].id,"art")
+    assert_true(layout.routes[0].emphasis)
+    assert_eq(layout.routes[1].id,"proof")
+    assert_true(layout.routes[1].dashed)
+    assert_true(image.contains('data-edge-id="proof"'))
+    assert_true(parse(source+"edge art a -> b").is_err())
+    assert_true(parse(source+"stroke a -> b solid").is_err())
+    assert_true(parse(source+"stroke missing dashed").is_err())
+
+
+def test_below_is_a_relationship_independent_of_declaration_order() -> None:
+    # -- Arrange --
+    source = 'output sink "Sink"\nservice api "API"\nsource client "Client"\nbelow sink api\nbelow api client\n'
+    # -- Act --
+    layout = arrange(parse(source).unwrap()).unwrap()
+    reopened = arrange(parse(sketch(layout.diagram)).unwrap()).unwrap()
+    # -- Assert --
+    assert_true(reopened.boxes[0].y >= reopened.boxes[1].y+reopened.boxes[1].h+24)
+    assert_true(reopened.boxes[1].y >= reopened.boxes[2].y+reopened.boxes[2].h+24)
+    assert_true(arrange(parse(source+"below client sink").unwrap()).is_err())
+    assert_true(arrange(parse(source+"row sink 2").unwrap()).is_err())
+    assert_true(parse(source+"below sink absent").is_err())
+    assert_true(parse(source+"below sink sink").is_err())
+    assert_true(parse(source+"align sink api").is_err())
+    assert_true(parse(source+'group pair "Pair" api client').is_err())
+
+
+def test_proposed_label_is_bounded_and_preserves_unrelated_source() -> None:
+    # -- Arrange --
+    source = 'source a "Desk"\nservice b "Press"\n  edge art a -> b "Old #1" data  # original\n'
+    base = digest_text(source)
+    edit = DrawingEdit(base=base,action="label",target="art",value="New #2")
+    # -- Act --
+    result = preview(source,edit).unwrap()
+    # -- Assert --
+    assert_eq(result.source,source.replace("Old #1","New #2"))
+    assert_eq(result.base,base)
+    assert_eq(result.revision,digest_text(result.source))
+    assert_true(preview(result.source,edit).is_err())
+    assert_true(preview(source,DrawingEdit(base=base,action="label",target="absent",value="Text")).is_err())

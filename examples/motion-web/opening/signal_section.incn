@@ -1,0 +1,38 @@
+"""The homepage and guide share the same native figure and matching projects."""
+from document.tree import DocumentNode
+from document.sections import section, heading, eyebrow, stack, prompt, paragraph, code_block, download, disclosure, link, live
+from signal import network
+
+
+def setting(seconds: int, ink: str, file: str) -> DocumentNode:
+    code = f'return Transmission(seconds={seconds},ink="{ink}")'
+    return stack(file,[code_block(code),download("Download this project",file+".zip")])
+
+
+pub def choices() -> DocumentNode:
+    return live([
+        setting(6,"#ffc365","signal"),setting(12,"#ffc365","signal-slow"),
+        setting(6,"#65ffe8","signal-aqua"),setting(12,"#65ffe8","signal-slow-aqua"),
+    ],"choices")
+
+
+pub def showcase(flight: str) -> DocumentNode:
+    intro = stack("legend",[
+        eyebrow("Build with Pallay · Interactive diagrams"),
+        heading("Let readers ","try the idea."),
+        paragraph("Imagine you’re writing about how networks work. A drawing can show the route a message takes. With Pallay, your readers can break the route and find another way through."),
+        prompt("Watch the message travel from Home to Haven. Then select ","Relay offline"),
+    ])
+    build = disclosure("Build this diagram",[
+        paragraph("Choose Aqua signal or Half speed above. Watch the line in edition() change. The project keeps your color and flight time. Relay status, routing and pause are playback controls."),
+        choices(),
+        stack("links",[link("Build instructions","guide.html#build"),link("Open original full screen","signal.html")]),
+    ],"extract matching")
+    inspect = disclosure("How the animation works",[
+        paragraph("The pulse travels from 0 to 1000 along whichever route the reader chooses. At 50 ticks per second, the six-second trip takes 300 ticks."),
+        code_block(flight),
+        paragraph("Five switches make 32 possible settings. Weave works out which route, explanation and project belong together. The interaction plan records every combination."),
+        stack("links",[download("Incan source","signal.incn"),download("Motion score","signal.comic"),
+                       download("Weave decisions","signal-panel.comic")]),
+    ])
+    return section("signal",[intro,network().view(),build,inspect],"network")

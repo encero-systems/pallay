@@ -223,10 +223,10 @@ def has_html_attribute(node: DocumentNode, attribute: str) -> bool:
 
 def attribute_mutation_errors(node: DocumentNode, component_ids: list[str], attribute: str, tag: str = "", inside_component: bool = false, inside_mutation: bool = false) -> list[str]:
     """Reject equal, enclosing and enclosed mutation roots, including anonymous wrappers."""
-    mut component = inside_component
+    mut component = inside_component.clone()
     if node.attributes.get("id").unwrap_or("") in component_ids:
         component = true
-    mut mutation = inside_mutation
+    mut mutation = inside_mutation.clone()
     if has_html_attribute(node, attribute) and (tag == "" or node.tag == tag):
         mutation = true
     if component and mutation:

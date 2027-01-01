@@ -1,9 +1,0 @@
-[project]
-name = "pallay_koheesio"
-version = "0.1.0"
-
-[dependencies]
-pallay = { path = "../.." }
-
-[project.scripts]
-main = "src/main.incn"

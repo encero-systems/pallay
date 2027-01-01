@@ -1,6 +1,6 @@
 # Pallay
 
-![Pallay woven mark](docs/brand/pallay-woven-mark-direction.png)
+[Build the interactive ferry](examples/presentations/README.md) · [Run the diagram gallery](docs/implementation/typography.md) · [Incan and Oven for agents](llms.txt)
 
 **Pallay is the Incan-native authored-experience system.** It lets an author construct an interface and state what must remain true when that interface observes or acts on the world.
 
@@ -47,12 +47,28 @@ The real proof surfaces are Pallay's complete website, an Encero AI Workbench br
 | [RFC 000](docs/rfcs/000_pallay_charter.md) | Draft normative charter |
 | [RFC reconciliation](docs/rfcs/RECONCILIATION.md) | Disposition and rewrite plan for RFC 001–015 |
 | [Roadmap](docs/roadmap.md) | Scenario-broad, target-narrow v0.1 and later expansion |
-| [Brand direction](docs/brand/README.md) | Selected woven identity and product/docs directions |
+| [Pallay Motion](docs/implementation/motion-basics.md) | Build and inspect a deterministic score |
 
-## Build and try the executable consumers
+## Build Pallay
 
-```console
-PALLAY_INCAN=incan tools/build-examples
+Use the [public Incan and Oven 0.6.0-dev.17 kit](https://github.com/encero-systems/incan-pub-playground/releases/tag/pallay-dev17-59da4ef7) on Apple silicon macOS. Follow the kit installation instructions, keep the same terminal open and change into the checkout. The root package resolves its dependencies from the installed toolchain. It needs no sibling repositories, compiler source checkout, registry account or Node installation.
+
+```sh
+set -e
+oven lock --check
+oven build src/lib.incn --locked
+oven build src/main.incn target/bin --locked
+./target/bin/pallay
+```
+
+The first build produces the library. The second runs a small disclosure example when you start the executable. For an interactive page, [build the ferry](examples/presentations/README.md). For an agent connection, [run the local MCP server](tools/mcp/README.md). See the [build and verification guide](docs/implementation/dev17.md) for exact prerequisites and known limits.
+
+## Try the web examples
+
+The Incan command builds two consumers and writes their pages under each example’s `dist` directory. Only the last two commands require Node.
+
+```sh
+./target/bin/pallay examples
 node --test tests/browser/*.test.mjs
 node tools/serve.mjs
 ```
@@ -60,6 +76,20 @@ node tools/serve.mjs
 Open `http://127.0.0.1:4182/course/` or `http://127.0.0.1:4182/koheesio/`. The examples are independently compiled packages importing `pub::pallay`; their content, composition, state, transitions, bindings and styles are authored in Incan. HTML, CSS and JavaScript are target outputs. No consumer JavaScript or authored Rust is required. Node serves local preview files and runs development tests; static hosting requires no Node application runtime.
 
 Koheesio exercises a 90-run fixture history, task selection, switching runs, graph/list/code perspectives, a task-specific execution table, pane collapse, dock expansion and fixture logs. The course exercises content, progression, disabled controls and disclosure. These are proof consumers, not migrations of the existing products. See [authoring](docs/authoring.md) and [implementation status](docs/implementation/status.md).
+
+## Hosted browser profile
+
+The dev.13 browser package also exposes a hosted projection for Incan applications. A host builds a passive `Experience` with stable node IDs, calls `host_document` for the first page, and returns validated `host_surface` fragments in subsequent `HostReply` records. Forms, multiline fields, lists, embedded JPEGs, and sandboxed same-origin previews use semantic node kinds. Client-side transitions and observation bindings remain on the standalone `lower_web` path. The hosted renderer rejects them to avoid silently discarding their behavior.
+
+The browser driver forwards gestures as `HostEvent` records. A host can return a same-origin `HostRequest` with a typed application payload serialized as JSON. The driver reports the result to the host before refreshing the surface. The host owns session identity, action policy, approval checks, and all writes. Treat every event field as untrusted, including saved view preferences and returned results. Render model text through surface content and attributes. Supply `HostReply.surface` only from the validated renderer.
+
+The hosted driver owns `aria-busy` on the root while events are queued. Applying an intermediate surface keeps the root busy until the last pending event finishes, including any follow-up request and projection.
+
+A host may set `HostReply.on_mount` on the initial document to request one named event when the surface opens. The event also carries any saved preferences, so opening the document does not dispatch a second preferences event. Use this for observation or synchronization on reload. It must never authorize an effect.
+
+For a small attachment, use an input with `type="file"` in a hosted form. Set `accept` to suggest file types. On explicit submission the generated browser driver sends each chosen file's basename and base64 bytes in `HostEvent.files`, keyed by the input ID. It omits those inputs from `values`. The driver limits a submission to 65,536 bytes of file content and omits the files on subsequent request results. A host must check decoded sizes, names and contents itself. The browser filter is a convenience. Avoid retaining files in preferences or forwarding them to unrelated handlers.
+
+The dev.13 profile is historical. The current [hosted tests](tests/test_hosted.incn) import the dev.17 package.
 
 ## Existing contract probes
 
@@ -75,13 +105,10 @@ Pallay is authored in Incan. Existing Rust libraries may be consumed through dir
 
 ## Development
 
-With a compatible Incan toolchain:
-
-```console
-incan oven bake --project .
-incan build --lib --locked
-incan test tests --locked
-incan run src/main.incn --locked
-```
+Start with [the dev.17 checks](docs/implementation/dev17.md). Keep generated locks intact when building a checkout. When developing the library, update each path consumer deliberately after changing its dependency.
 
 See [AGENTS.md](AGENTS.md) for repository rules and boundaries.
+
+## Acknowledgments
+
+Thank you to **[Cathryn Lavery](https://github.com/cathrynlavery)**, creator of [Diagram Design](https://github.com/cathrynlavery/diagram-design). Her work influenced how Pallay lays out different kinds of diagrams, routes arrows clear of labels and builds legends from what’s actually on the page. See the [diagram gallery](examples/diagram-lab/README.md) for examples.

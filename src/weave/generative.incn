@@ -1,0 +1,160 @@
+"""Generate and validate a finite composition of host-owned surfaces."""
+
+from std.serde import json
+from weave.contracts import SurfaceNode, group
+
+
+pub model PanelComponent:
+    """A named, single-use component with named plain-text arguments."""
+
+    pub key: str
+    pub hint: str
+    pub arguments: list[str]
+    pub required: bool = false
+    pub limit: int = 1000
+
+
+@derive(json)
+model WireBlock:
+    component: str
+    values: dict[str, str]
+
+
+@derive(json)
+model WirePanel:
+    summary: str
+    blocks: list[WireBlock]
+
+
+@derive(json)
+pub model PanelBlock:
+    pub component: str
+    pub values: list[str]
+
+
+@derive(json)
+pub model PanelProgram:
+    pub summary: str
+    pub blocks: list[PanelBlock]
+
+
+def valid_name(name: str) -> bool:
+    if len(name) < 1 or len(name) > 40:
+        return false
+    for c in name:
+        if not "abcdefghijklmnopqrstuvwxyz0123456789-".contains(c):
+            return false
+    return true
+
+
+const PANEL_SCHEMA = """{"type":"object","properties":{"summary":{"type":"string","maxLength":500},"blocks":{"type":"array","minItems":MINIMUM,"maxItems":MAXIMUM,"items":{"anyOf":[BLOCKS]}}},"required":["summary","blocks"],"additionalProperties":false}"""
+const BLOCK_SCHEMA = """{"type":"object","properties":{"component":{"type":"string","enum":["KEY"]},"values":{"type":"object","properties":{FIELDS},"required":[NAMES],"additionalProperties":false}},"required":["component","values"],"additionalProperties":false}"""
+
+
+pub model PanelLibrary:
+    """An application offers a fresh library for the current target and permissions."""
+
+    pub offers: list[PanelComponent]
+
+    def keys(self) -> Result[list[str], str]:
+        if len(self.offers) < 1 or len(self.offers) > 16:
+            return Err("Offer between one and sixteen panel components.")
+        mut keys: list[str] = []
+        for item in self.offers:
+            if not valid_name(item.key) or item.key in keys:
+                return Err("Use short, unique lowercase component keys.")
+            if len(item.arguments) > 16 or item.hint.strip() == "":
+                return Err("Give each component instructions and zero to sixteen arguments.")
+            mut names: list[str] = []
+            for name in item.arguments:
+                if not valid_name(name) or name in names:
+                    return Err("Use distinct lowercase argument names.")
+                names.append(name)
+            if item.limit < 1 or item.limit > 1000:
+                return Err("Choose a text limit from 1 to 1,000 characters.")
+            keys.append(item.key)
+        return Ok(keys)
+
+    pub def schema(self) -> Result[str, str]:
+        keys = self.keys()?
+        mut schemas: list[str] = []
+        mut minimum = 0
+        for item in self.offers:
+            mut names: list[str] = []
+            mut fields: list[str] = []
+            for name in item.arguments:
+                quoted = '"' + name + '"'
+                names.append(quoted)
+                fields.append(quoted + ':{"type":"string","maxLength":' + str(item.limit) + '}')
+            schemas.append(BLOCK_SCHEMA.replace("KEY",item.key).replace("FIELDS",",".join(fields)).replace("NAMES",",".join(names)))
+            if item.required:
+                minimum += 1
+        return Ok(PANEL_SCHEMA.replace("MINIMUM",str(max([1,minimum]))).replace("MAXIMUM",str(len(keys))).replace("BLOCKS",",".join(schemas)))
+
+    pub def guide(self) -> Result[str, str]:
+        _keys = self.keys()?
+        mut lines = ["Give a short summary (up to 500 characters). Compose blocks in display order. Use each component at most once. Give values as an object with exactly its named fields. Use nonempty plain text strings. Include every required component."]
+        for item in self.offers:
+            mut mode = "optional"
+            if item.required:
+                mode = "required"
+            lines.append(item.key + " (" + mode + ", " + ", ".join(item.arguments) + ") " + item.hint + " Maximum characters per value = " + str(item.limit) + ".")
+        return Ok("\n".join(lines))
+
+    pub def decode(self, source: str) -> Result[PanelProgram, str]:
+        """Resolve the named wire fields into declaration order for a stable host binding."""
+        _keys = self.keys()?
+        wire = WirePanel.from_json(source).map_err((_error) => "Cannot read the proposed panel.")?
+        mut blocks: list[PanelBlock] = []
+        for block in wire.blocks:
+            mut values: list[str] = []
+            for item in self.offers:
+                if item.key == block.component:
+                    if len(block.values) != len(item.arguments):
+                        return Err("Wrong field count for " + item.key + ".")
+                    for name in item.arguments:
+                        if name not in block.values:
+                            return Err("Missing field " + name + ".")
+                        values.append(block.values[name])
+            blocks.append(PanelBlock(component=block.component,values=values))
+        program = PanelProgram(summary=wire.summary,blocks=blocks)
+        self.check(program)?
+        return Ok(program)
+
+    pub def check(self, program: PanelProgram) -> Result[None, str]:
+        keys = self.keys()?
+        if program.summary.strip() == "" or len(program.summary) > 500 or len(program.blocks) < 1 or len(program.blocks) > len(keys):
+            return Err("Expected a short summary and a nonempty panel.")
+        mut used: list[str] = []
+        for block in program.blocks:
+            if block.component not in keys or block.component in used:
+                return Err("The panel requested an unavailable or repeated component.")
+            used.append(block.component)
+            for item in self.offers:
+                if item.key != block.component:
+                    continue
+                if len(block.values) != len(item.arguments):
+                    return Err("Wrong number of values for " + item.key + ".")
+                for value in block.values:
+                    if value.strip() == "" or len(value) > item.limit:
+                        return Err("Use 1 to " + str(item.limit) + " characters per value for " + item.key + ".")
+        for item in self.offers:
+            if item.required and item.key not in used:
+                return Err("Missing required component " + item.key + ".")
+        return Ok(None)
+
+    pub def render(self, id: str, program: PanelProgram, slots: list[SurfaceNode]) -> Result[SurfaceNode, str]:
+        """Only accept one host-built surface per block, named <id>-<component>."""
+        self.check(program)?
+        if id.strip() == "" or len(slots) != len(program.blocks):
+            return Err("Supply a panel identity and exactly one binding per component.")
+        mut children: list[SurfaceNode] = []
+        for block in program.blocks:
+            mut matches: list[SurfaceNode] = []
+            for slot in slots:
+                if slot.id == id + "-" + block.component:
+                    matches.append(slot)
+            if len(matches) != 1:
+                return Err("Missing or ambiguous panel binding for " + block.component + ".")
+            children.append(matches[0])
+        return Ok(group(id, children, "generative-panel"))

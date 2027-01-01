@@ -11,6 +11,7 @@ Pallay RFCs define normative user-facing behavior and architectural contracts. T
 | [002](002_content_binding_syntax.md) | Executable Projection Bindings | Draft |
 | [003](003_interaction_action_syntax.md) | Effects, Flows and Executable Projection Transitions | Draft |
 | [016](016_versioned_interactive_activity_artifacts.md) | Versioned Interactive Activity Artifacts | Draft |
+| [017](017_generative_panels.md) | Generative Panels | Draft |
 
 RFC numbers 004 through 015 remain reserved while their previous Drafts are rebuilt against RFC 000. Drafts 001–003 now specify the executable foundation and retain broader v0.1 obligations. Their proposed dispositions are recorded in the [RFC reconciliation matrix](RECONCILIATION.md). The old Draft bodies are retained only in the maintainer's ignored research archive and are not part of the public design.
 

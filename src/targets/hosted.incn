@@ -1,0 +1,336 @@
+"""Pallay browser transport for Incan hosts. Authority stays with the host's checked endpoints."""
+
+from std.serde import json
+from std.encoding.base64 import standard_b64encode
+from rust::std::string import String as RustString
+from weave.contracts import Experience
+from targets.web import escape, quote, local_path, hosted_fragment
+
+
+@derive(json)
+pub model HostFile:
+    pub name: str
+    pub encoded: str
+
+
+@derive(json)
+pub model HostEvent:
+    pub node: str
+    pub state: str
+    pub values: dict[str, str]
+    pub result: str
+    pub preferences: str
+    pub files: Option[dict[str, HostFile]] = None
+
+
+@derive(json)
+pub model HostProgress:
+    pub panel: str
+    pub message: str
+    pub cancel: str
+    pub poll_path: str
+    pub cancel_path: str
+    pub identifier: str
+
+
+@derive(json)
+pub model HostRequest:
+    """One same-origin request. An empty payload means GET. Downloads are base64 responses."""
+
+    pub path: str
+    pub payload: str = ""
+    pub progress: Option[HostProgress] = None
+    pub download: str = ""
+    pub pending: str = ""
+
+
+@derive(json)
+pub model HostViewport:
+    pub frames: list[str]
+    pub width: int
+    pub height: int
+    pub fit: bool
+    pub description: str
+
+
+@derive(json)
+pub model HostDialog:
+    pub trigger: str
+    pub panel: str
+    pub enter: str
+    pub leave: str
+
+
+@derive(json)
+pub model HostReply:
+    pub state: str = ""
+    pub surface: str = ""
+    pub error: str = ""
+    pub storage: str = ""
+    pub on_mount: str = ""
+    pub preferences: str = ""
+    pub focus: str = ""
+    pub scroll_end: str = ""
+    pub location: str = ""
+    pub clear: list[str] = []
+    pub request: Option[HostRequest] = None
+    pub viewport: Option[HostViewport] = None
+    pub dialog: Option[HostDialog] = None
+    pub clean_required: dict[str, str] = {}
+    pub fields: dict[str, str] = {}
+    pub page_sources: list[str] = []
+
+
+pub def host_surface(app: Experience) -> Result[str, str]:
+    return hosted_fragment(app)
+
+
+pub def host_document(app: Experience, initial: HostReply, path: str, status: str) -> Result[str, str]:
+    """Compile a hosted projection with its generic browser driver and escaped initial data."""
+    if not local_path(path):
+        return Err("PLY-H015: Host endpoint must be a same-origin path")
+    surface = hosted_fragment(app)?
+    stylesheet = standard_b64encode(RustString.from(app.stylesheet).into_bytes())
+    driver = browser_driver() + "\nmount(" + quote(path) + "," + quote(status) + ",JSON.parse(" + quote(
+        initial.to_json(),
+    ) + "));"
+    module = standard_b64encode(RustString.from(driver).into_bytes())
+    head = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\"><title>" + escape(
+        app.title,
+    ) + "</title><link rel=\"stylesheet\" href=\"data:text/css;base64," + stylesheet + "\"></head>"
+    return Ok(
+        head + "<body data-pallay-experience=\"" + escape(app.name) + "\">" + surface + "<script type=\"module\" src=\"data:text/javascript;base64," + module + "\"></script></body></html>",
+    )
+
+
+def browser_driver() -> str:
+    """Target mechanics only. Sessions, commands, labels and model updates come from the host."""
+    return """
+function mount(path, status, frame) {
+  const byId = id => document.getElementById(id);
+  const root = document.body.firstElementChild;
+  const report = text => { byId(status).textContent = text; };
+  let progress, presentation, sending = false, queue = Promise.resolve(), pending = 0;
+  const post = async (target, payload) => {
+    const url = new URL(target, location.href);
+    if (url.origin !== location.origin) throw Error('Invalid host address');
+    const response = await fetch(url, payload ? {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:payload
+    } : {cache:'no-store'});
+    const text = await response.text();
+    if (!response.ok) throw Error(text || 'Host returned HTTP ' + response.status);
+    return text;
+  };
+
+  // Reconcile by stable surface identity. Moving an iframe would reset its browsing context.
+  function reconcile(node, next) {
+    if (node.isEqualNode(next)) {
+      if (node.matches('input[type=checkbox]')) node.checked = next.checked;
+      return;
+    }
+    const field = node.matches('textarea,input,select');
+    const prior = field ? node.value : '';
+    const dirty = field && !node.matches('select') && prior !== node.defaultValue;
+    const unchanged = dirty && node.defaultValue === next.defaultValue;
+    for (const attr of node.getAttributeNames()) {
+      // The event queue owns the root's busy state through the last pending projection.
+      if (node === root && attr === 'aria-busy' && pending) continue;
+      if (!next.hasAttribute(attr) && !(attr === 'open' && node.matches('details'))) node.removeAttribute(attr);
+    }
+    for (const attr of next.attributes) {
+      if (node.getAttribute(attr.name) !== attr.value) node.setAttribute(attr.name,attr.value);
+    }
+    const ids = new Set(Array.from(next.children, child => child.id));
+    for (const child of [...node.children]) if (!ids.has(child.id)) child.remove();
+    const selected = field ? next.value : '';
+    let index = 0;
+    for (const child of [...next.childNodes]) {
+      const current = node.childNodes[index++];
+      if (current && current.nodeType === 3 && child.nodeType === 3) {
+        if (current.data !== child.data) current.data = child.data;
+      } else if (child.nodeType === 1 && current && child.id === current.id && child.tagName === current.tagName) {
+        reconcile(current,child);
+      } else node.insertBefore(child,current || null);
+    }
+    while (node.childNodes.length > index) node.lastChild.remove();
+    if (field && node.value !== selected && !unchanged) node.value = selected;
+    if (node.matches('input[type=checkbox]')) node.checked = next.checked;
+  }
+
+  function layout() {
+    const v = frame.viewport;
+    if (!v) return;
+    let minimum = 1;
+    for (const id of v.frames) {
+      const el = byId(id), box = el.parentElement, scroll = box.parentElement;
+      if (!v.width) {
+        box.style.cssText = ''; el.style.cssText = ''; scroll.removeAttribute('tabindex');
+        continue;
+      }
+      if (!scroll.clientWidth) continue;
+      const scale = v.fit ? Math.min(1,scroll.clientWidth / v.width) : 1;
+      minimum = Math.min(minimum,scale);
+      box.style.width = v.width * scale + 'px'; box.style.height = v.height * scale + 'px';
+      el.style.width = v.width + 'px'; el.style.height = v.height + 'px';
+      el.style.transform = 'scale(' + scale + ')';
+      scroll.tabIndex = v.width * scale > scroll.clientWidth + 1 ? 0 : -1;
+    }
+    if (v.width) byId(v.description).textContent = v.width + ' × ' + v.height + ' CSS px · ' +
+      (v.fit ? Math.round(minimum * 100) + '% fit' : 'Actual size');
+  }
+  const resize = new ResizeObserver(layout);
+  function present(on) {
+    const d = frame.dialog, panel = byId(d.panel), button = byId(d.trigger);
+    if (on) {
+      presentation = {scroll:scrollY};
+      panel.setAttribute('role','dialog'); panel.setAttribute('aria-modal','true');
+      if (document.fullscreenEnabled) panel.requestFullscreen().catch(() => {});
+    } else {
+      panel.removeAttribute('role'); panel.removeAttribute('aria-modal');
+      if (document.fullscreenElement === panel) document.exitFullscreen().catch(() => {});
+    }
+    document.body.toggleAttribute('data-presenting',on);
+    button.textContent = on ? d.leave : d.enter;
+    button.focus({preventScroll:true});
+    if (!on) { window.scrollTo(0,presentation.scroll); presentation = null; }
+    layout();
+  }
+  document.addEventListener('keydown',e => { if (e.key === 'Escape' && presentation) present(false); });
+  document.addEventListener('fullscreenchange',() => { if (presentation && !document.fullscreenElement) present(false); });
+  function sync() {
+    for (const [button,field] of Object.entries(frame.clean_required)) {
+      byId(button).disabled = byId(field).value !== byId(field).defaultValue;
+    }
+  }
+  function apply(next) {
+    if (next.error) { report(next.error); return; }
+    const active = document.activeElement?.id;
+    const doc = new DOMParser().parseFromString(next.surface,'text/html');
+    const content = doc.body.firstElementChild;
+    if (!content || content.id !== root.id) throw Error('Invalid projection');
+    const expanded = [...root.querySelectorAll('details[open]')].map(el => el.id);
+    reconcile(root,content);
+    for (const id of expanded) {
+      const section = byId(id);
+      if (section?.matches('details')) section.open = true;
+    }
+    frame = next;
+    for (const id of frame.clear) byId(id).value = '';
+    if (frame.storage) try { localStorage.setItem(frame.storage, frame.preferences); } catch {}
+    if (frame.scroll_end) byId(frame.scroll_end).scrollTop = byId(frame.scroll_end).scrollHeight;
+    if (frame.focus) byId(frame.focus)?.focus();
+    else if (active && document.activeElement === document.body) byId(active)?.focus({preventScroll:true});
+    if (presentation) {
+      const d = frame.dialog;
+      byId(d.trigger).textContent = d.leave;
+      byId(d.panel).setAttribute('role','dialog'); byId(d.panel).setAttribute('aria-modal','true');
+    }
+    sync(); layout();
+  }
+  async function observe(p,cancel = false) {
+    if (progress !== p) return;
+    if (cancel) { p.cancelling = true; byId(p.cancel).disabled = true; }
+    try {
+      const record = JSON.parse(await post(cancel ? p.cancel_path : p.poll_path, cancel ? JSON.stringify({id:p.identifier}) : ''));
+      if (progress !== p) return;
+      byId(p.cancel).disabled = p.cancelling || record.phase !== 'running';
+      if (record.events?.length) byId(p.message).textContent = record.events.at(-1);
+    } catch (error) {
+      if (cancel && progress === p) { p.cancelling = false; report(error.message); }
+    } finally { if (!cancel && progress === p) setTimeout(() => observe(p),180); }
+  }
+  async function invoke(request) {
+    if (request.pending) report(request.pending);
+    const p = progress = request.progress;
+    sending = true;
+    const locked = [...root.querySelectorAll('button:enabled,input:enabled,select:enabled,textarea:enabled')];
+    for (const control of locked) control.disabled = true;
+    if (p) { byId(p.panel).hidden = false; byId(p.cancel).disabled = true; setTimeout(() => observe(p),100); }
+    try {
+      const data = await post(request.path,request.payload);
+      if (!request.download) return data;
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(new Blob([Uint8Array.from(atob(data),c => c.charCodeAt(0))]));
+      link.download = request.download;
+      document.body.append(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href),30000);
+      return '{}';
+    } catch (error) { return JSON.stringify({error:error.message}); }
+    finally {
+      sending = false; progress = null;
+      for (const control of locked) control.disabled = false;
+      if (p) { byId(p.panel).hidden = true; byId(p.cancel).disabled = true; }
+    }
+  }
+  async function dispatch(node,values,preferences,uploads) {
+    const files = Object.create(null);
+    let remaining = 65536;
+    for (const [id,file] of Object.entries(uploads)) {
+      remaining -= file.size;
+      if (remaining < 0) throw Error('Choose files totaling at most 64 KiB.');
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let binary = '';
+      for (const byte of bytes) binary += String.fromCharCode(byte);
+      files[id] = {name:file.name,encoded:btoa(binary)};
+    }
+    let result = '', state = frame.state;
+    for (let step=0; step<4; step++) {
+      const event = {node,state,values,result,preferences,files:step ? null : files};
+      const next = JSON.parse(await post(path + location.search,JSON.stringify(event)));
+      if (next.location) history.replaceState(null,'',next.location);
+      if (!next.request) { apply(next); return; }
+      state = next.state;
+      result = await invoke(next.request);
+    }
+    throw Error('Too many host requests');
+  }
+  const queued = new Set();
+  function enqueue(node,values={},preferences='',once=false,uploads={}) {
+    if (once && queued.has(node)) return;
+    if (once) queued.add(node);
+    pending++; root.setAttribute('aria-busy','true');
+    queue = queue.then(() => dispatch(node,values,preferences,uploads)).catch(e => report(e.message)).finally(() => {
+      queued.delete(node);
+      if (!--pending) root.removeAttribute('aria-busy');
+    });
+  }
+  window.addEventListener('message',event=>{
+    const data=event.data;
+    if(!data||data.type!=='pallay.page'||typeof data.page!=='string'||data.page.length>256)return;
+    for(const id of frame.page_sources){
+      const el=byId(id);
+      if(!el||!el.matches('iframe')||event.source!==el.contentWindow)continue;
+      const url=new URL(el.src,location.href);
+      if(url.origin!==location.origin||url.pathname+url.search!==data.source)return;
+      if(url.hash==='#'+encodeURIComponent(data.page))return;
+      enqueue(id,{page:data.page,source:data.source});
+      return;
+    }
+  });
+  root.addEventListener('input',sync);
+  for (const type of ['submit','change','click','toggle']) root.addEventListener(type,e => {
+    const el = type === 'click' ? e.target.closest('button[type=button]') : e.target;
+    if (!el || !el.id || el.disabled) return;
+    if (type === 'change' && !el.matches('select,input[type=checkbox]')) return;
+    if (type === 'toggle' && (!el.open || !Object.hasOwn(frame.fields,el.id))) return;
+    if (type === 'submit') e.preventDefault();
+    if (el.id === progress?.cancel) { observe(progress,true); return; }
+    if (el.id === frame.dialog?.trigger) { present(!presentation); return; }
+    if (sending) return;
+    const values = {};
+    const uploads = Object.create(null);
+    if (type === 'submit') for (const field of el.elements) if (field.id && !field.disabled) {
+      if (field.type !== 'file') values[field.id] = field.value;
+      else if (field.files.length) uploads[field.id] = field.files[0];
+    }
+    if (type === 'change') values[el.id] = el.type === 'checkbox' ? String(el.checked) : el.value;
+    for (const id of (frame.fields[el.id] || '').split(' ')) if (id && byId(id).type !== 'file') values[id] = byId(id).value;
+    enqueue(el.id,values,'',type === 'click' || type === 'submit',uploads);
+  },true);
+  if (frame.viewport) for (const id of frame.viewport.frames) resize.observe(byId(id).parentElement.parentElement);
+  let saved = '';
+  if (frame.storage) try { saved = localStorage.getItem(frame.storage) || ''; } catch {}
+  if (frame.on_mount || (saved && saved !== frame.preferences)) enqueue(frame.on_mount || '',{},saved);
+  sync(); layout();
+}
+"""

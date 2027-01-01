@@ -1,0 +1,70 @@
+"""Static SVG documents use the same numeric kernel and clock compiler as the textile."""
+from std.encoding.base64 import standard_b64encode
+from std.fs import Path
+from bindings import Flow, Port, array, callback, call, n, lit, r
+from clock import sampler
+
+
+def source(file: str) -> str:
+    return Path("../../src/targets/mechanisms/"+file).read_text(encoding="utf-8",errors="strict").unwrap()
+
+
+def replays() -> str:
+    """A button may restart several named mounts. Each listener belongs to its mount."""
+    mut f = Flow()
+    f.begin("bindReplays",["root","listen","command"])
+    f.branch(r("root.dataset.motionSlot"))
+    f.begin("again",[])
+    f.set_to("root.dataset.replayed",lit("true"))
+    f.apply("command",[lit("restart")])
+    f.end()
+    f.each("button",call("root.ownerDocument.querySelectorAll",[lit("button[data-motion-replay]")]))
+    slots = call("button.dataset.motionReplay.split",[lit(" ")])
+    f.branch(slots.send("includes",[r("root.dataset.motionSlot")]))
+    f.apply("listen",[r("button"),lit("click"),r("again")])
+    f.end()
+    f.end()
+    f.end()
+    f.end()
+    return f.emit()
+
+
+pub def bridge() -> str:
+    return source("motion-comic.mjs")+"\n"+sampler()+"\n"+replays()+"\n"+source("fields.js")+"\n"+source("motion-web.js")
+
+
+def boot(binary: str) -> str:
+    mut f = Flow()
+    f.begin("startMotion",["module"])
+    f.each("root",call("document.querySelectorAll",[lit("[data-pm-program]")]))
+    f.attempt()
+    f.define("program",call("motionProgram",[r("root.dataset.pmProgram")]))
+    f.set_to("root.motion",call("mount",[r("root"),r("module"),r("program.scene"),r("program.gesture"),r("program.drawing"),r("program.alternate")]))
+    f.recover("error")
+    f.apply("console.warn",[lit("Invalid motion scene"),r("error.message")])
+    f.end()
+    f.end()
+    f.end()
+    f.branch(r("globalThis.WebAssembly"))
+    units = callback(["symbol"],call("symbol.charCodeAt",[n(0)]))
+    f.define("bytes",call("Uint8Array.from",[call("atob",[lit(binary)]),units]))
+    warning = callback(["err"],call("console.warn",[lit("Motion unavailable"),r("err.message")]))
+    f.run(call("WebAssembly.compile",[r("bytes")]).send("then",[r("startMotion")]).send("catch",[warning]))
+    f.end()
+    return f.emit()
+
+
+pub def embedded(path: str) -> str:
+    encoded = standard_b64encode(Path(path).read_bytes().unwrap())
+    # A classic script is required for offline viewing. Only remove module visibility.
+    mut lines = ["(()=>{"]
+    for line in bridge().split("\n"):
+        if line.startswith("export "):
+            lines.append(line[7:])
+        else:
+            lines.append(line)
+    lines.append(boot(encoded))
+    lines.append("})()")
+    text = "\n".join(lines)
+    data = text.replace("\\","\\\\").replace('"','\\"').replace("\n","\\n").replace("\r","\\r").replace("\t","\\t")
+    return 'pub def motion_runtime() -> str:\n    return "'+data+'"\n'

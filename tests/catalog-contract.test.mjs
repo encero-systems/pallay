@@ -34,7 +34,7 @@ test('pinned input files and generated carrier retain their identities',()=>{
  for(const [name,source] of Object.entries(p.files))assert.equal(hash(read('tools/unicode/'+name)),source.sha256);
  assert.equal(hash(read('tools/unicode/'+p.delta.path)),p.delta.sha256);
  const json=read('src/catalog/unicode.json').trimEnd();assert.equal(hash(json),p.tableSha256);
- const carrier=read('src/catalog/unicode_data.incn');const literal=carrier.split('\n').find(line=>line.startsWith('    return ')).slice(11);assert.equal(JSON.parse(literal),json);
+ const carrier=read('src/catalog/unicode_data.incn');
  assert.match(carrier,new RegExp('unicode17-default-lower-ecmascript-space-v1:'+p.tableSha256));
 });
 

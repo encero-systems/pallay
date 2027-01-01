@@ -1,0 +1,36 @@
+"""Embed the exact pinned catalog projection without raw direction controls."""
+from std.fs import Path
+from std.hash import sha256
+from std.encoding.hex import hexlify
+from rust::std::string import String as RustString
+
+
+def literal(data: str) -> str:
+    mut text = data.replace("\\", "\\\\").replace('"', '\\"')
+    for ch, code in [("\u{061c}", "061c"),
+                     ("\u{200e}", "200e"),
+                     ("\u{200f}", "200f"),
+                     ("\u{202a}", "202a"),
+                     ("\u{202b}", "202b"),
+                     ("\u{202c}", "202c"),
+                     ("\u{202d}", "202d"),
+                     ("\u{202e}", "202e"),
+                     ("\u{2066}", "2066"),
+                     ("\u{2067}", "2067"),
+                     ("\u{2068}", "2068"),
+                     ("\u{2069}", "2069")]:
+        text = text.replace(ch, "\\u{"+code+"}")
+    return '"'+text+'"'
+
+
+def main() -> None:
+    data = Path("../../src/catalog/unicode.json").read_text(encoding="utf-8", errors="strict").unwrap().strip()
+    digest = hexlify(sha256.digest(RustString.from(data).into_bytes())).lower()
+    mut source = '"""Generated Unicode17 catalog data; see tools/unicode/LICENSE.txt and catalog-provenance.json."""\n\n\n'
+    source += 'pub def catalog_unicode_json() -> str:\n'
+    source += '    """Return pinned lowercase and contextual-casing properties, without host casing."""\n'
+    source += "    return "+literal(data)+"\n\n\n"
+    source += 'pub def catalog_unicode_identity() -> str:\n'
+    source += '    """Identify both catalog text policy and its exact Unicode data."""\n'
+    source += '    return "unicode17-default-lower-ecmascript-space-v1:'+digest+'"\n'
+    Path("../../src/catalog/unicode_data.incn").write_text(source, encoding="utf-8", errors="strict", newline=None).unwrap()

@@ -1,0 +1,51 @@
+"""Bounded controls have the same meaning in Weave and in a checked COMIC projection."""
+from std.testing import test
+from pub::pallay.document.controls import Toggle
+from pub::pallay.weave.switches import Switches, Outcome
+from pub::pallay.weave.contracts import negate, state
+from pub::pallay.targets.switch_web import show, paint
+
+
+@test
+pub def test_projection_and_rejection() -> Result[None,str]:
+    # -- Arrange --
+    switch = Toggle(name="lamp",label="Light")
+    on = Outcome(name="lit",when=state("lamp"))
+    off = Outcome(name="dark",when=negate(state("lamp")))
+    scene = Switches(name="fixture",controls=[switch],outputs=[on,off])
+    # -- Act --
+    table = scene.compile()?
+    saved = table.save()?
+    replay = table.reopen(saved)?
+    # -- Assert --
+    assert len(replay.rows)==2
+    assert replay.rows[0].active==["dark"]
+    assert replay.rows[1].active==["lit"]
+    assert replay.save()?==saved
+    assert scene.check_edges(table)?==2
+    assert table.reopen(saved.replace("lit","wrong")).is_err()
+    assert table.reopen(saved+" extra").is_err()
+    assert Switches(name="fixture",controls=[switch,switch],outputs=[on]).compile().is_err()
+    assert Switches(name="fixture",controls=[switch],outputs=[Outcome(name="bad",when=state("unknown"))]).compile().is_err()
+    assert Switches(name="fixture",controls=[switch],outputs=[Outcome(name="bad.",when=state("lamp"))]).compile().is_err()
+    return Ok(None)
+
+
+@test
+pub def test_alternatives_and_scope() -> Result[None,str]:
+    # -- Arrange --
+    lamp = Toggle(name="lamp",label="Light")
+    extra = Toggle(name="sound",label="Sound")
+    on = Outcome(name="lit",when=state("lamp"),exclusive="bulb")
+    off = Outcome(name="dark",when=negate(state("lamp")),exclusive="bulb")
+    duplicate = Outcome(name="also-lit",when=state("lamp"),exclusive="bulb")
+    # -- Act --
+    table = Switches(name="fixture",controls=[lamp,extra],outputs=[on,off]).compile()?
+    css = paint(table,[show("lit")])?
+    # -- Assert --
+    assert css==".fixture .lit{display:none}.fixture:has(#lamp:checked) .lit{display:block}"
+    assert Switches(name="fixture",controls=[lamp],outputs=[on]).compile().is_err()
+    assert Switches(name="fixture",controls=[lamp],outputs=[on,off,duplicate]).compile().is_err()
+    assert paint(table,[show("missing")]).is_err()
+    assert paint(table,[show("lit","bad.")]).is_err()
+    return Ok(None)

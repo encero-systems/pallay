@@ -37,7 +37,7 @@ FONT_SPEC = {
     'legend': ('SourceCodePro-Regular.ttf', 11),
     'tag': ('SourceCodePro-Regular.ttf', 10),
 }
-FONTS = {name: (TTFont(LAB/'assets/fonts'/file), size) for name, (file, size) in FONT_SPEC.items()}
+FONTS = {name: (TTFont(LAB.parents[1]/'assets/fonts'/file), size) for name, (file, size) in FONT_SPEC.items()}
 
 
 def box(element):

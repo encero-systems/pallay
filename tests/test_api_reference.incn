@@ -96,7 +96,7 @@ def test_prepared_reference_joins_docs_search_and_rejects_stale_input() -> Resul
     # -- Arrange --
     source = metadata()
     reference = compile_api_reference(source,"test compiler","sample.incn","sha256:source")?
-    root = "target/reference-contract"
+    root = "target/fixtures/reference-contract"
     Path(root).mkdir(true,true).map_err((error) => error.message())?
     Path(root+"/api.json").write_text(source,"utf-8","strict",None).map_err((error) => error.message())?
     location = DocsSource(path="api.json",route="api/sample/",section="API",profile="prepared")

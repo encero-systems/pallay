@@ -1,0 +1,39 @@
+"""Shared font contract for diagrams, documents and presentations."""
+from std.testing import test
+from pub::pallay.typography import text_advance, measure_text, supports_text, wrap_text, widest_line
+from pub::pallay.font_data import sans_metrics, mono_metrics, body_metrics
+
+
+@test
+def test_widths_follow_the_selected_face() -> Result[None,str]:
+    # -- Arrange --
+    text = "Wi 06:18"
+    # -- Act --
+    title = measure_text(text,22,sans_metrics())?
+    note = measure_text(text,14,body_metrics())?
+    code = measure_text(text,11,mono_metrics())?
+    # -- Assert --
+    assert title==text_advance(text,"name",22)
+    assert note==text_advance(text,"note",14)
+    assert code==text_advance(text,"label",11)
+    assert text_advance("WW")>text_advance("ii")
+    assert text_advance("WW","label")==text_advance("ii","label")
+    return Ok(None)
+
+
+@test
+def test_wrap_uses_measured_width_and_preserves_input() -> None:
+    # -- Arrange --
+    original = "Load now\nWWWW"
+    width = max([text_advance("Load"),text_advance("WW")])
+    # -- Act --
+    lines = wrap_text(original,width)
+    # -- Assert --
+    assert lines==["Load","now","WW","WW"]
+    assert widest_line(lines)==width
+    assert original=="Load now\nWWWW"
+    assert supports_text(original)
+    assert not supports_text("⛴")
+    assert text_advance("⛴","name",14)==14
+    assert measure_text("⛴",14,sans_metrics()).is_err()
+    assert measure_text("A",0,sans_metrics()).is_err()

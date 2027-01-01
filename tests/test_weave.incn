@@ -1,7 +1,7 @@
 """Behavioral contract for executable Incan-authored projection bindings."""
 
 from std.testing import assert_eq, assert_true, assert_false
-from weave.contracts import (
+from pub::pallay.weave.contracts import (
     Value,
     ValueKind,
     Expression,
@@ -27,11 +27,11 @@ from weave.contracts import (
     button,
     local_contract,
 )
-from weave.compiler import validate, reduce, initial_state
-from targets.web import lower_web, quote
-from weave.contracts import add
-from core.experience_contract import ProjectionTarget, ExecutionPlacement
-from core.semantic_model_v2 import target_v2
+from pub::pallay.weave.compiler import validate, reduce, initial_state
+from pub::pallay.targets.web import lower_web, quote
+from pub::pallay.weave.contracts import add
+from pub::pallay.core.experience_contract import ProjectionTarget, ExecutionPlacement
+from pub::pallay.core.semantic_model_v2 import target_v2
 
 
 def sample() -> Experience:

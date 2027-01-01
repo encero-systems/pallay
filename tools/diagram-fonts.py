@@ -12,7 +12,7 @@ import urllib.request
 from fontTools import subset
 from fontTools.ttLib import TTFont
 
-ROOT = Path(__file__).resolve().parents[1] / 'examples/diagram-lab'
+ROOT = Path(__file__).resolve().parents[1]
 FONTS = ROOT / 'assets/fonts'
 FONTS.mkdir(parents=True, exist_ok=True)
 

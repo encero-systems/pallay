@@ -44,7 +44,7 @@ def test_live_query_waits_for_its_current_debounce_then_replaces_history() -> Re
     initial = default_catalog_state()
     ready = advance_catalog_session(start_catalog_session("generation", initial), action(CatalogEventKind.Ready, initial))
     loaded = advance_catalog_session(ready, completion(0, ["test/item"]))
-    mut desired = initial
+    mut desired = initial.clone()
     desired.query = "item"
     # -- Act --
     typing = advance_catalog_session(loaded, action(CatalogEventKind.QueryChanged, desired))
@@ -66,7 +66,7 @@ def test_filter_cancels_debounce_without_losing_typed_query_or_accepting_old_res
     # -- Arrange --
     initial = default_catalog_state()
     ready = advance_catalog_session(start_catalog_session("generation", initial), action(CatalogEventKind.Ready, initial))
-    mut typed = initial
+    mut typed = initial.clone()
     typed.query = "serde"
     typing = advance_catalog_session(ready, action(CatalogEventKind.QueryChanged, typed))
     mut filtered = typed
@@ -93,7 +93,7 @@ def test_history_restore_supersedes_pending_query_without_creating_history() -> 
     # -- Arrange --
     initial = default_catalog_state()
     ready = advance_catalog_session(start_catalog_session("generation", initial), action(CatalogEventKind.Ready, initial))
-    mut restored = initial
+    mut restored = initial.clone()
     restored.query = "previous"
     restored.page = 3
     # -- Act --
@@ -114,7 +114,7 @@ def test_reset_clears_controls_and_stale_timer_cannot_restore_them() -> Result[N
     initial.query = "old"
     initial.category = "encoding"
     state = start_catalog_session("generation", initial)
-    mut typed = initial
+    mut typed = initial.clone()
     typed.query = "new"
     typing = advance_catalog_session(state, action(CatalogEventKind.QueryChanged, typed))
     # -- Act --
@@ -191,7 +191,7 @@ def test_coalesced_input_preserves_an_uncommitted_explicit_history_push() -> Res
     # -- Arrange --
     initial = default_catalog_state()
     ready = advance_catalog_session(start_catalog_session("generation", initial), action(CatalogEventKind.Ready, initial))
-    mut selection = initial
+    mut selection = initial.clone()
     selection.category = "encoding"
     filtering = advance_catalog_session(ready, action(CatalogEventKind.CategoryChanged, selection))
     selection.query = "serde"

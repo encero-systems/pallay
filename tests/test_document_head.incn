@@ -118,19 +118,19 @@ def test_diagram_attachment_lowers_only_exact_readable_nodes() -> Result[None, s
     assert html.contains('A --&gt; B')
     assert not empty.contains('diagrams.js')
     assert not empty.contains('data-pallay-diagram-plan')
-    mut missing = page
+    mut missing = page.clone()
     missing.body = content("Missing")
     assert len(validate_document(missing)) > 0
-    mut duplicate = page
+    mut duplicate = page.clone()
     duplicate.body = element("main", {}, [diagram.root, diagram.root])
     assert len(validate_document(duplicate)) > 0
-    mut absent = page
+    mut absent = page.clone()
     absent.mermaid = None
     assert len(validate_document(absent)) > 0
-    mut collision = page
+    mut collision = page.clone()
     collision.stylesheets = ["/corpus/assets/pallay/diagrams.css"]
     assert_refused(collision, "Duplicate or component-owned")
-    mut resource = page
+    mut resource = page.clone()
     resource.data = {diagram.diagrams[0].id: "{}"}
     assert_refused(resource, "Diagram binding collides")
     return Ok(None)
@@ -191,27 +191,27 @@ def test_mixed_replacement_targets_require_unique_disjoint_ids() -> Result[None,
     base = search_fixture_page()
     # -- Act & Assert --
     for selector in ["main", ".remote", "#missing", "#remote span"]:
-        mut invalid = base
+        mut invalid = base.clone()
         invalid.views = [RemoteView(id="remote", selector=selector, endpoint="/api/view")]
         assert_refused(invalid, "unique literal #id replacement target")
     for selector in ["#query", "#status", "#results", "#count"]:
-        mut same = base
+        mut same = base.clone()
         same.views = [RemoteView(id="remote", selector=selector, endpoint="/api/view")]
         assert_refused(same, "cannot share a replacement target")
-    mut ancestor = base
+    mut ancestor = base.clone()
     ancestor.views = [RemoteView(id="remote", selector="#search-region", endpoint="/api/view")]
     assert_refused(ancestor, "binding subtrees must not overlap")
-    mut notice = base
+    mut notice = base.clone()
     notice.views = [RemoteView(id="remote", selector="main", target="#remote", notice="#status", endpoint="/api/view")]
     assert_refused(notice, "cannot share a replacement target")
-    mut command = base
+    mut command = base.clone()
     command.commands = [ViewCommand(selector="button", endpoint="/api/run", output="#results")]
     assert_refused(command, "cannot share a replacement target")
-    mut duplicate = base
+    mut duplicate = base.clone()
     duplicate.body.children.append(element("div", {"id": "remote"}, []))
     duplicate.views = [RemoteView(id="remote", selector="#remote", endpoint="/api/view")]
     assert_refused(duplicate, "unique literal #id replacement target")
-    mut safe = base
+    mut safe = base.clone()
     safe.views = [RemoteView(id="remote", selector="main", target="#remote", notice="#notice", endpoint="/api/view")]
     assert len(validate_document(safe)) == 0
     html = lower_document(safe)?

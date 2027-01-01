@@ -1,0 +1,241 @@
+"""Editable acceptance fixtures: reference composition and inferred placement."""
+from records import Example
+from ferry_examples import ferry_examples
+from family_examples import family_examples
+
+pub def platform() -> str:
+    return '''diagram "The terminal log"
+describe "Four stations report to a shared log. Dispatch checks the entries before calling the ferry. The shift report records what the crew checked."
+theme paper
+
+source pier "Pier" "Mooring lines"
+source ramp "Ramp" "Safety inspection"
+source gate "Gate" "Passenger count"
+source deck "Car deck" "Vehicle count"
+store ledger "Duty log" "One sailing"
+process checks "Check entries" "Four stations"
+process release "Clear departure" "Duty officer"
+service captain "Captain" "Bridge radio"
+output record "Shift report" "Terminal archive"
+
+group office "Terminal office" ledger checks release
+accent release
+
+column pier ramp gate deck
+column ledger
+column checks
+column release
+column captain record
+span ledger 4
+row checks 2
+row release 2
+row captain 2
+row record 4
+
+connect pier -> ledger "LINES"
+connect ramp -> ledger "RAMP"
+connect gate -> ledger "PEOPLE"
+connect deck -> ledger "CARS"
+connect ledger -> checks
+connect checks -> release "READY" signal
+connect release -> captain "RADIO" accent
+connect checks -> record "COPY" data below
+
+note checks "Wait for all four stations."
+note release "Only the duty officer can give clearance."
+'''
+
+
+pub def pipeline() -> str:
+    return '''# No coordinates, columns or rows: placement is inferred from connections.
+diagram "A small publishing pipeline"
+describe "Orders and customers are validated before a report is published."
+theme steel
+
+source orders "Orders" "PostgreSQL"
+source customers "Customers" "REST API"
+process validate "Validate inputs" "Schema + freshness"
+store warehouse "Warehouse" "Curated tables"
+process report "Build report" "Daily summary"
+output publish "Publish" "Internal portal"
+
+group platform "Analytics platform" validate warehouse report
+accent report
+
+connect orders -> validate "SQL"
+connect customers -> validate "HTTPS"
+connect validate -> warehouse "WRITE"
+connect warehouse -> report "READ"
+connect report -> publish "PUBLISH" accent
+'''
+
+
+pub def quality() -> str:
+    return '''diagram "Parallel quality checks"
+describe "A batch passes through three independent checks before a quality gate publishes it."
+theme paper
+
+source batch "Incoming batch" "Object storage"
+process schema "Schema" "Types + required fields"
+process fresh "Freshness" "Source watermark"
+process volume "Volume" "Expected row range"
+process gate "Quality gate" "All checks must pass"
+store publish "Curated data" "Ready for consumers"
+
+group checks "Validation" schema fresh volume gate
+accent gate
+connect batch -> schema "CHECK"
+connect batch -> fresh "CHECK"
+connect batch -> volume "CHECK"
+connect schema -> gate "RESULT" signal
+connect fresh -> gate "RESULT" signal
+connect volume -> gate "RESULT" signal
+connect gate -> publish "WRITE" accent
+'''
+
+
+pub def guided_quality() -> str:
+    return quality().replace('diagram "Parallel quality checks"', 'diagram "Parallel checks: guided"') + '''
+# Same content, three alignment constraints.
+row batch 2
+row gate 2
+row publish 2
+'''
+
+
+pub def events() -> str:
+    return '''diagram "Events to products"
+describe "Application and database events feed a stream, with raw retention and two serving products."
+theme steel
+
+source app "Application events" "JSON messages"
+source changes "Database changes" "CDC records"
+service stream "Event stream" "Partitioned topics"
+store raw "Raw archive" "Append-only storage"
+process aggregate "Aggregate events" "Five-minute windows"
+output dashboard "Live dashboard" "Operational metrics"
+output export "Data sharing" "Partner extracts"
+
+group ingest "Ingestion" stream raw
+group products "Products" aggregate dashboard export
+accent aggregate
+connect app -> stream "EVENT"
+connect changes -> stream "CDC"
+connect stream -> raw "ARCHIVE"
+connect stream -> aggregate "SUBSCRIBE" signal
+connect aggregate -> dashboard "UPDATE" accent
+connect aggregate -> export "PUBLISH"
+'''
+
+
+pub def deployment() -> str:
+    return '''diagram "A small service deployment"
+describe "A browser reaches a private API through an edge gateway; the API uses a database and emits telemetry."
+theme ink
+
+source browser "Browser" "Untrusted client"
+service edge "Edge gateway" "TLS + admission"
+service api "Application API" "Two replicas"
+store database "Database" "Private network"
+output telemetry "Observability" "Traces + metrics"
+
+group public "Public entry" edge
+group private "Private network" api database
+accent api
+connect browser -> edge "HTTPS"
+connect edge -> api "FORWARD"
+connect api -> database "SQL"
+connect api -> telemetry "TELEMETRY" signal below
+'''
+
+
+pub def labels() -> str:
+    return '''diagram "Identity reconciliation"
+describe "Two registries are reconciled into conformed identities, with a separate manual review path."
+theme paper
+
+source registry "Customer relationship registry" "Primary keys and consent records"
+source history "Account ownership history" "Historical relationship changes"
+process reconcile "Reconcile customer identities" "Matching + confidence scoring"
+store golden "Conformed customer identities" "Stable business identifiers"
+output review "Manual review and exceptions" "Uncertain matches only"
+
+accent reconcile
+connect registry -> reconcile "RECORDS"
+connect history -> reconcile "HISTORY"
+connect reconcile -> golden "ACCEPTED" accent
+connect reconcile -> review "UNCERTAIN" signal
+row review 3
+note reconcile "A match is not a proof. Keep the original evidence."
+note golden "Identity is stable even when source records change."
+'''
+
+
+pub def boundaries() -> str:
+    return '''# Deliberate boundary stress test, not a recommended composition.
+diagram "Who owns this component?"
+describe "A private API and database are separated by an external provider that must remain outside the private boundary."
+theme paper
+
+source client "Browser" "Public client"
+service api "Application API" "Private compute"
+service vendor "External provider" "Third-party ownership"
+store database "Customer records" "Private compute"
+output audit "Audit stream" "Security events"
+
+group private "Private compute" api database
+group external "Third party" vendor
+column client
+column api
+column vendor
+column database
+column audit
+row client 2
+row api 2
+row vendor 2
+row database 3
+row audit 2
+
+connect client -> api "HTTPS"
+connect api -> vendor "HTTPS"
+connect api -> database "SQL"
+connect vendor -> audit "WEBHOOK" signal
+connect database -> audit "CDC" signal
+'''
+
+
+pub def retry() -> str:
+    return '''# Feedback remains in the source and is routed outside the forward path.
+diagram "Retry and recovery"
+describe "A task may succeed or wait before retrying."
+theme steel
+
+source queued "Queued"
+process attempt "Attempt"
+process wait "Wait before retry" "Exponential backoff"
+output done "Succeeded"
+
+connect queued -> attempt "START"
+connect attempt -> done "SUCCESS" accent
+connect attempt -> wait "RETRY" signal
+connect wait -> attempt "RESUME" signal
+'''
+
+
+pub def examples() -> list[Example]:
+    mut all: list[Example] = ferry_examples()
+    for item in [
+        Example(id="reference", title="Terminal log", focus="Composition: tall store, boundary, annotations and an emphasized path.", source=platform()),
+        Example(id="pipeline", title="Simple pipeline", focus="Baseline: does automatic placement make the dependencies easy to follow?", source=pipeline()),
+        Example(id="quality-auto", title="Parallel checks · auto", focus="Fan-out and fan-in. Follow each CHECK and RESULT path; inspect shared routing channels and label collisions.", source=quality()),
+        Example(id="quality-guided", title="Parallel checks · guided", focus="Same content as the automatic case, with only three row hints. Compare readability and authoring effort.", source=guided_quality()),
+        Example(id="events", title="Event platform", focus="Branching paths and two ownership groups. Check where the group boundaries place the raw archive.", source=events()),
+        Example(id="deployment", title="Deployment", focus="Trust boundaries and a skip connection. Is a service box enough to express replicas, admission and network scope?", source=deployment()),
+        Example(id="labels", title="Labels + annotations", focus="Longer real-world names, technical subtitles and two notes. Inspect wrapping, spacing and what each note belongs to.", source=labels()),
+        Example(id="boundaries", title="Boundary stress test", focus="Known pressure case: the third-party provider must remain outside Private compute. The current enclosing-box layout can imply the wrong membership.", source=boundaries(), expectation="inspect"),
+        Example(id="retry", title="Retry loop", focus="Follow the retry and resume arrows: the loop is retained and the return path runs outside the components.", source=retry()),
+    ]:
+        all.append(item)
+    for item in family_examples():
+        all.append(item)
+    return all

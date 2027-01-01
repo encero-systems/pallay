@@ -1,0 +1,55 @@
+"""Experimental web target for resolved Pallay Motion scores. Each span costs one record."""
+from weave.motion.score import Score
+from weave.motion.comic import quoted, canonical_motion
+
+
+pub def validate_program(score: Score, tick_ms: int, loop_at: int = -1) -> Result[None,str]:
+    """Lower a resolved score to motion/1. Tick indices are inclusive and -1 plays once.
+
+    Keep the original duration when a span is stopped early. The evaluator rounds
+    before applying the return direction. The web profile uses bounded integers
+    so the native and WebAssembly implementations can multiply in signed 64 bits.
+    """
+    if tick_ms<1 or tick_ms>60000:
+        return Err("Tick must be between 1 and 60000 ms")
+    if score.duration<=0 or score.duration>10000000 or loop_at< -1 or loop_at>=score.duration:
+        return Err("Invalid play interval")
+    if len(score.spans)==0 or len(score.spans)>4096:
+        return Err("Expected 1 to 4096 spans")
+    for span in score.spans:
+        if span.channel=="" or len(span.channel)>128:
+            return Err("Invalid channel name")
+        if span.start< -10000000 or span.length<1 or span.length>10000000:
+            return Err("Span outside web time profile")
+        if span.stop<=span.start or span.stop>span.start+span.length or span.stop>score.duration:
+            return Err("Invalid span cutoff")
+        for value in [span.first,span.last]:
+            if value< -1000000000 or value>1000000000:
+                return Err("Channel outside web numeric profile")
+    return Ok(None)
+
+
+pub def clock_schema() -> str:
+    mut encoded = "motion.Clock = Record { name: string, version: i64, step: i64, duration: i64, loop: i64 }\n"
+    encoded += "motion.Track = Record { clock: string, channel: string, start: i64, length: i64, stop: i64, first: i64, last: i64, mode: i64 }\n"
+    return encoded
+
+
+pub def clock_records(name: str, score: Score, tick: int, repeat_at: int) -> Result[str,str]:
+    validate_program(score,tick,repeat_at)?
+    mut rows: list[str] = []
+    for span in score.spans:
+        mut mode = 0
+        if span.smooth:
+            mode = 1
+            if span.returning:
+                mode = 2
+        rows.append("("+quoted(name)+","+quoted(span.channel)+f",{span.start},{span.length},{span.stop},{span.first},{span.last},{mode})")
+    return Ok("motion.Clock << [("+quoted(name)+f",1,{tick},{score.duration},{repeat_at})]\n"+"motion.Track << ["+",".join(rows)+"]\n")
+
+
+pub def program(score: Score, tick_ms: int, loop_at: int = -1, name: str = "scene") -> Result[str,str]:
+    if name!="scene" and name!="gesture" and name!="alternate":
+        return Err("Invalid Motion clock")
+    rows = clock_records(name,score,tick_ms,loop_at)?
+    return canonical_motion(clock_schema()+rows)

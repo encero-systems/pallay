@@ -1,0 +1,184 @@
+"""MotionStage browser lowering. Explicit channels for scroll, atmospheric light and contact."""
+from bindings import Flow, Port, array, callback, call, create, n, decimal, options, lit, r, wait_for, scroll_span, scroll_fraction
+from controls import hud, consent, dialogs, projection, find, listen, chapter
+from transport import connect
+
+
+def scheduling(mut f: Flow) -> None:
+    f.begin("request",[])
+    f.guard(r("raf").either(r("document.hidden")).either(r("active")).no())
+    f.set_to("raf",call("requestAnimationFrame",[r("draw")]))
+    f.end()
+    f.begin("distance",[])
+    f.result(scroll_span(r("story.offsetHeight"),r("innerHeight")))
+    f.end()
+    f.begin("resize",[])
+    f.define("w",r("stage.clientWidth"))
+    f.define("h",r("stage.clientHeight"))
+    f.define("ratio",call("Math.min",[r("devicePixelRatio"),n(2),call("Math.sqrt",[n(2950000).over(r("w")*r("h"))])]))
+    for pair in [["width","w"],["height","h"]]:
+        name = "canvas."+pair[0]
+        size = call("Math.max",[n(1),call("Math.round",[r(pair[1])*r("ratio")])])
+        f.branch(r(name).eq(size).no())
+        f.set_to(name,size)
+        f.end()
+    f.apply("request",[])
+    f.end()
+
+
+def sampling(mut f: Flow) -> None:
+    f.begin("load",["file"],"async ")
+    f.define("response",wait_for(call("fetch",[r("file")])))
+    f.require(r("response.ok"),r("file"))
+    f.result(r("response"))
+    f.end()
+    f.begin("clock",["path","index"],"async ")
+    f.define("text",wait_for(wait_for(call("load",[r("path")+lit(".comic")])).send("text",[])))
+    f.define("spec",call("motionProgram",[r("text")]).field("scene"))
+    f.define("sample",call("compile",[r("kernel"),r("spec")]))
+    # Slots have disjoint contracts. Reject missing or unexpected channels before painting.
+    contracts = array([lit("caption center draw focus lettering lock loosen orbit pull roll spin spread sweep tension tilt"),
+                       lit("arrival drift glint ignite luster settle sway"),lit("energy fray lift wave")])
+    actual = call("Object.keys",[call("sample",[n(0)])]).send("sort",[]).send("join",[lit(" ")])
+    f.require(actual.eq(contracts.at(r("index"))),lit("Wrong Motion channels in ")+r("path"))
+    f.define("end",r("spec.duration")*r("spec.step"))
+    f.define("loop",r("spec.loop").test("<",n(0)).when(r("end"),r("spec.loop")*r("spec.step")))
+    f.begin("at",["ms"])
+    f.define("t",call("motion.advance",[n(0),r("ms"),r("end"),r("loop")]).over(r("spec.step")))
+    f.define("tick",call("Math.floor",[r("t")]))
+    f.define("a",call("sample",[r("tick")]))
+    f.define("b",call("sample",[call("Math.min",[r("spec.duration"),r("tick")+n(1)])]))
+    f.each("key",call("Object.keys",[r("a")]))
+    a = r("a").at(r("key"))
+    b = r("b").at(r("key"))
+    f.assign(a,(a+(b-a)*(r("t")-r("tick"))).over(n(1000)))
+    f.end()
+    f.result(r("a"))
+    f.end()
+    f.result(options({"at":r("at"),"end":r("end")}))
+    f.end()
+
+
+def drawing(mut f: Flow) -> None:
+    f.begin("draw",["now"])
+    f.set_to("raf",n(0))
+    f.guard(r("document.hidden").either(r("active")).no())
+    f.define("span",call("distance",[]))
+    f.define("scroll",scroll_fraction(n(0)-call("story.getBoundingClientRect",[]).field("top"),r("span")))
+    f.branch(r("renderer").no())
+    f.define("left",r("scroll").test("<",decimal(0.5)))
+    chapter(f,"intro",call("Number",[r("left")]),r("left"),n(0))
+    chapter(f,"outro",call("Number",[r("left").no()]),r("left").no(),n(0))
+    f.set_to("jump.href",r("left").when(r("destination"),lit("#story")))
+    f.set_to("promptNode.textContent",r("left").when(lit("Scroll to unweave"),lit("Back to the weave")))
+    f.result(r("undefined"))
+    f.end()
+    f.define("quiet",r("paused").either(r("reduce.matches")))
+    f.define("before",r("playing"))
+    f.define("delta",r("now")-r("last").test("??",r("now")))
+    f.unpack(["progress","playing","elapsed","age","smooth","decay"],call("motion.frame",[
+        r("quiet"),r("delta"),r("playing"),r("progress"),r("camera.end"),r("scroll"),
+        r("pointer").test("!==",r("null")),r("elapsed"),r("age"),
+    ]),false)
+    f.branch(r("before").both(r("quiet").no()))
+    f.apply("scrollTo",[n(0),r("progress")*r("span")])
+    f.end()
+    for item in ["mx","my","grip"]:
+        mut goal = r("tx")
+        if item=="my":
+            goal = r("ty")
+        if item=="grip":
+            goal = call("Number",[r("pointer").test("!==",r("null"))])
+        f.set_to(item,r(item)+(goal-r(item))*r("smooth"))
+    for axis in ["dx","dy"]:
+        f.set_to(axis,r(axis)*r("decay"))
+    f.define("position",r("reduce.matches").when(call("Math.round",[r("progress")]),r("progress")))
+    f.define("cam",call("camera.at",[r("position")*r("camera.end")]))
+    projection(f)
+    f.define("illumination",call("light.at",[r("reduce.matches").when(r("light.end"),r("elapsed"))]))
+    f.define("pulse",call("pluck.at",[r("reduce.matches").when(r("pluck.end"),r("age"))]))
+    f.apply("renderer.paint",[call("Object.assign",[r("cam"),r("illumination"),r("pulse"),options({
+        "mx":r("mx"),"my":r("my"),"dx":r("dx"),"dy":r("dy"),"grip":r("grip"),"touch":r("hit"),
+    })])])
+    f.apply("stage.classList.add",[lit("ready")])
+    f.branch(r("focusNext").both(call("focusNext.closest",[lit("[inert]")]).no()))
+    f.apply("focusNext.focus",[options({"preventScroll":r("true")})])
+    f.set_to("focusNext",r("null"))
+    f.end()
+    f.set_to("last",r("now"))
+    f.branch(r("quiet").no())
+    f.apply("request",[])
+    f.end()
+    f.end()
+
+
+def load_engine(mut f: Flow) -> None:
+    f.begin("lost",["event"])
+    f.apply("event.preventDefault",[])
+    f.set_to("renderer",r("null"))
+    f.apply("stage.classList.remove",[lit("ready")])
+    f.apply("controls",[])
+    f.end()
+    f.begin("start",[],"async ")
+    f.define("binary",wait_for(wait_for(call("load",[lit("motion.wasm")])).send("arrayBuffer",[])))
+    f.set_to("kernel",wait_for(call("WebAssembly.compile",[r("binary")])))
+    f.set_to("motion",create("WebAssembly.Instance",[r("kernel")]).field("exports"))
+    f.unpack(["camera","light","pluck"],wait_for(call("Promise.all",[call("files.map",[r("clock")])])),false)
+    palette = call("stage.dataset.palette.split",[lit(" ")])
+    loom = call("stage.dataset.loom.split",[lit(" ")]).send("map",[r("Number")])
+    f.set_to("renderer",call("surface",[r("canvas"),palette,loom,r("motion")]))
+    listen(f,"canvas","webglcontextlost",r("lost"))
+    listen(f,"canvas","webglcontextrestored",callback([],call("location.reload",[])))
+    f.apply("controls",[])
+    f.end()
+    f.begin("fallback",["reason"])
+    f.apply("console.warn",[lit("Using the vector edition"),r("reason")])
+    f.apply("controls",[])
+    f.end()
+
+
+pub def stage(hero: int) -> str:
+    mut f = Flow()
+    f.imports(["compile","motionProgram"],"./motion.mjs")
+    f.begin("mount",["files"],"export ")
+    for key in ["stage","intro","line","shade"]:
+        f.define(key,find("."+key))
+    for pair in [["story","#story"],["canvas",".stage canvas"],["slider",".timeline"],["handle",".pluck"],["jump",".scroll"],["promptNode",".prompt"],["outro",".second"],["pause","#pause"]]:
+        f.define(pair[0],find(pair[1]))
+    f.define("reduce",call("matchMedia",[lit("(prefers-reduced-motion: reduce)")]))
+    f.define("destination",call("jump.getAttribute",[lit("href")]))
+    for name in ["motion","kernel","camera","light","pluck","renderer","active","last","pointer","focusNext"]:
+        f.define(name,r("null"),true)
+    for name in ["raf","playing","paused","progress","elapsed","anchorX","anchorY","dx","dy","mx","my","tx","ty","grip","smooth","decay"]:
+        f.define(name,n(0),true)
+    f.define("age",n(10000000),true)
+    default_hit = options({"id":n(hero),"s":n(0)})
+    f.define("hit",default_hit,true)
+    scheduling(f)
+    sampling(f)
+    drawing(f)
+    hud(f)
+    connect(f,default_hit)
+    dialogs(f)
+    load_engine(f)
+    f.apply("resize",[])
+    f.apply("controls",[])
+    f.run(call("start",[]).send("catch",[r("fallback")]))
+    f.end()
+    return f.emit()
+
+
+pub def edition(slow: str="", example: bool=false) -> str:
+    mut f = Flow()
+    f.imports(["mount"],"./weave.mjs")
+    mut paths: list[Port] = []
+    assert slow in ["","camera","light","pluck"]
+    for key in ["camera","light","pluck"]:
+        mut name = key.clone()
+        if slow==key:
+            name = "slow-"+key
+        paths.append(lit(name))
+    f.apply("mount",[array(paths)])
+    if example:
+        consent(f)
+    return f.emit()

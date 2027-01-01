@@ -1,0 +1,40 @@
+"""A named hold moves with its reveal and cannot outlive the referenced shots."""
+from std.testing import test
+from pub::pallay.weave.motion.cues import Cue, Cut, Hold
+
+@test
+def test_hold_keeps_the_last_frame_before_the_reveal() -> None:
+    # -- Arrange --
+    original = Cut(fps=24, shots=[Cue(name="look", start=0, end=3), Cue(name="result", start=3, end=9)])
+    revised = Cut(fps=24, shots=[Cue(name="title", start=0, end=2), Cue(name="look", start=2, end=5), Cue(name="result", start=5, end=11)])
+    pause = Hold(before="result", replay_from="look")
+
+    # -- Act --
+    a = pause.frame(original)
+    b = pause.frame(revised)
+
+    # -- Assert --
+    assert a == 2 and b == 4
+    assert revised.at(b).name == "look"
+    assert revised.at(b+1).name == "result"
+    assert revised.start_of(pause.replay_from) == 2
+    assert original.length() == 9 and revised.length() == 11
+
+@test
+def test_hold_reports_broken_references_before_sampling() -> None:
+    # -- Arrange --
+    cut = Cut(fps=24, shots=[Cue(name="look", start=0, end=3), Cue(name="result", start=3, end=9)])
+    duplicate = Cut(fps=24, shots=[Cue(name="look", start=0, end=3), Cue(name="look", start=3, end=9)])
+
+    # -- Act --
+    missing = Hold(before="gone", replay_from="look")
+    reversed_hold = Hold(before="look", replay_from="result")
+    same = Hold(before="look", replay_from="look")
+    missing_start = Hold(before="result", replay_from="gone")
+
+    # -- Assert --
+    assert missing.issue(cut) == "Missing reveal cue gone"
+    assert missing_start.issue(cut) == "Missing replay cue gone"
+    assert reversed_hold.issue(cut) == "Replay cue result must precede look"
+    assert same.issue(cut) == "Replay cue look must precede look"
+    assert same.issue(duplicate) == "Missing or duplicate cue look"

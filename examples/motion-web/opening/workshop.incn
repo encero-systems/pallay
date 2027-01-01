@@ -1,0 +1,210 @@
+"""Take the real mark apart and edit one clock at a time."""
+from loom import Loom, palette, mark
+from document.illustration import drawing, layer, rotate, band
+from document.tree import DocumentNode, element, content
+from document.articles import prose, code, links, subhead
+from document.sections import stack, section, eyebrow, heading, paragraph, link, code_block, download, disclosure
+from document.controls import Toggle
+from document.comparison import Specimen, Comparison
+from targets.motion_stage import title
+from targets.comparison_web import comparison_styles
+from targets.switch_web import PaintRule, paint
+from weave.switches import Switches, Outcome
+from weave.contracts import state, negate
+
+
+def lanes() -> DocumentNode:
+    cloth = Loom()
+    strands = palette()
+    mut threads: list[DocumentNode] = []
+    for n in range(3):
+        y = (n-1)*cloth.pitch-cloth.radius
+        threads.append(band(-cloth.half_length,y,2*cloth.half_length,2*cloth.radius,strands[n].color,10))
+    return drawing("Three parallel strands",1000,1000,[layer(threads,at=rotate(45.0))],x=-500,y=-500)
+
+
+pub def layers() -> Comparison:
+    return Comparison(name="layers",group="layer",title="Explore the layers",selected="silk",examples=[
+        Specimen(name="lanes",label="Strands",picture=lanes(),
+            caption="Start with three parallel strands. Each sits "+str(Loom().pitch)+" units from its neighbor."),
+        Specimen(name="cross",label="Crossings",picture=mark(false,false,false,"flat-"),
+            caption="Turn a second set 90°. At each crossing, alternate which strand goes on top."),
+        Specimen(name="silk",label="Fibers",picture=mark(true,false,false),
+            caption="Fine lines, highlights and shadows give each flat band the texture of twisted yarn."),
+    ])
+
+
+pub def lead(study: Comparison) -> DocumentNode:
+    intro = stack("lead",[
+        eyebrow("Get started · Pallay Motion"),title("Build the","Pallay weave.","h1"),
+        paragraph("That strand you pulled on the homepage started as a rectangle. Take the logo apart, then give it light, motion and a response to touch."),
+        links([link("Start building ↓","#drawing","primary"),download("Download project","weave.zip")]),
+    ])
+    return stack("workshop",[intro,study.view()])
+
+
+def excerpt(source: str, start: str, end: str) -> str:
+    return start+source.split(start)[1].split(end)[0]
+
+
+def mint() -> Toggle:
+    return Toggle(name="mint",label="Use mint instead of purple")
+
+
+def dye_styles() -> str:
+    change = mint()
+    panel = Switches(name="dye-choice",controls=[change],outputs=[
+        Outcome(name="original",when=negate(state(change.name)),exclusive="edition"),
+        Outcome(name="custom",when=state(change.name),exclusive="edition"),
+    ])
+    table = panel.compile().unwrap()
+    assert panel.check_edges(table).unwrap()==2
+    return paint(table,[
+        PaintRule(outcome="original",target="original-ink",normal="display:none",appearance="display:inline"),
+        PaintRule(outcome="custom",target="custom-ink",normal="display:none",appearance="display:inline"),
+        PaintRule(outcome="original",target="original-file",normal="display:none",appearance="display:inline-flex"),
+        PaintRule(outcome="custom",target="custom-file",normal="display:none",appearance="display:inline-flex"),
+    ]).unwrap()
+
+
+def dye(iris: str) -> DocumentNode:
+    original = palette()[2].color
+    parts = iris.split(original)
+    assert len(parts)==2
+    example = element("pre",{},[
+        content(parts[0]),element("span",{"class":"original-ink"},[content(original)]),
+        element("span",{"class":"custom-ink"},[content("#60efc5")]),content(parts[1]),
+    ])
+    return stack("dye",[stack("",[mint().view(),example]),mark(false,false,false,"swatch-")])
+
+
+def draw(loom: str) -> DocumentNode:
+    model_code = excerpt(loom,"pub model Loom:","\n\n")
+    iris = excerpt(loom,'Strand(name="iris"',"),")+")"
+    crossing = excerpt(loom,"if crossing<3 and","\n        mut end").replace("            continue","    continue")
+    return section("drawing",[
+        eyebrow("01 · Draw the mark"),title("Six strands.","Nine crossings.","h2"),
+        prose([content("In the "),link("drawing above","#layers"),
+            content(", select Strands, then Crossings and Fibers. Follow the purple strand. It disappears under one neighbor and comes back over the next.")]),
+        prose([content("Open "),code("src/loom.incn"),content(" in the "),download("project","weave.zip"),
+            content(". A "),code("Loom"),content(" holds three measurements. The pitch spaces the strands. Twice the half length gives you the full length, and twice the radius gives you the thickness.")]),
+        code_block(model_code),
+        prose([content("In "),code("ribbon()"),content(", the first three strands run side by side. The next three turn a quarter turn. Where a strand passes underneath, the drawing leaves a gap for its neighbor. "),
+            code("mark()"),content(" rotates the whole grid 45° to make the diamond.")]),
+        code_block(crossing),
+        prose([content("Here "),code("n"),content(" counts strands and "),code("crossing"),content(" counts the neighbors they meet. "),
+            code("%2"),content(" gives the remainder after dividing by two. An odd sum skips the gap, keeping this strand on top. Move one position along or across and the sum switches between odd and even.")]),
+        subhead("Make your first edit"),
+        prose([content("In "),code("palette()"),content(", find the purple strand named "),code("iris"),
+            content(". Try the new base color here, then change the same value in your copy.")]),
+        dye(iris),paragraph("The same palette colors the compact SVG and the animated strands. Keep the two shading colors for now."),
+        links([download("Download original project","weave.zip","primary original-file"),
+               download("Download mint project","mint.zip","primary custom-file"),link("How to run it ↓","#run")]),
+    ],"dye-choice")
+
+
+def run_project() -> DocumentNode:
+    return section("run",[
+        eyebrow("02 · Run the project"),heading("See your edit ","in motion."),
+        prose([content("On a tablet? "),link("Try the timing experiments","#camera"),
+            content(" here. Each preview has a download with that timing already applied. Each experiment starts from the original palette.")]),
+        links([download("Download the weave","weave.zip","primary"),link("Motion docs","docs.html#motion")]),
+        prose([content("For a local build, use Incan and Oven 0.6.0-dev.17 on Apple Silicon. Extract the archive and open a terminal in the folder with "),
+            code("loaf.toml"),content(". Run these commands after checking the version.")]),
+        code_block("oven --version\noven build src/main.incn bin --locked\n./bin/threads"),
+        prose([content("Serve "),code("web/"),content(" over HTTP so the browser can load the modules and animation files. For example, with Node.js and npm installed, run the command below and open "),
+            code("http://127.0.0.1:8080/"),content(".")]),
+        code_block("npx http-server web -a 127.0.0.1 -p 8080 -c-1"),
+        prose([content("Pull a strand, then press Play. If you made the edit, look for mint in both the close-up and the finished logo. After each edit, rebuild, run "),
+            code("./bin/threads"),content(" again and refresh.")]),
+        disclosure("What comes with the project?",[
+            paragraph("The build writes the page, vector drawings and three COMIC animation files. The included WebAssembly player samples the motion. A WebGL 2 renderer built for this scene draws the individual fibers. Without WebGL you’ll see the vector logo. Reduced motion keeps the drawing still."),
+        ],""),
+    ])
+
+
+def clocks() -> DocumentNode:
+    return section("clocks",[
+        eyebrow("03 · Direct the scene"),title("One weave.","Three clocks.","h2"),
+        paragraph("Stop scrolling. Light still moves. Tap a strand and a ripple starts without sending the camera back to the beginning. Each action needs its own sense of time."),
+        prose([content("In "),code("src/main.incn"),content(", each function builds a score, a set of named values that change over time. "),
+            code("program()"),content(" tells the player how many milliseconds each tick takes. Change 20 to 40 for one clock at a time. Double the time per tick and that part moves at half speed.")]),
+        links([link("Camera","#camera"),link("Light","#light"),link("Touch","#pluck")]),
+    ])
+
+
+def experiment(key: str, step: str, headline: DocumentNode, explanation: DocumentNode, example: str, task: DocumentNode) -> DocumentNode:
+    return section(key,[
+        eyebrow(step),headline,explanation,code_block(example),task,
+        links([link("Try 20 ms","normal-"+key+".html","primary"),link("Compare at 40 ms","slow-"+key+".html")]),
+    ],"clock")
+
+
+def camera(source: str) -> DocumentNode:
+    pull = excerpt(source,'tween("pull"',"),")+")"
+    return experiment("camera","03 A · Camera",heading("Pull ","back."),
+        prose([content("In "),code("unweave()"),content(", a tween smoothly changes a value. Here, 0 means a close-up and 1000 means the full logo. The pullback takes 385 ticks. The caption finishes later, at tick 450.")]),
+        pull+"\n\nprogram(camera,20)",
+        paragraph("Press Play. At 20 ms the whole reveal takes nine seconds. At 40 ms it takes eighteen. Now drag the slider halfway in each version. The camera lands in the same place because the slider chooses a position directly."))
+
+
+def light(source: str) -> DocumentNode:
+    glint = excerpt(source,'linear("glint",-1900',"),")+")"
+    return experiment("light","03 B · Light",heading("Catch the ","glint."),
+        prose([content("In "),code("illumination()"),content(", a glint travels across the weave at a steady rate. After the opening flash, the player returns to a cue called "),
+            code("breath"),content(" and repeats the next 360 ticks.")]),
+        glint+'\n\nprogram(light,20,light.start_of("breath"))',
+        paragraph("Leave the camera still. Watch the highlight return every 7.2 seconds, then every 14.4 seconds. Tap a strand. The ripple still runs at its original speed."))
+
+
+def touch(source: str) -> DocumentNode:
+    tap = excerpt(source,'swing("fray"',"),")+")"
+    return experiment("pluck","03 C · Touch",heading("Give it ","spring."),
+        prose([content("A tap restarts "),code("pluck()"),content(". The "),code("fray"),
+            content(" value opens the bundle from 0 to 1000 in 11 ticks, holds for zero ticks and closes over 61. The other tracks run alongside it.")]),
+        tap+"\n\nprogram(touch,20)",
+        prose([content("Tap and release the same strand in each version. The second takes twice as long to close. For a sharper snap in your own copy, restore 20 ms and change only the last argument of "),
+            code("swing"),content(" from 61 to 30. The light and camera keep their timing.")]))
+
+
+def challenge() -> DocumentNode:
+    return section("challenge",[
+        eyebrow("04 · Make it yours"),heading("What should ","stay still?"),
+        paragraph("Try a slow reveal with a quick response to touch. Start with the original project, change only the camera tick to 40 and leave both other clocks at 20. Play the reveal and tap a strand while it moves. Can you feel the difference?"),
+        links([link("See the result","slow-camera.html","primary"),link("Compare with home","index.html"),link("Motion API","docs.html#functions")]),
+    ])
+
+
+pub def workshop(source: str, loom: str) -> list[DocumentNode]:
+    return [draw(loom),run_project(),clocks(),camera(source),light(source),touch(source),challenge()]
+
+
+pub def studio_styles(study: Comparison) -> str:
+    return comparison_styles(study)+dye_styles()+"""
+.workshop{max-width:96rem;padding:clamp(2rem,4vw,5rem) var(--pad) 5vw;display:grid;grid-template-columns:1fr 1fr;gap:3vw;align-items:center;margin:auto}
+.lead h1{font-size:clamp(3rem,7.3vw,7.2rem);line-height:.98;margin:.3em 0}
+.lead p{max-width:26em;font-size:clamp(1.05rem,1.52vw,1.3rem);line-height:1.55}
+.lead .links{gap:1.5rem;margin-top:1.7rem}
+.bench{text-align:center;background:radial-gradient(closest-side at 50% 40%,#79397133,transparent)}
+.specimen{display:grid;max-width:min(100%,54vh);margin:auto}
+.specimen>div{grid-area:1/1}.specimen svg{width:100%;display:block}
+.bench fieldset{margin:.65rem auto 0;padding:4px;display:inline-flex;position:relative;background:#0d0a11;border:1px solid #fff3;border-radius:4rem}
+.bench legend{position:absolute;height:1px;width:1px;overflow:hidden;clip-path:inset(50%)}
+.bench label{position:relative;cursor:pointer;display:flex;align-items:center;min-height:44px;padding:0 1.15em;border-radius:4rem;font-weight:500}
+.bench label:has(:checked){background:#ffead6;color:#241114}
+.bench label:has(:focus-visible){outline:2px solid orange;outline-offset:2px}
+.bench input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;margin:0}
+.reading{min-height:4.7rem;padding-top:1rem}
+.reading p{margin:auto;color:#dfcfd0;font-size:1rem;max-width:25em;text-wrap:pretty}
+.manual.lessons{padding-top:0;max-width:63rem}
+.lessons section:first-child{border-top:1px solid var(--edge)}
+.dye{display:grid;grid-template-columns:1fr 8rem;align-items:center;gap:1.2em;margin-top:1.5rem}
+.dye label{display:flex;align-items:center;gap:.7em;cursor:pointer;min-height:44px}
+.dye>div{min-width:0}
+.dye svg{width:100%}
+.dye:has(:checked) #swatch-iris rect{fill:#60efc5}
+.clock pre,.dye pre{color:#93ebdd}
+@media(prefers-reduced-motion:no-preference){@keyframes show-layer{from{opacity:0;transform:scale(.88)}}.specimen svg{animation:show-layer .32s cubic-bezier(.15,.83,.26,1)}}
+@media(max-width:900px){.workshop{grid-template-columns:1fr;gap:2rem;padding-top:2.6rem}.lead{text-align:center}.lead p{margin:auto;max-width:32em}.lead h1 br{display:none}.lead h1 em:before{content:" "}.lead .links{justify-content:center}.specimen{max-width:min(76vw,38vh)}}
+@media(max-width:580px){.workshop{padding-top:1.85rem;gap:1.1rem}.lead h1{font-size:10vw}.lead p{font-size:1rem;line-height:1.39}.lead .links{gap:1rem;margin-top:1.14rem;font-size:.94rem}.lead .primary{padding:.86em 1.1em;min-height:46px}.bench label{font-size:.92rem;padding:0 .8em}.reading p{font-size:.93rem}.reading{padding:.74rem 0 1.6rem}.dye{grid-template-columns:1fr;gap:.2rem}.dye svg{width:45%;margin:auto}.home .second .actions{gap:.9rem;font-size:.9rem;flex-wrap:wrap}.home .second .primary{padding:.75em .85em}.home .second .replay{display:none}}
+"""

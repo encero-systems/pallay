@@ -1,0 +1,331 @@
+"""Build the website, recompile the starter and check the artifacts before bundling."""
+from rust::std::process import Command, exit
+from std.environ import get, get_or
+from std.fs import Path
+from atelier import starter
+
+
+def read(name: str) -> str:
+    return Path(name).read_text(encoding="utf-8",errors="strict").unwrap()
+
+
+def write(name: str, data: str) -> None:
+    Path(name).write_text(data,encoding="utf-8",errors="strict",newline=None).unwrap()
+
+
+def launch(at: str, binary: str, arguments: list[str]) -> None:
+    # Preserve the Oven executable name and select an explicit child working directory.
+    mut cmd = Command.new(binary)
+    cmd.current_dir(at)
+    for argument in arguments:
+        cmd.arg(argument)
+    match cmd.status():
+        Err(_) =>
+            println("Could not start "+binary)
+            exit(1)
+        Ok(status) =>
+            if not status.success():
+                println("Failed in "+at+": "+binary)
+                exit(1)
+
+
+model Publisher:
+    pub output: str
+    pub oven: str
+    pub root: str
+
+    def components(self, code: str) -> None:
+        """Ship the native Pallay document primitives with each standalone example."""
+        for part in ["targets","document"]:
+            Path(code+part).mkdir(true,true).unwrap()
+        for part in ["document/tree","document/illustration","document/controls","targets/publication_web"]:
+            file = part+".incn"
+            write(code+file,read(self.root+"/src/"+file))
+        # The rest of targets.web depends on the full application compiler.
+        full = read(self.root+"/src/targets/web.incn")
+        escape = full.split("pub def escape(")[1].split("def value_json(")[0]
+        write(code+"targets/web.incn","pub def escape("+escape)
+
+    def interactive(self, code: str) -> None:
+        for folder in ["core","weave","document","targets"]:
+            Path(code+folder).mkdir(true,true).unwrap()
+        for module in ["weave/switches","weave/switch_comic","weave/compiler","weave/contracts",
+                       "core/experience_contract","core/semantic_model_v2","targets/switch_web","document/sections"]:
+            file = module+".incn"
+            write(code+file,read(self.root+"/src/"+file))
+
+    def authors(self) -> list[str]:
+        return ["homepage","timing","studies","loom","signal","journey","press","opening","handbook","workshop","signal_section","proof","built_with_incan","guide","reading"]
+
+    def check_components(self, lab: str) -> None:
+        """Enforce the document boundary across the exact author modules that ship."""
+        mut modules = self.authors()
+        modules.append("sky")
+        modules.append("signal_style")
+        for unit in modules:
+            source = read(lab+unit+".incn").lower()
+            for marker in ["<!doctype","<html","<head","<body","<section","<article","<div","<nav","<img","<a ","<p>","<h1","<h2","<input","<button","<script","<style","<dialog","<svg","<path","<pre","<code","<dl","<dt","<li","<small","<summary","<span","<br","<strong","<label","<details","<fieldset","<main","<footer","<aside","<ol","</","parse_template(","page.html","&lt;","&amp;"]:
+                assert not (marker in source), "Use document components in "+unit
+
+    def stage(self) -> None:
+        for folder in ["work/src","signal/src","signal-bin","web","bin","proof"]:
+            Path(self.output+"/"+folder).mkdir(true,true).unwrap()
+        lab = self.root+"/examples/motion-web/opening/"
+        self.check_components(lab)
+        code = self.output+"/work/src/"
+        self.components(code)
+        self.interactive(code)
+        self.interactive(self.output+"/signal/src/")
+        write(code+"targets/motion_stage.incn",read(self.root+"/src/targets/motion_stage.incn"))
+        self.components(self.output+"/signal/src/")
+        for item in ["sky.incn","signal_style.incn"]:
+            write(code+item,read(lab+item))
+            write(self.output+"/signal/src/"+item,read(lab+item))
+        for unit in ["document/articles","document/comparison","targets/comparison_web"]:
+            write(code+unit+".incn",read(self.root+"/src/"+unit+".incn"))
+        for name in self.authors():
+            write(code+name.replace("opening","main")+".incn",read(lab+name+".incn"))
+        write(self.output+"/incan-agent.txt",read(self.root+"/llms.txt"))
+        write(self.output+"/authoring.md",read(self.root+"/docs/authoring.md"))
+        write(self.output+"/motion.md",read(self.root+"/docs/implementation/motion-basics.md"))
+        write(self.output+"/work/loaf.toml",read(lab+"publisher/loaf.toml").replace('name = "publisher"','name = "opening"'))
+        weave = self.root+"/src/weave/motion/"
+        target = self.root+"/src/targets/"
+        write(code+"score.incn",read(weave+"score.incn"))
+        write(code+"comic.incn",read(weave+"comic.incn").replace("from weave.motion.score import","from score import"))
+        write(code+"motion_web.incn",read(target+"motion_web.incn").replace("from weave.motion.","from "))
+        web = self.output+"/web/"
+        write(web+"site.css",read(lab+"site.css"))
+        self.player(self.root+"/tools/player",self.output,"site")
+
+    def player_files(self) -> list[str]:
+        mut names = ["player/loaf.toml","player/oven.lock"]
+        for key in ["main","bindings","clock","composition","controls","device","fabric",
+                    "lens","machine","numbers","optics","package_web","playback","proof","shading","stage","surface","transport"]:
+            names.append("player/src/"+key+".incn")
+        return names
+
+    def player(self, path: str, dest: str, profile: str) -> None:
+        binary = dest+"/engine"
+        launch(path,self.oven,["build","src/main.incn",binary,"--locked"])
+        mut cmd = Command.new(binary+"/player")
+        cmd.current_dir(path)
+        cmd.env("OUT",dest)
+        cmd.env("PALLAY_PLAYER",profile)
+        assert cmd.status().unwrap().success(), "Player build failed"
+
+    def build(self, folder: str, bin: str, name: str) -> None:
+        at = self.output+"/"+folder
+        dest = self.output+"/"+bin
+        launch(at,self.oven,["lock","."])
+        launch(at,self.oven,["build","src/main.incn",dest,"--locked"])
+        launch(at,dest+"/"+name,[])
+
+    def weave_project(self) -> None:
+        project = self.output+"/weave"
+        Path(project+"/src").mkdir(true,true).unwrap()
+        Path(project+"/web").mkdir(true,true).unwrap()
+        site = self.output+"/web/"
+        work = self.output+"/work/"
+        self.components(project+"/src/")
+        write(project+"/LICENSE",read(self.root+"/LICENSE"))
+        write(project+"/loaf.toml",read(work+"loaf.toml").replace('name = "opening"','name = "threads"'))
+        write(project+"/src/main.incn",starter(read(work+"src/main.incn")))
+        for unit in ["score","comic","loom","motion_web"]:
+            write(project+"/src/"+unit+".incn",read(work+"src/"+unit+".incn"))
+        write(project+"/src/targets/motion_stage.incn",read(work+"src/targets/motion_stage.incn"))
+        write(project+"/README.md",read(self.root+"/examples/motion-web/opening/WEAVE.md"))
+        Path(project+"/player/src").mkdir(true,true).unwrap()
+        for file in self.player_files():
+            write(project+"/"+file,read(self.root+"/tools/"+file))
+        write(project+"/web/stage.mjs",read(site+"studio.mjs"))
+        for file in ["site.css","weave.mjs","motion.mjs","motion.wasm"]:
+            launch(project,"cp",[site+file,"web/"+file])
+        self.build("weave","weave-bin","threads")
+        for file in ["symbol.svg","pallay.svg","camera.comic","light.comic","pluck.comic"]:
+            assert read(project+"/web/"+file)==read(site+file)
+        for path in ["weave/src/main.incn","weave/src/loom.incn","signal/src/main.incn","signal/src/sky.incn"]:
+            contents = read(self.output+"/"+path)
+            for raw in ["<svg","<g ","<path","<rect","<div","<label","<input","<html","<script","<style","<circle","<button","<canvas","<defs"]:
+                assert not (raw in contents), "Use native components in the starter"
+        write(site+"opening.incn",read(project+"/src/main.incn"))
+        self.archive(project,site+"weave.zip")
+        self.experiments(site)
+
+    def archive(self, project: str, dest: str) -> None:
+        mut args = ["-q","-X","-FS",dest,"README.md","LICENSE","loaf.toml","oven.lock","src/targets/motion_stage.incn","src/targets/publication_web.incn",
+            "src/main.incn","src/score.incn","src/comic.incn","src/loom.incn","src/motion_web.incn",
+            "src/document/tree.incn","src/document/illustration.incn","src/targets/web.incn",
+            "web/index.html","web/stage.mjs","web/site.css","web/weave.mjs","web/motion.mjs","web/motion.wasm",
+            "web/pallay.svg","web/symbol.svg","web/mono.svg","web/paper.svg","web/camera.comic","web/light.comic","web/pluck.comic"]
+        for file in self.player_files():
+            args.append(file)
+        launch(project,"zip",args)
+
+    def experiments(self, site: str) -> None:
+        """Generate the three slower demos by making the exact edits taught in the guide."""
+        lab = self.output+"/practice"
+        Path(lab).mkdir(true,true).unwrap()
+        launch(lab,"unzip",["-oq",site+"weave.zip"])
+        source = read(lab+"/src/main.incn")
+        self.player(lab+"/player",lab,"starter")
+        for file in ["weave.mjs","motion.mjs","motion.wasm"]:
+            launch(lab,"cmp",["web/"+file,site+file])
+        assert read(lab+"/web/stage.mjs")==read(site+"studio.mjs")
+        for clock in ["original","camera","light","pluck"]:
+            mut edited = source.clone()
+            if clock!="original":
+                mut key = clock.clone()
+                if clock=="pluck":
+                    key = "touch"
+                edited = source.replace("program("+key+",20","program("+key+",40")
+                assert source!=edited
+            write(lab+"/src/main.incn",edited)
+            launch(lab,self.oven,["build","src/main.incn","bin","--locked"])
+            launch(lab,lab+"/bin/threads",[])
+            for name in ["camera","light","pluck"]:
+                file = name+".comic"
+                data = read(lab+"/web/"+file)
+                if name==clock:
+                    assert data==read(site+file).replace("step=20,","step=40,")
+                    write(site+"slow-"+file,data)
+                else:
+                    assert data==read(site+file)
+            if clock=="original":
+                assert read(lab+"/web/index.html")==read(self.output+"/weave/web/index.html")
+                continue
+            self.archive(lab,site+"slow-"+clock+".zip")
+            assert '"slow-'+clock+'"' in read(site+"slow-"+clock+".mjs")
+            for prefix in ["normal-","slow-"]:
+                lesson = read(site+prefix+clock+".html")
+                mut actor = "studio.mjs"
+                if prefix=="slow-":
+                    actor = "slow-"+clock+".mjs"
+                assert 'src="'+actor+'"' in lesson
+                assert "guide.html#"+clock in lesson
+
+        write(lab+"/src/main.incn",source)
+        loom = read(lab+"/src/loom.incn")
+        write(lab+"/src/loom.incn",loom.replace("#9460d9","#60efc5"))
+        launch(lab,self.oven,["build","src/main.incn","bin","--locked"])
+        launch(lab,lab+"/bin/threads",[])
+        for name in ["index.html","symbol.svg","pallay.svg"]:
+            assert read(lab+"/web/"+name)==read(self.output+"/weave/web/"+name).replace("#9460d9","#60efc5")
+        for clock in ["camera","light","pluck"]:
+            assert read(lab+"/web/"+clock+".comic")==read(site+clock+".comic")
+        self.archive(lab,site+"mint.zip")
+
+    def check(self) -> None:
+        web = self.output+"/web/"
+        assert read(web+"signal-panel.comic")==read(self.output+"/signal/signal-panel.comic")
+        assert "weave.Switches" in read(web+"signal-panel.comic")
+        assert read(web+"signal.html")==read(self.output+"/signal/signal.html")
+        assert read(web+"signal.incn")==read(self.output+"/signal/src/main.incn")
+        assert read(web+"score.incn")==read(self.output+"/signal/src/score.incn")
+        assert "color:#ffc365;--period:6000ms" in read(web+"signal.html")
+        assert "duration=300" in read(web+"signal.comic")
+        home = read(web+"index.html")
+        assert "Bypass relay" in home
+        assert 'src="studio.mjs"' in home and 'href="./index.html#reveal"' in home
+        assert 'id="contract"' not in home and 'id="identity"' in home
+        assert read(web+"weave.html")==read(web+"weave-Original.html")
+        assert len(home.split('id="story"'))==2 and len(home.split('id="signal"'))==2
+        assert "Relay offline" in read(web+"signal.html")
+        assert "docs.html" in read(web+"index.html")
+        assert "def disclosure()" in read(web+"docs.html")
+        assert "def reveal()" in read(web+"docs.html")
+        assert "agent.zip" in read(web+"guide.html")
+        assert "weave.zip" in read(web+"guide.html") and "mint.zip" in read(web+"guide.html")
+        assert "sky.incn" in read(web+"guide.html")
+        assert "Build the weave" in read(web+"index.html")
+        assert "paper-disc" in read(web+"index.html")
+        assert 'id="live-shade"' in read(web+"guide.html")
+        assert len(read(web+"guide.html").split('id="shade"'))==2
+        assert "settings" in read(web+"signal.html") and "aria-live" in read(web+"signal.html")
+        assert len(read(web+"signal.html").split('type="checkbox"'))==6
+        sheet = read(web+"lesson.html")
+        assert "stroke-dasharray:13 10" in sheet
+        assert len(sheet.split('class="route"'))==3
+        assert "svg .direct .route{stroke-dasharray:" in sheet
+        assert "path:not([stroke-width" not in sheet
+        assert "footer.colophon{display:none}" in sheet
+        for page in ["index","guide","docs","lesson"]:
+            body = read(web+page+".html")
+            assert len(body.split('src="built-with-incan.svg"'))==2
+            assert 'href="https://incan.io"' in body
+        seal = read(web+"built-with-incan.svg")
+        assert "Built With Incan" in seal and "<path" in seal
+        for marker in ["<image","<text","<script","data:"]:
+            assert marker not in seal
+        for name in ["linear","tween","swing","sequence","together","stagger","wait"]:
+            assert 'id="fn-'+name+'"' in read(web+"docs.html")
+        assert "Preview 10" in read(web+"guide.html")
+        assert "crossing&lt;3" in read(web+"guide.html")
+        for edition in ["index","weave","weave-Original","weave-Lagoon","weave-Ember"]:
+            html = read(web+edition+".html")
+            for slot in ["navigation","title","closing","next","inspect","journey","palette","loom","head"]:
+                assert not ("@"+slot+"@") in html
+
+    def rehearse(self) -> None:
+        """Exercise the handoff from the extracted project, without the site's source tree."""
+        lab = self.output+"/rehearsal"
+        Path(lab).mkdir(true,true).unwrap()
+        launch(lab,"unzip",["-oq",self.output+"/web/agent.zip"])
+        launch(lab,"unzip",["-oq","signal.zip"])
+        source = read(lab+"/src/main.incn")
+        assert source==read(self.output+"/web/signal.incn")
+        assert read(lab+"/llms.txt")==read(self.output+"/web/llms.txt")
+        assert read(self.root+"/llms.txt") in read(lab+"/llms.txt")
+        assert "INCAN-T0126" in read(lab+"/diagnostics.comic")
+        assert read(lab+"/authoring.comic")==read(self.output+"/web/authoring.comic")
+        for variant in ["signal","signal-slow","signal-aqua","signal-slow-aqua"]:
+            mut seconds = 6
+            mut ink = "#ffc365"
+            if "slow" in variant:
+                seconds = 12
+            if "aqua" in variant:
+                ink = "#65ffe8"
+            line = f'return Transmission(seconds={seconds},ink="{ink}")'
+            updated = source.replace('return Transmission(seconds=6,ink="#ffc365")',line)
+            write(lab+"/src/main.incn",updated)
+            launch(lab,self.oven,["build","src/main.incn","bin","--locked"])
+            launch(lab,lab+"/bin/signal",[])
+            page = read(lab+"/signal.html")
+            assert read(lab+"/signal-panel.comic")==read(self.output+"/web/signal-panel.comic")
+            assert "color:"+ink+";--period:"+str(seconds*1000)+"ms" in page
+            assert "period:"+str(seconds*2000)+"ms" in page
+            assert "Bypass relay" in page and "prefers-reduced-motion" in page
+            assert variant+".zip" in read(self.output+"/web/index.html")
+            if variant=="signal":
+                assert page==read(self.output+"/web/signal.html")
+            else:
+                self.pack_signal(lab,self.output+"/web/"+variant+".zip")
+
+    def pack_signal(self, example: str, dest: str) -> None:
+        launch(example,"zip",["-q","-X","-FS",dest,"src/main.incn","src/score.incn","src/sky.incn","src/signal_style.incn",
+            "src/document/tree.incn","src/document/controls.incn","src/document/illustration.incn","src/document/sections.incn",
+            "src/weave/switches.incn","src/weave/switch_comic.incn","src/weave/compiler.incn","src/weave/contracts.incn",
+            "src/core/experience_contract.incn","src/core/semantic_model_v2.incn","src/targets/switch_web.incn","signal-panel.comic","src/targets/publication_web.incn","src/targets/web.incn","loaf.toml","oven.lock","LICENSE","signal.html"])
+
+    def package(self) -> None:
+        example = self.output+"/signal"
+        web = self.output+"/web"
+        write(example+"/LICENSE",read(self.root+"/LICENSE"))
+        self.pack_signal(example,web+"/signal.zip")
+        launch(web,"zip",["-q","-X","-FS","agent.zip","llms.txt","catalog.comic","capabilities.comic","examples.comic",
+                          "authoring.comic","validation.comic","diagnostics.comic","releases.comic","signal.comic","signal-panel.comic","signal.incn","signal.zip","weave.zip"])
+
+
+def main() -> None:
+    destination = get("OUT").unwrap()
+    assert destination.startswith("/") and len(destination)>1
+    root = Path.cwd().unwrap().parent().parent().parent().parent()
+    site = Publisher(output=destination,oven=get("INCAN_HOME").unwrap()+"/bin/oven",root=str(root))
+    site.stage()
+    site.build("work","bin","opening")
+    site.build("signal","signal-bin","signal")
+    site.check()
+    site.weave_project()
+    site.package()
+    site.rehearse()
+    println("Verified the weave archive, three isolated clock edits, Signal and the agent kit.")

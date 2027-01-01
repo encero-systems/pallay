@@ -1,0 +1,55 @@
+"""Responsive camera and surface projection. CSS pixels enter once, projection leaves in framebuffer units."""
+from numbers import Term, value, ref, choose, internal, call1, procedure
+
+
+def log_scale() -> str:
+    # Normalize lens ratios in [0.17,0.27] around 0.25 before applying atanh.
+    x = ref("ratio")*value(4.0)
+    y = (x-value(1.0)).over(x+value(1.0))
+    u = ref("u")
+    mut series = value(1.0/15.0)
+    for i in range(7):
+        series = value(1.0/float(13-i*2))+u*u*series
+    return internal("odd_log",["u"],value(2.0)*u*series)+internal("lens_log",["ratio"],call1("odd_log",y)-value(1.3862943611198906))
+
+
+def smaller(a: Term, b: Term) -> Term:
+    return choose(a.below(b),a,b)
+
+
+pub model Lens:
+    pub breakpoint: float = 1.06
+    pub orbit_span: float = 854.0
+    pub travel: float = 175.0
+
+    pub def compile(self) -> str:
+        assert self.breakpoint>0.0 and self.orbit_span>0.0 and self.travel>0.0
+        w = ref("w")
+        h = ref("h")
+        narrow = w.below(h*value(self.breakpoint))
+        one = value(1.0)
+        p = ref("pull")
+        orbit = ref("orbit")
+        focus = ref("center")
+        mx = ref("mx")
+        my = ref("my")
+        pitch = ref("spacing")
+        full = smaller(w*choose(narrow,value(0.84),value(0.485)),h*choose(narrow,value(0.475),value(0.79)))
+        start = smaller(w*choose(narrow,value(1.13),value(0.78)),h*choose(narrow,value(0.64),value(1.04))).over(value(308.0))
+        ratio = full.over(value(1000.0)*start)
+        zoom = start*call1("exp4",p*call1("lens_log",ratio))*(one-orbit)+orbit*smaller(w,h).over(value(self.orbit_span))
+        cx = w*(choose(narrow,value(0.515),value(0.735))-focus*choose(narrow,value(0.015),value(0.235)))
+        cy = h*(choose(narrow,value(0.312),value(0.515))+focus*choose(narrow,value(0.188),value(0.0)))
+        heading = value(0.7853981633974483)+ref("roll")+ref("sway")*value(0.014)+mx*value(0.027)
+        tx = pitch*(p-one)+mx*value(13.0)
+        ty = (value(86.0)+value(14.0)*ref("sway")+value(22.0)*ref("settle"))*(one-p)+my*value(11.0)
+        stride = pitch*(one+value(0.22)*ref("spread"))
+        tilt = ref("tilt")+my*value(0.067)+value(0.24)*orbit
+        args = ["w","h","spacing","pull","orbit","center","roll","sway","mx","my","settle","spread","tilt","dx","dy"]
+        return log_scale()+procedure("project",args,[zoom,cx,cy,heading,tx,ty,stride,tilt,ref("dx")*value(self.travel),ref("dy")*value(self.travel)])
+
+
+pub def illumination() -> str:
+    light = ref("lock")+ref("energy")
+    glow = value(0.14)+value(0.59)*ref("orbit")+value(0.44)*ref("energy")+value(0.55)*ref("lock")+value(0.25)*ref("arrival")
+    return procedure("lighting",["orbit","energy","lock","arrival"],[glow,light])

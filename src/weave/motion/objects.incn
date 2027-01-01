@@ -1,0 +1,77 @@
+"""Typed authoring above the frame score. All conversions happen at track construction."""
+from weave.motion.score import Motion, Pose, tween, linear, swing
+
+pub model Frames:
+    pub count: int
+
+pub model Pixels:
+    pub value: int
+
+pub model Angle:
+    pub millidegrees: int
+
+pub def frames(count: int) -> Frames:
+    return Frames(count=count)
+
+pub def px(value: int) -> Pixels:
+    return Pixels(value=value)
+
+pub def degrees(value: int) -> Angle:
+    return Angle(millidegrees=value*1000)
+
+pub def mdeg(value: int) -> Angle:
+    return Angle(millidegrees=value)
+
+pub model Gesture:
+    """An endpoint pair has no clock until the director supplies one."""
+    pub track: str
+    pub first: int
+    pub last: int
+
+    pub def over(self, time: Frames) -> Motion:
+        return tween(self.track,self.first,self.last,time.count)
+
+    pub def evenly(self, time: Frames) -> Motion:
+        return linear(self.track,self.first,self.last,time.count)
+
+    pub def pulse(self, up: Frames, hold: Frames, back: Frames) -> Motion:
+        if back.count<=0:
+            return Motion(duration=0,error="The return needs a positive duration")
+        return swing(self.track,self.first,self.last,up.count,hold=hold.count,back=back.count)
+
+pub model Actor:
+    """Stable identity shared by choreography, pose sampling and visual direction."""
+    pub name: str
+
+    def track(self, field: str, a: int, b: int) -> Gesture:
+        mut key = ""
+        if self.name!="":
+            key = f"{self.name}.{field}"
+        return Gesture(track=key,first=a,last=b)
+
+    pub def slide(self, start: Pixels, end: Pixels) -> Gesture:
+        return self.track("x",start.value,end.value)
+
+    pub def lift(self, start: Pixels, end: Pixels) -> Gesture:
+        return self.track("lift",start.value,end.value)
+
+    pub def turn(self, start: Angle, end: Angle) -> Gesture:
+        return self.track("pitch",start.millidegrees,end.millidegrees)
+
+    pub def appear(self) -> Gesture:
+        return self.track("opacity",0,1000)
+
+    pub def x(self, pose: Pose) -> int:
+        return pose.optional(f"{self.name}.x")
+
+    pub def height(self, pose: Pose) -> int:
+        return pose.optional(f"{self.name}.lift")
+
+    pub def angle(self, pose: Pose, fallback: Angle=mdeg(0)) -> int:
+        return pose.optional(f"{self.name}.pitch",fallback.millidegrees)
+
+    pub def opacity(self, pose: Pose) -> int:
+        return pose.optional(f"{self.name}.opacity",1000)
+
+pub def actor(name: str) -> Actor:
+    return Actor(name=name)

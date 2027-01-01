@@ -1,0 +1,88 @@
+"""An optical stack with two resizable render targets and additive particles."""
+from bindings import Flow, Port, array, call, n, options, lit, r
+from device import gl, uniform, use
+from optics import dust, spark, plane, bloom
+
+
+def target(mut f: Flow, name: str) -> None:
+    f.define(name,call("gl.createTexture",[]))
+    f.define(name+"Buffer",call("gl.createFramebuffer",[]))
+    f.apply("gl.bindTexture",[gl("TEXTURE_2D"),r(name)])
+    for mode in ["TEXTURE_MIN_FILTER","TEXTURE_MAG_FILTER"]:
+        f.apply("gl.texParameteri",[gl("TEXTURE_2D"),gl(mode),gl("LINEAR")])
+    for edge in ["TEXTURE_WRAP_S","TEXTURE_WRAP_T"]:
+        f.apply("gl.texParameteri",[gl("TEXTURE_2D"),gl(edge),gl("CLAMP_TO_EDGE")])
+    f.apply("gl.bindFramebuffer",[gl("FRAMEBUFFER"),r(name+"Buffer")])
+    f.apply("gl.framebufferTexture2D",[gl("FRAMEBUFFER"),gl("COLOR_ATTACHMENT0"),gl("TEXTURE_2D"),r(name),n(0)])
+
+
+def blur(mut f: Flow, wide: bool) -> None:
+    mut buffer = r("null")
+    mut texture = r("soft")
+    mut dx = n(0)
+    mut dy = n(1).over(r("lowH"))
+    mut intensity = r("haze")
+    mut w = r("w")
+    mut h = r("h")
+    if wide:
+        buffer = r("softBuffer")
+        texture = r("copy")
+        dx = n(1).over(r("lowW"))
+        dy = n(0)
+        intensity = n(1)
+        w = r("lowW")
+        h = r("lowH")
+    f.apply("gl.bindFramebuffer",[gl("FRAMEBUFFER"),buffer])
+    f.apply("gl.bindTexture",[gl("TEXTURE_2D"),texture])
+    f.apply("gl.viewport",[n(0),n(0),w,h])
+    uniform(f,"bloom","2f","stepSize",[dx,dy])
+    mut axis = 0
+    if wide:
+        axis = 1
+    uniform(f,"bloom","1i","horizontal",[n(axis)])
+    uniform(f,"bloom","1f","mixLight",[intensity])
+    f.apply("gl.drawArrays",[gl("TRIANGLES"),n(0),n(3)])
+
+
+pub model Scatter:
+    pub reduction: int = 6
+    pub particles: int = 520
+
+    pub def install(self, mut f: Flow) -> None:
+        assert self.reduction>0 and self.particles>=0
+        f.define("bloom",call("link",[lit(plane()),lit(bloom())]))
+        f.define("dust",call("link",[lit(dust()),lit(spark())]))
+        target(f,"copy")
+        target(f,"soft")
+        f.apply("gl.bindFramebuffer",[gl("FRAMEBUFFER"),r("null")])
+        f.define("lowW",n(0),true)
+        f.define("lowH",n(0),true)
+        f.begin("scatter",["w","h","pose"])
+        f.unpack(["haze","amount"],call("motion.lighting",[r("pose.orbit"),r("pose.energy"),r("pose.lock"),r("pose.arrival")]))
+        f.define("cols",call("Math.ceil",[r("w").over(n(self.reduction))]))
+        f.define("rows",call("Math.ceil",[r("h").over(n(self.reduction))]))
+        f.branch(r("lowW").test("!==",r("cols")).either(r("lowH").test("!==",r("rows"))))
+        f.set_to("lowW",r("cols"))
+        f.set_to("lowH",r("rows"))
+        f.each("image",array([r("copy"),r("soft")]))
+        f.apply("gl.bindTexture",[gl("TEXTURE_2D"),r("image")])
+        f.apply("gl.texImage2D",[gl("TEXTURE_2D"),n(0),gl("RGBA8"),r("cols"),r("rows"),n(0),gl("RGBA"),gl("UNSIGNED_BYTE"),r("null")])
+        f.end()
+        f.end()
+        f.apply("gl.disable",[gl("DEPTH_TEST")])
+        f.apply("gl.bindFramebuffer",[gl("READ_FRAMEBUFFER"),r("null")])
+        f.apply("gl.bindFramebuffer",[gl("DRAW_FRAMEBUFFER"),r("copyBuffer")])
+        f.apply("gl.blitFramebuffer",[n(0),n(0),r("w"),r("h"),n(0),n(0),r("cols"),r("rows"),gl("COLOR_BUFFER_BIT"),gl("LINEAR")])
+        use(f,"bloom")
+        blur(f,true)
+        f.apply("gl.enable",[gl("BLEND")])
+        f.apply("gl.blendFunc",[gl("ONE"),gl("ONE_MINUS_SRC_COLOR")])
+        blur(f,false)
+        use(f,"dust")
+        uniform(f,"dust","2f","size",[r("w"),r("h")])
+        for pair in [["phase","pose.drift"],["spin","pose.spin"],["amount","pose.orbit"],["light","amount"]]:
+            uniform(f,"dust","1f",pair[0],[r(pair[1])])
+        f.apply("gl.drawArrays",[gl("POINTS"),n(0),n(self.particles)])
+        f.apply("gl.disable",[gl("BLEND")])
+        f.apply("gl.enable",[gl("DEPTH_TEST")])
+        f.end()

@@ -41,7 +41,7 @@ def test_literal_links_keep_exact_source_and_readable_fallback() -> Result[None,
     source = "```mermaid\n" + LINKED + "\n```"
     # -- Act --
     page = parse_markdown(source, "guide.md", {}, [], "", Some(renderer()))?
-    diagram = page.diagrams[0]
+    diagram = page.diagrams[0].clone()
     html = render_tree(page.root)
     # -- Assert --
     assert_eq(diagram.expanded, LINKED)
@@ -135,13 +135,13 @@ def test_forged_link_records_fail_exact_source_reconstruction() -> Result[None, 
     page = parse_markdown("```mermaid\n" + LINKED + "\n```", "guide.md", {}, [], "", Some(renderer()))?
     # -- Act & Assert --
     for change in ["href", "node", "label", "missing", "extra"]:
-        mut diagram = page.diagrams[0]
+        mut diagram = page.diagrams[0].clone()
         if change == "missing":
             diagram.links = []
         elif change == "extra":
             diagram.links.append(DiagramLink(node="other", href="https://example.test/other", label="Other"))
         else:
-            mut link = diagram.links[0]
+            mut link = diagram.links[0].clone()
             if change == "href":
                 link.href = "https://other.test/"
             elif change == "node":

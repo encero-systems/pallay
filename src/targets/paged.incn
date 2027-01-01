@@ -1,0 +1,332 @@
+"""Optional browser bindings for ordered, addressable surfaces. All state belongs to Weave."""
+
+from std.serde import json
+from core.surface import GeneratedFile
+from weave.contracts import Experience, EventKind, NodeKind, PresentationKind, SurfaceNode, ValueKind
+from targets.web import WebOutput, lower_web, quote, plan_json
+from weave.compiler import nodes
+
+
+@derive(json)
+pub model Waypoint:
+    """A portable state value, its activation and the corresponding visual anchor."""
+    pub value: str
+    pub activate: str
+    pub anchor: str
+
+
+@derive(json)
+pub model GuidedPath:
+    """Move a visual marker between measured waypoints on a page. Progress remains in Weave."""
+    pub page: str
+    pub field: str
+    pub marker: str
+    pub stops: list[Waypoint]
+    pub play: str
+    pub pause: str
+    pub replay: str
+    pub travel_ms: int
+    pub dwell_ms: int
+
+
+@derive(json)
+pub model RotationTrack:
+    """One periodic transform, an upright marker and a numeric readout in turns."""
+    pub rotor: str
+    pub marker: str
+    pub readout: str
+    pub period: int
+
+
+@derive(json)
+pub model SharedTimeline:
+    """All tracks use the same elapsed units, in both continuous and manual playback."""
+    pub page: str
+    pub elapsed: str
+    pub unit: str
+    pub tracks: list[RotationTrack]
+    pub limit: int
+    pub increment: int
+    pub duration_ms: int
+    pub play: str
+    pub pause: str
+    pub replay: str
+    pub step: str
+    pub reset: str
+    pub continuous: bool
+
+
+@derive(json)
+pub model PageControls:
+    """Map URL destinations and keyboard shortcuts to declared activations."""
+    pub field: str
+    pub routes: Dict[str, str]
+    pub shortcuts: Dict[str, str]
+    pub fullscreen: str = ""
+    pub paths: list[GuidedPath] = []
+    pub timelines: list[SharedTimeline] = []
+
+
+def buttons(node: SurfaceNode) -> list[str]:
+    mut ids: list[str] = []
+    if node.kind == NodeKind.Button:
+        ids.append(node.id)
+    for child in node.children:
+        ids.extend(buttons(child))
+    return ids
+
+
+def diagnostics(app: Experience, controls: PageControls) -> list[str]:
+    mut errors: list[str] = []
+    mut found = false
+    for field in app.fields:
+        if field.name == controls.field and field.kind == ValueKind.Text:
+            found = field.initial.text_value in controls.routes
+    if not found:
+        errors.append("PLY-P001: Expected a text field initialized to a declared page")
+    ids = buttons(app.root)
+    activations = [e.node for e in app.events if e.event == EventKind.Click and e.node in ids]
+    visible = [b.node for b in app.presentations if b.kind == PresentationKind.Visible]
+    for key in controls.routes.keys():
+        if key == "" or key not in visible or controls.routes[key] not in activations:
+            errors.append("PLY-P002: Expected a visibility binding and navigation button for " + key)
+    if controls.fullscreen != "" and (controls.fullscreen not in ids or controls.fullscreen in activations):
+        errors.append("PLY-P003: Fullscreen requires a dedicated button")
+    for key in controls.shortcuts.keys():
+        target = controls.shortcuts[key]
+        if key == "" or target == "" or (target not in activations and target != controls.fullscreen):
+            errors.append("PLY-P004: Unknown shortcut activation for " + key)
+    all_ids = [n.id for n in nodes(app.root)]
+    mut reserved = [controls.fullscreen]
+    for path in controls.paths:
+        if path.page not in controls.routes or path.marker not in all_ids or len(path.stops) < 2:
+            errors.append("PLY-P005: A path needs a page, a marker and at least two stops")
+        if path.travel_ms < 100 or path.travel_ms > 60000 or path.dwell_ms < 0 or path.dwell_ms > 60000:
+            errors.append("PLY-P006: Invalid travel or dwell duration")
+        for id in [path.play, path.pause, path.replay]:
+            if id not in ids or id in reserved or id in activations:
+                errors.append("PLY-P007: Expected a dedicated playback button " + id)
+            reserved.append(id)
+        mut values: list[str] = []
+        for stop in path.stops:
+            if stop.value in values or stop.activate not in activations or stop.anchor not in all_ids:
+                errors.append("PLY-P008: Invalid or duplicate waypoint " + stop.value)
+            values.append(stop.value)
+        mut initialized = false
+        for field in app.fields:
+            if field.name == path.field and field.kind == ValueKind.Text:
+                initialized = field.initial.text_value in values
+        if not initialized:
+            errors.append("PLY-P009: Expected a text field initialized to a declared waypoint")
+    for timeline in controls.timelines:
+        if timeline.page not in controls.routes or len(timeline.tracks) == 0 or timeline.unit.strip() == "":
+            errors.append("PLY-P010: A timeline requires a page, tracks and a unit")
+        if timeline.limit < 1 or timeline.increment < 1 or timeline.increment > timeline.limit or timeline.duration_ms < 1000 or timeline.duration_ms > 300000:
+            errors.append("PLY-P011: Invalid timeline range or duration")
+        for id in [timeline.step, timeline.reset, timeline.play, timeline.pause, timeline.replay]:
+            if id not in ids or id in reserved or id in activations:
+                errors.append("PLY-P012: Expected a dedicated timeline control " + id)
+            reserved.append(id)
+        mut targets = [timeline.elapsed]
+        for track in timeline.tracks:
+            if track.period < 1:
+                errors.append("PLY-P013: Expected a positive rotation period")
+            targets.extend([track.rotor, track.marker, track.readout])
+        for id in targets:
+            if id not in all_ids or id in reserved or id in ids:
+                errors.append("PLY-P014: Expected a dedicated timeline target " + id)
+            reserved.append(id)
+    return errors
+
+
+def ordered_map(values: Dict[str, str]) -> str:
+    mut entries: list[str] = []
+    for key in sorted([str(k) for k in values.keys()]):
+        entries.append(quote(key) + ":" + quote(values[key]))
+    return "{" + ",".join(entries) + "}"
+
+
+def controls_json(controls: PageControls) -> str:
+    paths = [path.to_json() for path in controls.paths]
+    timelines = [timeline.to_json() for timeline in controls.timelines]
+    return (
+        "{\"field\":" + quote(controls.field) + ",\"routes\":" + ordered_map(controls.routes)
+        + ",\"shortcuts\":" + ordered_map(controls.shortcuts) + ",\"fullscreen\":" + quote(controls.fullscreen)
+        + ",\"paths\":[" + ",".join(paths) + "],\"timelines\":[" + ",".join(timelines) + "]}"
+    )
+
+
+def input_adapter() -> str:
+    """Bridge native browser inputs to button activation. No navigation decisions live here."""
+    return """
+const view=mount(plan,document);
+const node=id=>document.getElementById(id);
+const has=(record,key)=>Object.prototype.hasOwnProperty.call(record,key);
+const read=()=>view.getState()[controls.field];
+function follow(){
+  let id;
+  try{id=decodeURIComponent(location.hash.slice(1));}catch{return;}
+  if(has(controls.routes,id)&&read()!==id)node(controls.routes[id]).click();
+}
+function reflect(){
+  const id=read();
+  if(!has(controls.routes,id))return;
+  const hash='#'+encodeURIComponent(id);
+  if(location.hash!==hash){
+    history.replaceState(null,'',hash);
+    if(parent!==window && (location.protocol==='http:'||location.protocol==='https:')){
+      parent.postMessage({type:'pallay.page',page:id,source:location.pathname+location.search},location.origin);
+    }
+  }
+  if(document.activeElement.closest('[hidden]'))node(id).focus({preventScroll:true});
+}
+if(controls.fullscreen){
+  const button=node(controls.fullscreen);
+  if(parent!==window||!document.fullscreenEnabled)button.hidden=true;
+  else button.addEventListener('click',async()=>{
+    try{
+      if(document.fullscreenElement)await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    }catch{button.disabled=true;}
+  });
+}
+document.addEventListener('keydown',e=>{
+  if(e.defaultPrevented||e.isComposing||e.altKey||e.ctrlKey||e.metaKey||
+     e.target.closest('input,textarea,select,[contenteditable]')||
+     (e.key===' '&&e.target.closest('button,a,summary'))||!has(controls.shortcuts,e.key))return;
+  const button=node(controls.shortcuts[e.key]);
+  if(button.disabled||button.hidden)return;
+  e.preventDefault();
+  button.click();
+});
+document.addEventListener('click',()=>queueMicrotask(reflect));
+window.addEventListener('hashchange',follow);
+follow();
+reflect();
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+for(const path of controls.paths){
+  const page=node(path.page),marker=node(path.marker);
+  const play=node(path.play),pause=node(path.pause),replay=node(path.replay);
+  const current=()=>path.stops.findIndex(s=>s.value===view.getState()[path.field]);
+  let motion=null,auto=false,internal=false;
+  function display(){
+    play.disabled=auto||reduced.matches;
+    pause.disabled=!auto;
+    replay.disabled=reduced.matches;
+  }
+  function locate(i){
+    const r=node(path.stops[i].anchor).getBoundingClientRect();
+    const origin=marker.offsetParent.getBoundingClientRect();
+    return 'translate('+(r.left+r.width/2-origin.left-marker.offsetWidth/2)+'px,'+
+      (r.top+r.height/2-origin.top-marker.offsetHeight/2)+'px)';
+  }
+  function reset(){
+    auto=false;
+    if(motion)motion.cancel();
+    motion=null;
+    if(!page.hidden&&marker.offsetParent&&current()>=0)marker.style.transform=locate(current());
+    display();
+  }
+  function activate(i){
+    internal=true;
+    try{node(path.stops[i].activate).click();}finally{internal=false;}
+  }
+  function advance(){
+    const i=current(),next=i+1;
+    if(!auto||page.hidden||reduced.matches||i<0||next>=path.stops.length||!marker.offsetParent){reset();return;}
+    const dest=locate(next);
+    const segment=marker.animate([{transform:locate(i)},{transform:dest}],
+      {duration:path.travel_ms,delay:path.dwell_ms,fill:'both',easing:'ease-in-out'});
+    motion=segment;
+    segment.onfinish=()=>{
+      if(motion!==segment||!auto)return;
+      marker.style.transform=dest;
+      segment.cancel();motion=null;
+      activate(next);
+      if(current()!==next){reset();return;}
+      advance();
+    };
+  }
+  function start(restart){
+    if(page.hidden||reduced.matches)return;
+    if(restart||current()===path.stops.length-1){activate(0);reset();}
+    auto=true;display();
+    if(motion)motion.play();else advance();
+  }
+  play.addEventListener('click',()=>start(false));
+  replay.addEventListener('click',()=>start(true));
+  pause.addEventListener('click',()=>{auto=false;if(motion)motion.pause();display();});
+  for(const stop of path.stops)node(stop.activate).addEventListener('click',()=>{if(!internal)reset();});
+  new MutationObserver(reset).observe(page,{attributes:true,attributeFilter:['hidden']});
+  reduced.addEventListener('change',reset);
+  window.addEventListener('resize',reset);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)reset();});
+  document.fonts.ready.then(reset);
+  reset();
+}
+for(const t of controls.timelines){
+  const page=node(t.page),play=node(t.play),pause=node(t.pause),again=node(t.replay);
+  const step=node(t.step),reset=node(t.reset),clock=node(t.elapsed);
+  let time=0,frame=null,started=0;
+  const allowed=()=>t.continuous&&!reduced.matches;
+  function draw(){
+    const displayed=Math.round(time*10)/10;
+    clock.textContent=String(displayed);
+    for(const track of t.tracks){
+      const turns=time/track.period;
+      node(track.rotor).style.transform='rotate('+turns+'turn)';
+      node(track.marker).style.transform='rotate('+(-turns)+'turn)';
+      node(track.readout).textContent=turns.toFixed(2);
+    }
+    play.hidden=pause.hidden=again.hidden=!allowed();
+    play.disabled=frame!==null||time>=t.limit;
+    pause.disabled=frame===null;
+    step.disabled=time>=t.limit;
+  }
+  function stop(){
+    if(frame!==null)cancelAnimationFrame(frame);
+    frame=null;
+    draw();
+  }
+  function tick(now){
+    if(page.hidden||document.hidden||!allowed()){stop();return;}
+    time=Math.min(t.limit,Math.max(time,(now-started)*t.limit/t.duration_ms));
+    frame=time<t.limit?requestAnimationFrame(tick):null;
+    draw();
+  }
+  function start(){
+    if(!allowed()||page.hidden||document.hidden||frame!==null)return;
+    started=performance.now()-time*t.duration_ms/t.limit;
+    frame=requestAnimationFrame(tick);
+    draw();
+  }
+  play.addEventListener('click',start);
+  pause.addEventListener('click',stop);
+  again.addEventListener('click',()=>{time=0;stop();start();});
+  reset.addEventListener('click',()=>{time=0;stop();});
+  step.addEventListener('click',()=>{time=Math.min(t.limit,time+t.increment);stop();});
+  new MutationObserver(()=>{if(page.hidden)stop();}).observe(page,{attributes:true,attributeFilter:['hidden']});
+  reduced.addEventListener('change',stop);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});
+  draw();
+}
+"""
+
+
+pub def lower_paged_web(app: Experience, controls: PageControls) -> WebOutput:
+    """Lower with declared browser bindings. Ordinary browser builds keep their original bytes."""
+    output = lower_web(app, true)
+    if not output.valid:
+        return output
+    errors = diagnostics(app, controls)
+    if len(errors) > 0:
+        return WebOutput(valid=false, diagnostics=errors, files=[])
+    mut files: list[GeneratedFile] = []
+    for file in output.files:
+        if file.path == "app.mjs":
+            mut source = "import {mount} from \"./runtime.mjs\";\nexport const plan=" + plan_json(app) + ";\n"
+            source += "const controls=JSON.parse(" + quote(controls_json(controls)) + ");\n"
+            files.append(GeneratedFile(path=file.path, content=source + input_adapter()))
+        else:
+            files.append(file)
+    return WebOutput(valid=true, diagnostics=[], files=files)

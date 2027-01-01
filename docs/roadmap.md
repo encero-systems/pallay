@@ -138,6 +138,28 @@ Each scenario may use deterministic domain adapters for conformance. The release
 - no user-facing Pallay semantic model is owned by authored Rust, JavaScript, Python, a renderer substrate, or Omerus;
 - any unavoidable Incan limitation has a minimal tracked issue and narrowly scoped removable workaround.
 
+## Pallay Diagrams
+
+The ambition is to make Pallay the first choice for diagrams as code, including for teams with existing Mermaid documents. Judge progress by whether a new author can produce a readable picture quickly, migrate a real document without losing meaning and choose Pallay again for the next diagram.
+
+The Diagram Lab is the experimental home. Start with a short sketch and typed Incan feeding the same semantic engine. Prove a suggested layout, one durable author override, COMIC replay and an accessible standalone SVG. Then migrate a real Mermaid example, edit it again and compare the published result. Keep the existing browser adapter available while coverage grows.
+
+Extend the same operations to visual editing, agent tools and independent consumers. Docs should demonstrate publication, Deck should demonstrate reframing and Studio should demonstrate reopening and reviewing edits. The [authoring test drives](implementation/diagram-authoring.md) and [evaluation plan](implementation/diagram-evaluation.md) describe the proposed experience and evidence. This initiative spans releases and leaves the v0.1 completion criteria above unchanged.
+
+### Long-term direction for drawing and interactive storytelling
+
+Use three independent tests to guide the [diagram milestones](implementation/diagram-evaluation.md). The first checks whether the experience teaches clearly. The second checks whether an agent can construct and maintain it. The third checks whether the composition and interaction hold together across devices. These tests guide work across releases. Keep the existing v0.1 target obligations and the first diagram walkthrough intact.
+
+| Reference | Capability to protect | Evidence to collect |
+| --- | --- | --- |
+| [Mastering PySpark examples](implementation/diagram-motion.md#learn-from-mastering-pyspark) | Make a teaching moment reproducible across manual steps, continuous motion, reduced motion and print. | Follow an item, compare outcomes and seek backward. Verify the visible marks, values and accessible explanation agree in a standalone presentation. |
+| [Agent drawing through code](implementation/agent-drawing.md) | Let authors and agents create an unfamiliar object from geometry and revise a selected part through the same operations. | Start with the payment flow, then fold a sheet of paper. Freeze the tools and invite an independent author to choose new subjects. Record any custom engineering. |
+| [Immersive storytelling](implementation/diagram-motion.md#one-scene-across-chapters) | Coordinate typography, illustration, camera and interaction across a continuous narrative, with the pacing of the Lando Norris website as a design reference. | Follow one selected part across scenes. Pause, inspect and return on desktop and a real phone. Compare with a presenter-led version and record timing, memory and accessibility findings. |
+
+**Build for reuse now.** Preserve authored identities, local geometry, units, relationships, source references and cue targets separately from the rendered scene. Keep a sketchy treatment, an axonometric view and SBGN notation independently selectable where compatible. A label edit should neither disturb a motion path nor regenerate an image. Give an author a complete line drawing even when optional image generation is unavailable.
+
+**Expand on evidence.** Qualify the D1 edit and replay loop before extracting shared operations from additional drawing families. Exercise editing, independent consumption and agent invocation through D5–D7. Compare a projected assembly with a later [Omerus spatial experiment](implementation/diagram-motion.md#inspect-an-assembly-in-3d-through-omerus). Keep authored Incan and Pallay decisions independent of the host. A browser proof can inform future runtime work while native conformance and free 3D interaction require their own evidence.
+
 ## After v0.1
 
 ### Target expansion
@@ -164,7 +186,7 @@ Each scenario may use deterministic domain adapters for conformance. The release
 - IncQL and IncQL-DB adapters;
 - Hees.ai candidate, findings, admission, and receipt patterns;
 - identity, storage, synchronization, scheduling, payment, and publication port adapters;
-- design-token, asset, code-highlighting, diagram, and search integrations.
+- design-token, asset, code-highlighting and search integrations, plus wider distribution of Pallay Diagrams.
 
 ### Authoring and tooling
 

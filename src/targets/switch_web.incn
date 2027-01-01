@@ -1,0 +1,84 @@
+"""Compile a checked SwitchTable to instance-scoped browser selectors. No runtime interpreter."""
+from weave.switch_comic import SwitchTable
+from weave.switches import token
+
+
+pub model PaintRule:
+    """Style applied when a named Weave outcome holds. Empty target styles the panel itself."""
+    pub outcome: str
+    pub target: str
+    pub appearance: str
+    pub normal: str = ""
+
+
+pub def show(name: str, target: str="") -> PaintRule:
+    mut part = target.clone()
+    if part=="":
+        part = name
+    return PaintRule(outcome=name,target=part,appearance="display:block",normal="display:none")
+
+
+def dependencies(table: SwitchTable, outcome: str) -> list[int]:
+    """An input matters iff flipping only that bit can change the outcome."""
+    mut result: list[int] = []
+    mut weight = 1
+    for i in range(len(table.keys)):
+        for row in table.rows:
+            if (row.mask//weight)%2==0:
+                a = outcome in row.active
+                b = outcome in table.rows[row.mask+weight].active
+                if a!=b:
+                    result.append(i)
+                    break
+        weight *= 2
+    return result
+
+
+pub def paint(table: SwitchTable, rules: list[PaintRule]) -> Result[str,str]:
+    """Lower a bounded, validated profile. Drop irrelevant inputs before emitting CSS."""
+    if not token(table.name) or len(table.keys)>8:
+        return Err("Invalid panel scope")
+    mut weights: list[int] = []
+    mut count = 1
+    for key in table.keys:
+        if not token(key):
+            return Err("Invalid switch key")
+        weights.append(count)
+        count *= 2
+    if len(table.rows)!=count:
+        return Err("Incomplete switch table")
+    for i in range(count):
+        if table.rows[i].mask!=i:
+            return Err("Unordered switch table")
+    scope = "."+table.name
+    mut styles: list[str] = []
+    for rule in rules:
+        if not (rule.outcome in table.names):
+            return Err("Unknown outcome "+rule.outcome)
+        mut suffix = ""
+        if rule.target!="":
+            for part in rule.target.split(" "):
+                if not token(part):
+                    return Err("Invalid style target")
+                suffix += " ."+part
+        for declaration in [rule.normal,rule.appearance]:
+            if "<" in declaration or "{" in declaration or "}" in declaration:
+                return Err("Expected CSS declarations only")
+        if rule.normal!="":
+            styles.append(scope+suffix+"{"+rule.normal+"}")
+        inputs = dependencies(table,rule.outcome)
+        mut selectors: list[str] = []
+        for row in table.rows:
+            if rule.outcome in row.active:
+                mut selector = scope.clone()
+                for index in inputs:
+                    test = ":has(#"+table.keys[index]+":checked)"
+                    if (row.mask//weights[index])%2==0:
+                        selector += ":not("+test+")"
+                    else:
+                        selector += test
+                if not (selector in selectors):
+                    selectors.append(selector)
+        for selector in selectors:
+            styles.append(selector+suffix+"{"+rule.appearance+"}")
+    return Ok("".join(styles))

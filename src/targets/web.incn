@@ -158,10 +158,32 @@ pub def plan_json(app: Experience) -> str:
 def tag(kind: NodeKind) -> str:
     match kind:
         NodeKind.Group => return "div"
+        NodeKind.Banner => return "header"
+        NodeKind.Article => return "article"
+        NodeKind.Main => return "main"
+        NodeKind.Section => return "section"
+        NodeKind.Aside => return "aside"
+        NodeKind.Navigation => return "nav"
+        NodeKind.PageHeading => return "h1"
         NodeKind.Heading => return "h2"
+        NodeKind.Subheading => return "h3"
         NodeKind.Text => return "span"
+        NodeKind.Strong => return "strong"
+        NodeKind.Small => return "small"
         NodeKind.Paragraph => return "p"
         NodeKind.Button => return "button"
+        NodeKind.Submit => return "button"
+        NodeKind.Form => return "form"
+        NodeKind.Label => return "label"
+        NodeKind.Multiline => return "textarea"
+        NodeKind.Image => return "img"
+        NodeKind.EmbeddedView => return "iframe"
+        NodeKind.OrderedList => return "ol"
+        NodeKind.List => return "ul"
+        NodeKind.Item => return "li"
+        NodeKind.DescriptionList => return "dl"
+        NodeKind.Term => return "dt"
+        NodeKind.Description => return "dd"
         NodeKind.Select => return "select"
         NodeKind.Option => return "option"
         NodeKind.Input => return "input"
@@ -183,15 +205,72 @@ def tag(kind: NodeKind) -> str:
         NodeKind.Title => return "title"
 
 
-def allowed_attribute(name: str) -> bool:
+def allowed_attribute(kind: NodeKind, name: str) -> bool:
     # Deliberately closed: no event handlers, style strings, srcdoc or script URLs.
-    return name in ["value", "type", "placeholder", "title", "role", "scope", "colspan", "rowspan", "viewBox", "x", "y", "x1", "y1", "x2", "y2", "width", "height", "d", "rx", "ry", "fill", "stroke", "stroke-width", "transform", "href"]
+    if name in ["hidden", "tabindex", "aria-pressed", "aria-labelledby", "aria-controls", "aria-current"]:
+        return true
+    if name.starts_with("data-") and not name.starts_with("data-pallay-") and len(name) > 5:
+        for character in name[5:]:
+            if not "abcdefghijklmnopqrstuvwxyz0123456789-".contains(character):
+                return false
+        return true
+    if kind == NodeKind.EmbeddedView and name == "src":
+        return true
+    if kind == NodeKind.Option and name == "selected":
+        return true
+    if kind == NodeKind.Details and name == "open":
+        return true
+    if kind == NodeKind.Label and name == "for":
+        return true
+    if kind == NodeKind.Link and name in ["target", "rel", "download"]:
+        return true
+    if kind == NodeKind.Image and name in ["src", "alt"]:
+        return true
+    if kind == NodeKind.Input and name in ["checked", "pattern", "accept"]:
+        return true
+    if (
+        kind in [NodeKind.Input, NodeKind.Multiline, NodeKind.Select]
+        and name in ["required", "name", "form", "maxlength"]
+    ):
+        return true
+    if (
+        kind in [NodeKind.Input, NodeKind.Multiline, NodeKind.Select, NodeKind.Submit, NodeKind.Button]
+        and name == "disabled"
+    ):
+        return true
+    return name in [
+        "value",
+        "type",
+        "placeholder",
+        "title",
+        "role",
+        "scope",
+        "colspan",
+        "rowspan",
+        "viewBox",
+        "x",
+        "y",
+        "x1",
+        "y1",
+        "x2",
+        "y2",
+        "width",
+        "height",
+        "d",
+        "rx",
+        "ry",
+        "fill",
+        "stroke",
+        "stroke-width",
+        "transform",
+        "href",
+    ]
 
 
 def render_node(node: SurfaceNode, app: Experience) -> str:
     name = tag(node.kind)
-    mut content = node.content
-    mut appearance = node.appearance
+    mut content = node.content.clone()
+    mut appearance = node.appearance.clone()
     mut hidden = false
     mut disabled = false
     mut value_attribute = ""
@@ -204,18 +283,12 @@ def render_node(node: SurfaceNode, app: Experience) -> str:
                     assert false, error
                 Ok(value) =>
                     match binding.kind:
-                        PresentationKind.Content =>
-                            content = value.text_value
-                        PresentationKind.Visible =>
-                            hidden = not value.flag_value
-                        PresentationKind.Appearance =>
-                            appearance = value.text_value
-                        PresentationKind.Disabled =>
-                            disabled = value.flag_value
-                        PresentationKind.Value =>
-                            value_attribute = value.text_value
-                        PresentationKind.Expanded =>
-                            expanded_attribute = " aria-expanded=\"" + value_json(value) + "\""
+                        PresentationKind.Content => content = value.text_value
+                        PresentationKind.Visible => hidden = not value.flag_value
+                        PresentationKind.Appearance => appearance = value.text_value
+                        PresentationKind.Disabled => disabled = value.flag_value
+                        PresentationKind.Value => value_attribute = value.text_value
+                        PresentationKind.Expanded => expanded_attribute = " aria-expanded=\"" + value_json(value) + "\""
     mut attrs = " id=\"" + escape(node.id) + "\" data-pallay-node=\"" + escape(node.id) + "\""
     if appearance != "":
         attrs += " class=\"" + escape(appearance) + "\""
@@ -228,12 +301,18 @@ def render_node(node: SurfaceNode, app: Experience) -> str:
     attrs += expanded_attribute
     if node.kind == NodeKind.Button:
         attrs += " type=\"button\""
+    if node.kind == NodeKind.Submit:
+        attrs += " type=\"submit\""
+    if node.kind == NodeKind.EmbeddedView:
+        attrs += " sandbox=\"allow-scripts\""
+    if node.kind == NodeKind.Multiline and value_attribute != "":
+        content = value_attribute
     for key in sorted([str(key) for key in node.attributes.keys()]):
         value = node.attributes[key]
         attrs += " " + key + "=\"" + escape(value) + "\""
     if node.kind == NodeKind.Input and value_attribute != "":
         attrs += " value=\"" + escape(value_attribute) + "\""
-    if node.kind == NodeKind.Input:
+    if node.kind == NodeKind.Input or node.kind == NodeKind.Image:
         return "<" + name + attrs + ">"
     mut body = escape(content)
     for child in node.children:
@@ -246,20 +325,60 @@ def render_node(node: SurfaceNode, app: Experience) -> str:
     return "<" + name + attrs + ">" + body + "</" + name + ">"
 
 
+pub def local_path(value: str) -> bool:
+    if not value.starts_with("/") or value.starts_with("//"):
+        return false
+    for character in value:
+        if not "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789./_?&=#%~-".contains(character):
+            return false
+    return true
+
+
 def attribute_diagnostics(node: SurfaceNode, inside_control: bool = false) -> list[str]:
     mut errors: list[str] = []
-    control = node.kind == NodeKind.Button or node.kind == NodeKind.Select or node.kind == NodeKind.Input or node.kind == NodeKind.Link
+    control = node.kind in [
+        NodeKind.Button,
+        NodeKind.Submit,
+        NodeKind.Select,
+        NodeKind.Input,
+        NodeKind.Multiline,
+        NodeKind.Link,
+    ]
     if inside_control and control:
         errors.append("PLY-H005: Nested interactive controls cannot preserve browser semantics")
-    if node.kind == NodeKind.Input and (node.content != "" or len(node.children) > 0):
-        errors.append("PLY-H006: Input cannot contain child content")
+    if (
+        node.kind in [NodeKind.Input, NodeKind.Image, NodeKind.EmbeddedView]
+        and (node.content != "" or len(node.children) > 0)
+    ):
+        errors.append("PLY-H006: This control cannot contain child content")
+    if node.kind == NodeKind.Multiline and len(node.children) > 0:
+        errors.append("PLY-H009: Multiline fields can contain text only")
+    if node.kind == NodeKind.Image and "alt" not in node.attributes:
+        errors.append("PLY-H010: Images need an explicit alternative")
+    if node.kind == NodeKind.Input:
+        file = "type" in node.attributes and node.attributes["type"] == "file"
+        if file and (node.content != "" or "value" in node.attributes or "checked" in node.attributes):
+            errors.append("PLY-H014: Only a user can set a file input")
+        if not file and "accept" in node.attributes:
+            errors.append("PLY-H014: File filters require a file input")
+    if node.kind == NodeKind.EmbeddedView and ("title" not in node.attributes or node.attributes["title"].strip() == ""):
+        errors.append("PLY-H011: Embedded views need a title")
     for key in sorted([str(key) for key in node.attributes.keys()]):
         value = node.attributes[key]
-        if not allowed_attribute(key):
+        if not allowed_attribute(node.kind, key):
             errors.append("PLY-H001: Unsupported attribute: " + key)
-        if key == "href" and not (value.starts_with("#") or value.starts_with("https://")):
-            errors.append("PLY-H002: Links require an https URL or local fragment")
-        if key == "type" and value != "text" and value != "button":
+        if key == "href" and not (value.starts_with("#") or value.starts_with("https://") or local_path(value)):
+            errors.append("PLY-H002: Links require an https URL, local path or fragment")
+        if key == "src" and node.kind == NodeKind.EmbeddedView and not local_path(value):
+            errors.append("PLY-H013: Embedded views require a same-origin path")
+        if key == "src" and node.kind == NodeKind.Image and not value.starts_with("data:image/jpeg;base64,"):
+            errors.append("PLY-H012: Image source requires embedded JPEG data")
+        if (
+            key == "type"
+            and value != "text"
+            and value != "button"
+            and not (node.kind == NodeKind.Input and value in ["url", "radio", "checkbox", "file"])
+        ):
             errors.append("PLY-H003: Unsupported control type")
         if key == "fill" and value.contains("url("):
             errors.append("PLY-H004: External SVG paints are unsupported")
@@ -294,9 +413,9 @@ pub def lower_web(app: Experience, interactive: bool) -> WebOutput:
         )
     mut target_found = false
     for target in app.semantics.targets:
-        if (interactive and target.target == ProjectionTarget.Browser) or (
-            not interactive
-            and target.target == ProjectionTarget.Documentation
+        if (
+            (interactive and target.target == ProjectionTarget.Browser)
+            or (not interactive and target.target == ProjectionTarget.Documentation)
         ):
             target_found = true
             if interactive and target.experience_placement != ExecutionPlacement.Client:
@@ -329,10 +448,14 @@ pub def lower_web(app: Experience, interactive: bool) -> WebOutput:
         app,
     ) + script + "</body></html>"
     plan = plan_json(app)
-    mut files = [GeneratedFile(path="index.html", content=html), GeneratedFile(path="plan.json", content=plan), GeneratedFile(
-        path="style.css",
-        content="[hidden]{display:none!important}button,select,input{font:inherit}button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #3378a2;outline-offset:3px}" + app.stylesheet,
-    )]
+    mut files = [
+        GeneratedFile(path="index.html", content=html),
+        GeneratedFile(path="plan.json", content=plan),
+        GeneratedFile(
+            path="style.css",
+            content="[hidden]{display:none!important}button,select,input{font:inherit}button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #3378a2;outline-offset:3px}" + app.stylesheet,
+        ),
+    ]
     if interactive:
         files.append(GeneratedFile(path="runtime.mjs", content=browser_runtime()))
         files.append(
@@ -363,3 +486,13 @@ pub def reference_trace(app: Experience, commands: list[TraceCommand]) -> str:
         )
         current = result.state
     return "{\"schema\":\"pallay.reference-trace.v1\",\"steps\":[" + ",".join(steps) + "]}"
+
+
+pub def hosted_fragment(app: Experience) -> Result[str, str]:
+    """Only passive, validated surfaces may enter the host-driven browser renderer."""
+    if len(app.presentations) > 0 or len(app.events) > 0 or len(app.transitions) > 0 or len(app.activities) > 0:
+        return Err("PLY-H014: Hosted surfaces cannot discard client transitions or observations")
+    errors = validate(app) + attribute_diagnostics(app.root)
+    if len(errors) > 0:
+        return Err("\n".join(errors))
+    return Ok(render_node(app.root, app))

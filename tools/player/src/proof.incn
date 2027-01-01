@@ -1,0 +1,83 @@
+"""An isolated GPU acceptance scene. It imports the exact distribution modules."""
+from bindings import Flow, Port, array, callback, call, create, n, decimal, options, lit, r, wait_for
+
+
+def expect(mut f: Flow, condition: Port, why: str) -> None:
+    f.require(condition,lit(why))
+
+
+def fixture(mut f: Flow) -> None:
+    f.imports(["surface"],"./weave.mjs")
+    f.imports(["compile","motionProgram"],"./motion.mjs")
+    f.begin("test",[],"async ")
+    f.define("canvas",call("document.querySelector",[lit("canvas")]))
+    f.set_to("canvas.width",n(640))
+    f.set_to("canvas.height",n(640))
+    f.define("stage",call("document.querySelector",[lit(".stage")]))
+    f.define("wasm",wait_for(wait_for(call("fetch",[lit("motion.wasm")])).send("arrayBuffer",[])))
+    f.define("kernel",wait_for(call("WebAssembly.compile",[r("wasm")])))
+    f.define("motion",create("WebAssembly.Instance",[r("kernel")]).field("exports"))
+    f.define("renderer",call("surface",[r("canvas"),call("stage.dataset.palette.split",[lit(" ")]),array([n(186),n(458),n(30)]),r("motion")]))
+    f.define("pose",options({"mx":n(0),"my":n(0),"grip":n(0),"dx":n(0),"dy":n(0),"touch":options({"id":n(-1),"s":n(0)})}))
+    f.each("name",array([lit("camera"),lit("light"),lit("pluck")]))
+    f.define("source",wait_for(wait_for(call("fetch",[r("name")+lit(".comic")])).send("text",[])))
+    f.define("score",call("motionProgram",[r("source")]).field("scene"))
+    f.define("read",call("compile",[r("kernel"),r("score")]))
+    f.define("sample",call("read",[r("score.duration")]))
+    f.each("key",call("Object.keys",[r("sample")]))
+    f.assign(r("pose").at(r("key")),r("sample").at(r("key")).over(n(1000)))
+    f.end()
+    f.end()
+    f.apply("renderer.paint",[r("pose")])
+
+
+def point(mut f: Flow, x: Port, y: Port, expected: Port, along: Port) -> None:
+    f.apply("checkPoint",[x,y,expected,along])
+
+
+pub def acceptance() -> str:
+    mut f = Flow()
+    fixture(f)
+    f.begin("checkPoint",["x","y","id","along"])
+    f.define("picked",call("renderer.touch",[r("x"),r("y")]))
+    f.require(r("picked").both(r("picked.id").eq(r("id"))),lit("Wrong front strand, expected ")+r("id")+lit(" at ")+r("x")+lit(",")+r("y"))
+    f.require(call("Math.abs",[r("picked.s")-r("along")]).test("<",n(9)),lit("Wrong point ")+r("picked.s")+lit(" on ")+r("id"))
+    f.end()
+    # Independent analytical centers at the settled mark, with alternating depth.
+    for i in range(3):
+        for j in range(3):
+            u = (j-1)*186
+            v = (i-1)*186
+            factor = 0.475*0.7071067811865476/1000.0
+            x = 0.515+float(u-v)*factor
+            y = 0.312+float(u+v)*factor
+            if (i+j)%2==1:
+                point(f,decimal(x),decimal(y),n(i),n(u))
+            else:
+                point(f,decimal(x),decimal(y),n(j+3),n(v))
+    expect(f,call("renderer.touch",[decimal(0.01),decimal(0.99)]).eq(r("null")),"Empty sky picked a strand")
+    # At full orbit the six midpoints are on a circle. Cancel base roll and pitch.
+    f.set_to("pose.orbit",n(1))
+    f.set_to("pose.center",n(1))
+    f.set_to("pose.spin",n(0))
+    f.set_to("pose.roll",decimal(-0.7853981633974483))
+    f.set_to("pose.tilt",decimal(-0.24))
+    f.apply("renderer.paint",[r("pose")])
+    f.repeat("i",n(6))
+    theta = r("i")*r("Math.PI").over(n(3))
+    radius = decimal(222.0/854.0)
+    point(f,decimal(0.5)+radius*call("Math.cos",[theta]),decimal(0.5)+radius*call("Math.sin",[theta]),r("i"),n(0))
+    f.end()
+    f.define("frame",call("motion.frame",[n(1),n(120),n(1),decimal(0.4),n(9000),n(0),n(0),n(100),n(90)]))
+    expect(f,r("frame").at(n(0)).eq(decimal(0.4)).both(r("frame").at(n(2)).eq(n(100))).both(r("frame").at(n(3)).eq(n(90))),"Paused clock advanced")
+    f.define("released",call("motion.transition",[n(5),n(0),n(0),n(1)]))
+    expect(f,r("released").at(n(2)).eq(n(0)),"Capture retained")
+    f.set_to("document.title",lit("PASS • 9 crossings, 6 spirals, empty sky, pause and release"))
+    f.set_to("document.body.id",lit("accepted"))
+    f.end()
+    f.begin("fail",["error"])
+    f.set_to("document.title",lit("FAIL • ")+r("error.message"))
+    f.set_to("document.body.innerText",r("document.title"))
+    f.end()
+    f.run(call("test",[]).send("catch",[r("fail")]))
+    return f.emit()

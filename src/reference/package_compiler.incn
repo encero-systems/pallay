@@ -100,7 +100,7 @@ pub def compile_reference_package(source: str, facade_module: str, producer: str
                 identities.append(export.identity)
                 public_names[export.identity] = []
             mut aliases = public_names[export.identity]
-            mut exposed = export.name
+            mut exposed = export.name.clone()
             if namespace.path != "":
                 exposed = namespace.path+"::"+export.name
             aliases.append(exposed)

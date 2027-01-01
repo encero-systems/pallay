@@ -1,0 +1,85 @@
+"""Lower one floating path for the GPU and the existing hit-test adapter."""
+
+pub model Spiral:
+    pub center: int = 222
+    pub rise: int = 122
+    pub turn_milliradians: int = 1960
+    pub half_width: int = 27
+
+    def angle(self, along: str, extent: str) -> str:
+        return "("+along+"/"+extent+")*"+str(self.turn_milliradians/1000)
+
+    def radius(self, along: str, extent: str) -> str:
+        return str(self.center)+".+("+along+"/"+extent+")*"+str(self.rise)+"."
+
+    def binding(self) -> str:
+        # A pulse travels the whole thread. Only the free spans can fan out.
+        return """
+ float freeFlight=smoothstep(.025,.39,orbit);
+ float pin=c*c;
+ float tensionLimit=mix(1.-pin*.84,1.,freeFlight);
+ float pullLimit=mix(.19-.16*pin,1.,freeFlight);
+ float opening=clamp(loosen+.68*arrival+local,0.,1.);
+ float open=opening*mix(.44-.21*pin,1.,freeFlight);
+ openness=mix(.85,1.,freeFlight)*opening;
+ // Fade each filament into the yarn by narrowing its mesh, with no abrupt cutoff.
+ float threshold=.15*fract(j*.387+seed*.79);
+ float plyWidth=smoothstep(threshold,threshold+.12,openness);
+ if(fract(.75487766*j)>=.73&&abs(strand)>=.854)plyWidth=1.;
+"""
+
+    def contact(self) -> str:
+        # The standing warp supplies the depth of a crossing. Bound displacement
+        # relative to that warp rather than sorting individual plies through it.
+        return """
+ float bed=c*(21.+draw*17.)+h*13.;
+ float limit=mix(12.,4.,pin);
+ float seated=bed+limit*tanh((z-bed)/limit)+10.*c*(1.-c*c);
+ if(j>0.){
+    float width=max(1.,radius*pinch*(1.-open));
+    float lateral=(offset-lane-curl-kick*9.)/width;
+    float crown=13.*pow(max(0.,1.-lateral*lateral),.55);
+    float base=c*(21.+draw*17.)+crown;
+    float surface=base+limit*tanh((kick*19.-16.*open)/limit)+10.*c*(1.-c*c);
+    seated=max(seated,surface+1.25+.8*strand);
+ }
+ z=mix(seated,z,freeFlight);
+ // Extend both tails outside the macro framing. Keep the final mark at its true length.
+ float tail=max(abs(s)-1.4*spacing,0.);
+ s+=sign(s)*tail*tail*.009*slack*(1.-smoothstep(.0,.48,draw));
+"""
+
+    def path(self) -> str:
+        # Keep each family of fibers inside a monotone radial lane. Every fiber
+        # follows the center angle, so the warp cannot sprawl past a tapered end.
+        return """
+ float turn=seed*1.04719755+spin+"""+self.angle("uv.x","extent")+""";
+ float ring="""+self.radius("uv.x","extent")+""";
+ float taper=smoothstep(0.,179.,extent-abs(uv.x));
+ float velvet=(strand*"""+str(self.half_width)+""".+fan*2.7+flutter*1.4)*taper;
+ float filament=tooth*(1.08+.54*taper)*smoothstep(0.,46.,extent-abs(uv.x));
+ vec2 arc=vec2(cos(turn),sin(turn))*(ring+velvet+filament);
+ p=mix(p,arc,orbit);
+ z=mix(z,19.*sin(turn*2.+drift)+strand*4.*taper,orbit);
+"""
+
+    pub def render(self, template: str) -> str:
+        # The radial step over 60 degrees must accommodate both halves and stray fiber detail.
+        assert self.turn_milliradians>0 and self.center>self.rise
+        assert self.rise*1047>=(2*self.half_width+11)*self.turn_milliradians
+        # Keep a bundle together in front of its neighbor while the paths cross.
+        # Return to the ordinary over-under depth at both woven endpoints.
+        depth = "mix(-height/1100.,(2.5-seed)*.29-clamp(height/850.,-1.,1.)*.13,smoothstep(.0,.17,orbit))"
+        ends = """
+   float tip=extent-abs(s);
+   if(tip<orbit*(3.+comb*13.))discard;
+   tint*=mix(1.,(.29+.71*smoothstep(0.,108.,tip))*(1.-.35*pow(abs(comb*2.-1.),3.)),orbit);
+"""
+        mut host = template.replace("@binding@",self.binding()).replace("@contact@",self.contact())
+        host = host.replace("@floatingPath@",self.path()).replace("@floatDepth@",depth)
+        host = host.replace("@silkEnds@",ends)
+        host = host.replace("/*@angularOffset@*/0",self.angle("s","extent")).replace("/*@orbitRadius@*/0",self.radius("s","extent"))
+        for field in ["binding","contact","floatingPath","floatDepth","silkEnds","angularOffset","orbitRadius"]:
+            marker = "@"+field+"@"
+            assert marker in template and not (marker in host)
+        return host

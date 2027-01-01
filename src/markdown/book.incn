@@ -23,7 +23,7 @@ def component(node: DocumentNode, origin: str) -> Result[DocumentNode, str]:
     for key in node.attributes.keys():
         if key not in ["class", "aria-label", "aria-hidden", "href", "style", "data-label", "data-incus-category", "markdown"]:
             return Err(origin+": unsupported book component attribute: "+key)
-    mut result = node
+    mut result = node.clone()
     if "style" in result.attributes:
         style = result.attributes["style"]
         if not style.startswith("--inc-progress: ") or not style.endswith("%"):
@@ -50,7 +50,7 @@ pub def book_block(lines: list[str], start: int, origin: str) -> Result[BookBloc
         tag = "section"
     # Existing wrappers are balanced HTML islands. Learning panels use a single
     # opening line and Markdown up to their explicit closing line.
-    mut index = start
+    mut index = start.clone()
     mut balance = 0
     mut raw: list[str] = []
     while index < len(lines):

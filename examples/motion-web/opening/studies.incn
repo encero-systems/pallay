@@ -1,0 +1,103 @@
+"""Color studies, the mark collection and the local sample permission dialog."""
+from document.tree import DocumentNode, element, content
+from document.sections import stack, eyebrow, paragraph, link, code_block, download
+from targets.publication_web import Publication
+from targets.motion_stage import StageCopy, MotionStage, play_link, replay, title
+
+
+pub def opener(label: str, target: str, style: str) -> DocumentNode:
+    return element("button",{"class":style,"data-show":target},[content(label)])
+
+
+def dialog(name: str, label: str, contents: list[DocumentNode]) -> DocumentNode:
+    mut parts = [
+        element("button",{"class":"close","aria-label":"Close"},[content("×")]),
+        eyebrow(label),
+    ]
+    for item in contents:
+        parts.append(item)
+    return element("dialog",{"id":name,"aria-labelledby":name+"-title"},parts)
+
+
+def caption(name: str, words: str, accent: str) -> DocumentNode:
+    return element("h2",{"id":name+"-title"},[content(words),element("em",{},[content(accent)])])
+
+
+def vector(label: str, source: str, file: str) -> DocumentNode:
+    return element("a",{"href":source+".svg","download":"pallay-"+file+".svg"},[content(label)])
+
+
+pub def mark() -> DocumentNode:
+    return dialog("identity","Pallay · The mark",[
+        element("img",{"src":"pallay.svg","class":"master","alt":"Six woven strands crossing over and under each other in a diamond"},[]),
+        caption("identity","Follow ","the thread."),
+        paragraph("Six strands cross nine times. Pick a vector edition to open or save."),
+        stack("downloads",[vector("Woven SVG","pallay","woven"),vector("Compact","symbol","compact"),
+                           vector("Light ground","paper","light"),vector("Mono","mono","mono")]),
+    ])
+
+
+def permission() -> DocumentNode:
+    return dialog("contract","Interactive example · Sample data",[
+        caption("contract","May we export ","this address?"),
+        paragraph("Alex designed the palette. Should the export include Alex’s contact address? Change the permission to see what the app and its assistant can share. This demo keeps everything on your device."),
+        element("label",{"class":"consent"},[
+            element("input",{"type":"checkbox","checked":"","id":"permission"},[]),content(" Allow email export"),
+        ]),
+        element("div",{"aria-live":"polite"},[element("dl",{},[
+            element("dt",{},[content("Application")]),
+            element("dd",{"id":"preview","data-true":"Email included · alex@example.org","data-false":"Email export blocked"},[]),
+            element("dt",{},[content("Assistant")]),
+            element("dd",{"id":"answer","data-true":"I can include Alex’s address.","data-false":"I need Alex’s permission before sharing that address."},[]),
+        ])]),
+        element("button",{"class":"primary","id":"export"},[content("Preview export")]),
+        element("output",{"aria-live":"polite","data-true":"Preview · alex@example.org","data-false":""},[]),
+    ])
+
+
+def inspector(colors: list[str], camera: str) -> DocumentNode:
+    return dialog("source","Pallay Motion · Incan",[
+        caption("source","Inside ","the weave."),
+        paragraph("The camera follows scroll or playback. Light runs on its own clock. Each touch restarts a third clock, the pluck. The experimental WebGL renderer paints all three together."),
+        element("h3",{},[content("Active thread colors")]),code_block(" ".join(colors)),
+        element("h3",{},[content("Camera source")]),code_block(camera),
+        paragraph("The project includes the original palette and all three clocks. Use the colors above to recreate this edition in loom.incn."),
+        stack("links",[download("Opening source","opening.incn"),download("Loom source","loom.incn"),
+            download("Camera","camera.comic"),download("Light","light.comic"),download("Touch","pluck.comic"),
+            link("Build the weave","guide.html#start","")]),
+    ])
+
+
+pub model Study:
+    pub name: str
+    pub colors: list[str]
+
+    pub def filename(self) -> str:
+        return "weave-"+self.name+".html"
+
+    def choices(self, editions: list[Study]) -> DocumentNode:
+        mut links: list[DocumentNode] = []
+        for item in editions:
+            mut attrs = {"href":item.filename()}
+            if item.name==self.name:
+                attrs["aria-current"] = "page"
+            links.append(element("a",attrs,[content(item.name)]))
+        return element("div",{"class":"inks","aria-label":"Color studies"},links)
+
+    pub def page(self, copy: StageCopy, geometry: str, editions: list[Study], camera: str) -> Publication:
+        menu = self.choices(editions)
+        inspect = opener("Inspect source","source","text")
+        header = [
+            element("nav",{},[link("Home","index.html",""),link("Docs","docs.html",""),link("Get started","guide.html#start","")]),
+            opener("The mark","identity","mark"),
+        ]
+        stage = MotionStage(copy=copy,colors=self.colors,geometry=geometry,home="index.html",header=header,
+            opening=[eyebrow("Color study · "+self.name),title("Make it","yours.","h1"),menu,stack("actions",[play_link(),inspect])],
+            closing=[
+                title("Your colors.","Same motion.","h2"),
+                paragraph("Switch palettes to see how the same animation looks in a different light."),menu,
+                stack("actions",[inspect,opener("Sharing permissions","contract","primary sample-share"),replay()]),
+            ])
+        return Publication(title="Pallay — Color study · "+self.name,theme="#030304",icon="symbol.svg",
+            styles=["site.css","journey.css"],agent_index="llms.txt",module="stage.mjs",
+            body=[stage.view(),mark(),permission(),inspector(self.colors,camera)])

@@ -55,12 +55,14 @@ The optional `TraceCommand` probes generate `reference.json` through the Incan r
 ## Run the proof packages
 
 ```console
-PALLAY_INCAN=incan tools/build-examples
+oven lock --check
+oven build src/main.incn target/bin --locked
+./target/bin/pallay examples
 node --test tests/browser/*.test.mjs
 node tools/serve.mjs
 ```
 
-The wrapper uses an isolated `.incan/development-home` cache. Override it with `PALLAY_CACHE` if needed. It refreshes generated locks, bakes the source-current library and compiles both packages. Use an installed compatible compiler; the current verified version is 0.5.1.
+The [dev.17 build](implementation/dev17.md) uses the isolated installation supplied through `INCAN_HOME`. The executable checks each lock, builds each example with Oven and passes the compiler identity to the publication target.
 
 - `examples/course/src/app.incn`: content, code, bounded progression and disclosure.
 - `examples/koheesio/src/app.incn`: 90 fixture runs, task/run selection, history matrix/table, metadata, view switching, collapse and dock expansion.
@@ -72,3 +74,39 @@ These consumers preserve the original course and Koheesio repositories. They dem
 The browser plan contains the authored state, transitions and bindings. `src/targets/browser_runtime.incn` emits one generic JavaScript interpreter for event delivery and DOM updates. It has no course or Koheesio-specific branches. The Incan reference reducer remains the portable behavior oracle.
 
 This is an initial browser backend beneath Pallay's target boundary. Omerus is the intended companion for reusable interactive mechanics and native hosting. The backend does not claim to be an Omerus implementation. Domain adapters remain with their owning applications.
+
+## Independent switches in a static publication
+
+The Signal example uses the experimental in-repository `weave.switches` module. This profile covers one to eight independent checkboxes, all initially clear, and up to 64 named Boolean outcomes. A change flips one flag. Use the full Weave model for a transition that changes multiple fields or needs arbitrary values.
+
+This example comes from the source tree. The standalone Signal project includes the modules directly. Package exports are still pending.
+
+```incan
+from document.controls import Toggle
+from weave.switches import Switches, Outcome
+from weave.contracts import negate, state
+
+
+pub def light() -> Result[str,str]:
+    switch = Toggle(name="lamp",label="Light")
+    on = Outcome(name="lit",when=state("lamp"),exclusive="bulb")
+    off = Outcome(name="dark",when=negate(state("lamp")),exclusive="bulb")
+    scene = Switches(name="fixture",controls=[switch],outputs=[on,off])
+    table = scene.compile()?
+    assert scene.check_edges(table)?==2
+    return table.save()
+```
+
+Every combination must select exactly one member of each named exclusive group. Try setting both conditions to `state("lamp")`. Compilation of the table fails because neither alternative applies when the lamp is off.
+
+The compiler evaluates the conditions in declaration order. The first flag has weight one. The web target derives selectors from the rows and drops flags that cannot affect a particular outcome. A publisher can call `table.reopen(text)` to check a COMIC projection against the trusted compiled definition. Changed names, versions, rows and trailing data must fail. The browser does not need to parse the record to display the page.
+
+See [Signal](../examples/motion-web/opening/signal.incn) and its [independent checks](../examples/motion-web/opening/proof.incn).
+
+## Articles, diagrams and print
+
+Compose a chapter with [article elements](../src/document/articles.incn). Pass literal source to `listing` or `code`. The [publication target](../src/targets/publication_web.incn) escapes it once and checks local identities and control targets. For example, an internal link to `#source` needs a section or heading with the identity `source`. A missing target or a repeated identity fails rendering. Use the same drawing with distinct resource IDs when two editions share a page.
+
+For a set of alternatives, give each [Specimen](../src/document/comparison.incn) its own short lowercase ID, label, drawing and caption. Choose an existing ID as the initial selection. Supply a distinct radio group for each study. Pass `study.view()` to the body and `comparison_styles(study)` to the publication CSS. The fieldset supplies a legend and keyboard controls. The generated selection rules use CSS `:has()`, so use a current browser. The number of rules grows linearly with the number of examples.
+
+See the [guide](../examples/motion-web/opening/guide.incn) for the three drawing stages and the [worksheet](../examples/motion-web/opening/press.incn) for an A4 edition. Give the parts that carry meaning their own names. Targeting a route by its stroke width can erase it in print when the renderer changes numeric formatting.

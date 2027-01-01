@@ -38,7 +38,7 @@ pub def validate_document_head(
 ) -> list[str]:
     """Check local links and a literal theme color; asset bytes belong to publication."""
     mut errors: list[str] = []
-    mut seen = reserved
+    mut seen = reserved.clone()
     for path in stylesheets:
         if not local_asset_path(path) or not path.lower().endswith(".css"):
             errors.append("Document stylesheet requires a literal local CSS path: " + path)

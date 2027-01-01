@@ -1,0 +1,65 @@
+"""Teaching sections that follow the weave workshop."""
+from document.tree import DocumentNode, element, content
+from document.sections import heading, eyebrow, section, stack, link, paragraph, disclosure, download, code_block
+from document.articles import prose, code, links, subhead
+from targets.motion_stage import title
+from signal import network
+from signal_section import choices
+
+
+pub def build_signal(source: str, build: str, run: str) -> DocumentNode:
+    return section("signal-project",[
+        eyebrow("Next project · Signal"),title("Build an","interactive diagram.","h2"),
+        prose([content("In this project you’ll send a pulse between two planets, change its color and slow it down. In "),
+            code("src/main.incn"),content(", five toggles and three status messages describe the interface. In "),
+            code("src/sky.incn"),content(", curves and layers describe the drawing. Pallay writes the HTML and SVG.")]),
+        links([download("Download project","signal.zip","primary"),link("Try it here","#try"),link("Build instructions","#build")]),
+        subhead("Try it before you build","try"),
+        prose([content("Watch the pulse travel to Haven. Select "),element("strong",{},[content("Relay offline")]),
+            content(" to break the connection. How would you restore it? Try a different route, then change the color and speed.")]),
+        network().view(),choices(),
+        links([link("Open full screen","signal.html"),link("Read the Motion docs","docs.html#motion")]),
+        subhead("Build it on your Mac","build"),
+        prose([content("This preview requires Incan and its build tool, Oven, at version 0.6.0-dev.17 on Apple Silicon. Extract the "),
+            download("project archive","signal.zip"),content(" and open a terminal in the folder containing "),
+            code("loaf.toml"),content(". Check your Oven version first.")]),
+        code_block("oven --version\n"+build+"\n"+run),
+        prose([content("Open the regenerated "),code("signal.html"),
+            content(". The original project sends a gold pulse every six seconds. If you downloaded a custom version, look for your chosen color and timing. The bundled "),
+            code("score.incn"),content(" supplies the animation functions.")]),
+        subhead("Change the color and speed"),
+        prose([content("Open "),code("src/main.incn"),content(" and find "),code("edition()"),content(". Replace its return line with this one.")]),
+        code_block('return Transmission(seconds=12,ink="#65ffe8")'),
+        prose([content("Build and run again, then refresh the page. The pulse should now be aqua and take twelve seconds to arrive. "),
+            link("Learn how timing works","docs.html#motion"),content(".")]),
+        disclosure("Read the full Incan example",[code_block(source)],""),
+    ],"network")
+
+
+pub def support(status: DocumentNode) -> DocumentNode:
+    return section("capabilities",[
+        eyebrow("Target support"),heading("What works ","today."),status,
+        download("Capabilities in COMIC","capabilities.comic"),
+    ])
+
+
+pub def history(notes: DocumentNode) -> DocumentNode:
+    return section("releases",[
+        eyebrow("Website releases"),heading("Release ","notes."),
+        paragraph("These are changes to the development preview. The Pallay library manifest is still at 0.1.0-dev.1."),
+        notes,download("Preview history in COMIC","releases.comic"),
+    ])
+
+
+pub def agents() -> DocumentNode:
+    mut files: list[DocumentNode] = []
+    for item in ["catalog","capabilities","examples","authoring","validation","diagnostics","releases","signal-panel"]:
+        files.append(download(item+".comic",item+".comic"))
+    return section("agents",[
+        eyebrow("Agent experience"),heading("Give your agent ","a working example."),
+        paragraph("Share the downloaded project and task files with your local coding agent. The kit includes both projects and their lockfiles. Extract each project into its own folder."),
+        links([download("Download agent kit","agent.zip","primary"),link("Agent index","llms.txt")]),
+        subhead("Try this instruction"),
+        element("blockquote",{},[content("Read the COMIC files. Check the compiler version, then make Signal aqua and double its flight time. Show me the change and which checks you ran. Leave the original project intact.")]),
+        links(files),
+    ])

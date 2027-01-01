@@ -1,0 +1,90 @@
+"""Local MCP stdio endpoint. Only protocol messages go to stdout."""
+from std.json import JsonValue
+from rust::std::io import Write, stdin, stdout
+from tools import specifications, known, invoke
+from pub::pallay import digest_text
+
+
+def field(obj: JsonValue, name: str) -> JsonValue:
+    return obj.get(name).unwrap_or(JsonValue.null())
+
+
+def text(obj: JsonValue, name: str) -> str:
+    return field(obj,name).as_str().unwrap_or("")
+
+
+def failure(id: JsonValue, code: int, message: str) -> JsonValue:
+    reason = JsonValue.object({"code":JsonValue.int(code),"message":JsonValue.string(message)})
+    return JsonValue.object({"jsonrpc":JsonValue.string("2.0"),"id":id,"error":reason})
+
+
+def answer(id: JsonValue, result: JsonValue) -> JsonValue:
+    return JsonValue.object({"jsonrpc":JsonValue.string("2.0"),"id":id,"result":result})
+
+
+def content(id: JsonValue, value: str, failed: bool, image: str="") -> JsonValue:
+    block = JsonValue.object({"type":JsonValue.string("text"),"text":JsonValue.string(value)})
+    mut blocks = [block]
+    if image!="":
+        uri = "pallay://preview/"+digest_text(image).split(":")[1]+".svg"
+        resource = JsonValue.object({"uri":JsonValue.string(uri),"mimeType":JsonValue.string("image/svg+xml"),"text":JsonValue.string(image)})
+        blocks.append(JsonValue.object({"type":JsonValue.string("resource"),"resource":resource}))
+    return answer(id,JsonValue.object({"content":JsonValue.array(blocks),"isError":JsonValue.bool(failed)}))
+
+
+pub model Session:
+    pub phase: int = 0
+
+    pub def respond(mut self, msg: JsonValue) -> Option[JsonValue]:
+        method = text(msg,"method")
+        id = field(msg,"id")
+        params = field(msg,"params")
+        if text(msg,"jsonrpc")!="2.0" or method=="" or (msg.get("id") is not None and not id.is_int() and not id.is_str()):
+            return Some(failure(JsonValue.null(),-32600,"Invalid request"))
+        if id.is_null():
+            if self.phase==1 and method=="notifications/initialized":
+                self.phase = 2
+            return None
+        if method=="ping":
+            return Some(answer(id,JsonValue.object({})))
+        if method=="initialize" and self.phase==0:
+            if text(params,"protocolVersion")=="" or not field(params,"capabilities").is_object() or not field(params,"clientInfo").is_object():
+                return Some(failure(id,-32602,"Missing initialization parameters"))
+            self.phase = 1
+            info = JsonValue.object({"name":JsonValue.string("pallay"),"version":JsonValue.string("0.1.0-dev.1")})
+            caps = JsonValue.object({"tools":JsonValue.object({})})
+            return Some(answer(id,JsonValue.object({"protocolVersion":JsonValue.string("2025-11-25"),"serverInfo":info,"capabilities":caps})))
+        if self.phase!=2:
+            return Some(failure(id,-32002,"Initialize first"))
+        if method=="tools/list":
+            match specifications():
+                Ok(result) => return Some(answer(id,result))
+                Err(reason) => return Some(failure(id,-32603,reason))
+        if method=="tools/call":
+            name = text(params,"name")
+            if not known(name):
+                return Some(failure(id,-32602,"Unknown tool"))
+            match invoke(name,field(params,"arguments")):
+                Ok(result) => return Some(content(id,result.summary,false,result.image))
+                Err(reason) => return Some(content(id,reason,true))
+        return Some(failure(id,-32601,"Unknown method"))
+
+
+def main() -> Result[None,str]:
+    mut session = Session()
+    while true:
+        mut line = ""
+        count = stdin().read_line(line).map_err((_) => "Cannot read request")?
+        if count==0:
+            return Ok(None)
+        mut reply: Option[JsonValue] = None
+        if len(line)>65536:
+            reply = Some(failure(JsonValue.null(),-32600,"Request too large"))
+        else:
+            match JsonValue.parse(line):
+                Ok(msg) => reply = session.respond(msg)
+                Err(_) => reply = Some(failure(JsonValue.null(),-32700,"Parse error"))
+        if let Some(response) = reply:
+            println(response.to_json().map_err((error) => error.message())?)
+            stdout().flush().map_err((_) => "Cannot flush response")?
+    return Ok(None)

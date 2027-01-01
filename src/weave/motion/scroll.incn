@@ -1,0 +1,60 @@
+"""A pinned score follows scroll by default. Autoplay and acceleration are opt-in.
+All modes respect reduced motion and return control on reverse input.
+"""
+
+pub model ScrollTransition:
+    pub slot: str
+    pub section: str
+    pub pin: str
+    pub cue: str = ""
+    pub duration_ms: int = 0
+    pub accelerate: bool = false
+    pub pause_id: str = ""
+    pub layers: list[str] = []
+    pub opening: str = ""
+    pub fade_by: int = 0
+    pub source: str = ""
+    pub destination: str = ""
+
+    pub def dock(self, source: str, destination: str) -> ScrollTransition:
+        """Measure an asset-local box against a fixed document destination."""
+        mut next = self.clone()
+        next.source = source
+        next.destination = destination
+        return next
+
+    pub def after(self, cue: str) -> ScrollTransition:
+        mut next = self.clone()
+        next.cue = cue
+        return next
+
+    pub def autoplay(self, duration_ms: int) -> ScrollTransition:
+        mut next = self.clone()
+        next.duration_ms = duration_ms
+        return next
+
+    pub def fast_forward_on_scroll(self) -> ScrollTransition:
+        mut next = self.clone()
+        next.accelerate = true
+        return next
+
+    pub def pause_with(self, button: str) -> ScrollTransition:
+        mut next = self.clone()
+        next.pause_id = button
+        return next
+
+    pub def ambient(self, slots: list[str]) -> ScrollTransition:
+        mut next = self.clone()
+        next.layers = slots
+        return next
+
+    pub def opening_layer(self, slot: str, fade_by: int) -> ScrollTransition:
+        """Fade out an idle layer by the given thousandth of the scroll range."""
+        mut next = self.clone()
+        next.opening = slot
+        next.fade_by = fade_by
+        return next
+
+
+pub def on_scroll(slot: str, section: str, pin: str) -> ScrollTransition:
+    return ScrollTransition(slot=slot,section=section,pin=pin)

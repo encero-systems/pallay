@@ -1,0 +1,109 @@
+"""Original sketches for The 6:20 Ferry, Pallay diagram gallery."""
+from records import Example
+
+
+pub def countdown() -> str:
+    return '''diagram "Why 06:18 matters"
+describe "Work backward from the departure time to find the crew's deadline."
+theme steel
+
+source sailing "06:20" "Scheduled departure"
+process ramp "Allow two minutes" "Close the ramp"
+output deadline "06:18" "Both crews ready"
+
+accent deadline
+connect sailing -> ramp
+connect ramp -> deadline "BY"
+'''
+
+
+pub def readiness() -> str:
+    return '''diagram "Can we leave on time?"
+describe "Both crews must finish by 06:18. A late finish moves departure back by the same amount."
+theme paper
+
+source cars "Deck crew" "Last vehicle parked"
+source names "Gate crew" "Passenger list checked"
+process ready "Both ready by 06:18?" "Use the later finish"
+output depart "Leave at 06:20" "Two minutes to close"
+output late "Revise departure" "Later finish + 2 min"
+
+accent ready
+connect cars -> ready
+connect names -> ready
+connect ready -> depart "YES"
+connect ready -> late "NO"
+'''
+
+
+pub def dispatch() -> str:
+    return '''diagram "How the terminal keeps everyone informed"
+describe "Two crews report to the dispatcher. The terminal board and ferry bridge acknowledge each update."
+theme steel
+
+source deck "Deck crew" "Vehicle count"
+source gate "Gate crew" "Passenger count"
+process berthing "Dispatcher" "Confirm ready time"
+process estimate "Sailing estimate" "Allow for ramp closure"
+output board "Quay display" "Show departure time"
+service bridge "Ferry bridge" "Confirm sailing slot"
+
+group pier "At the ramp" deck gate
+group team "Port operations" berthing estimate
+group audience "Departure updates" board bridge
+
+accent estimate
+connect deck -> berthing "PARKED"
+connect gate -> berthing "CHECKED"
+connect berthing -> estimate "READY AT"
+connect estimate -> board "DISPLAY"
+connect estimate -> bridge "PROPOSE"
+connect board -> estimate "SHOWN" signal
+connect estimate -> berthing "TIME SET" signal
+connect bridge -> berthing "CONFIRMED" signal
+'''
+
+
+pub def notices() -> str:
+    return '''diagram "Who gets a delay notice?"
+describe "One revised sailing time reaches the terminal, the dock and the ticket office. Each station reports back to the duty officer."
+theme paper
+
+source change "New departure" "06:25"
+process voice "Read message"
+process screen "Refresh sign"
+process ticket "Update bookings"
+service hall "Hall speakers"
+service dock "Pier board"
+service desk "Ticket desk"
+output logbook "Duty log" "Three receipts"
+
+group dispatch "Dispatch" change
+group pa "Audio" voice
+group signs "Visual" screen
+group sales "Sales" ticket
+group interior "Terminal" hall
+group quay "Dock" dock
+group office "Office" desk
+group record "Duty officer" logbook
+
+accent change
+connect change -> voice
+connect change -> screen
+connect change -> ticket
+connect voice -> hall
+connect screen -> dock
+connect ticket -> desk
+connect hall -> logbook "HEARD" signal
+connect dock -> logbook "SEEN" signal
+connect desk -> logbook "FILED" signal
+'''
+
+
+pub def ferry_examples() -> list[Example]:
+    return [
+        Example(id="deadline", title="The 06:18 deadline", focus="Count back from departure to find the last moment both crews can finish.", source=countdown()),
+        Example(id="ready", title="Can we sail on time?", focus="Both reports are required. Follow the NO branch if either crew finishes late.", source=readiness()),
+        Example(id="notices", title="Three delay notices", focus="Follow each channel until the duty officer has all three receipts.", source=notices()),
+        Example(id="dispatch", title="Who confirms the time?", focus="Follow the three dashed replies back to the terminal team.", source=dispatch()),
+    ]

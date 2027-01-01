@@ -32,7 +32,7 @@ pub model PreparedCatalog:
     page_size: int
 
     @staticmethod
-    def prepare(plan: CatalogPlan) -> Result[Self, str]:
+    pub def prepare(plan: CatalogPlan) -> Result[Self, str]:
         """Validate every consumed field before replacing any static fallback content."""
         validate_catalog_plan(plan)?
         rules = catalog_text_rules()?
@@ -69,7 +69,7 @@ pub model PreparedCatalog:
             license_expressions=plan.license_expressions, rules=rules, page_size=plan.page_size,
         ))
 
-    def evaluate(self, state: CatalogState) -> CatalogResult:
+    pub def evaluate(self, state: CatalogState) -> CatalogResult:
         """Filter prepared fields, preserve stable ties, and paginate after obtaining the exact total."""
         diagnostic = self.invalid_choice(state)
         if diagnostic != "":
@@ -77,7 +77,7 @@ pub model PreparedCatalog:
         query = catalog_normalize(state.query, self.rules)
         terms = catalog_terms(query, self.rules)
         rank_query = catalog_trim(query, self.rules)
-        mut order = self.name_order
+        mut order = self.name_order.clone()
         if state.sort == CatalogSort.Versions:
             order = self.version_order
         elif state.sort == CatalogSort.Builds:
@@ -105,7 +105,7 @@ pub model PreparedCatalog:
             pages += 1
         if pages < 1:
             pages = 1
-        mut page = state.page
+        mut page = state.page.clone()
         if page < 1:
             page = 1
         if page > pages:
@@ -116,7 +116,7 @@ pub model PreparedCatalog:
             status = CatalogStatus.Empty
         return CatalogResult(status=status, total=total, pages=pages, page=page, ids=selected[start:start + self.page_size], diagnostic="")
 
-    def entry(self, id: str) -> Option[CatalogEntry]:
+    pub def entry(self, id: str) -> Option[CatalogEntry]:
         """Look up an admitted display record without interpreting DOM text or a URL."""
         match self.entries.get(id):
             case Some(prepared):

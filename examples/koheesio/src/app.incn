@@ -103,7 +103,7 @@ pub def application() -> Experience:
         "history-view",
         Value.text("matrix"),
     )]
-    transitions = [Transition(
+    mut transitions = [Transition(
         name="switch-run",
         payload_kind=ValueKind.Text,
         mutations=[Mutation(state="run", value=payload()), Mutation(state="logs", value=literal(Value.flag(false)))],
@@ -390,7 +390,7 @@ pub def application() -> Experience:
             children=[SurfaceNode(id="matrix-head-row", kind=NodeKind.Row, children=headers)],
         ), SurfaceNode(id="matrix-body", kind=NodeKind.Body, children=matrix_rows)],
     )
-    table_headers: list[SurfaceNode] = []
+    mut table_headers: list[SurfaceNode] = []
     for title in ["Run", "Task", "State", "Duration", "Started", "Attempt"]:
         table_headers.append(
             SurfaceNode(

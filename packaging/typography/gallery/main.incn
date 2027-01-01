@@ -1,0 +1,29 @@
+"""Exercise the published typography interface through every gallery layout."""
+from pub::pallay import text_advance, measure_text, sans_metrics, wrap_text, widest_line, font_css
+from samples import examples
+from language import parse
+from layout import arrange
+from drawing import svg
+
+
+def main() -> Result[None,str]:
+    assert text_advance("WW") > text_advance("ii")
+    assert measure_text("Gate",14,sans_metrics())? == text_advance("Gate")
+    assert widest_line(wrap_text("a_very_long_identifier_without_spaces",80)) <= 80
+    assert font_css().contains("Pallay Mono")
+    cases = examples()
+    assert len(cases) == 15
+    for item in cases:
+        diagram = parse(item.source)?
+        figure = arrange(diagram)?
+        assert len(figure.boxes) == len(diagram.nodes)
+        if diagram.family == "sequence":
+            assert len(figure.routes) == len(diagram.messages)
+        else:
+            assert len(figure.routes) == len(diagram.edges)
+        output = svg(figure)
+        assert output.contains("Pallay Sans") and output.contains("Pallay Mono")
+        assert output.contains("data:font/woff2")
+        assert output == svg(figure)
+    println("15 diagrams rendered with shared Pallay typography")
+    return Ok(None)

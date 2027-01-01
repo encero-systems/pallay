@@ -1,0 +1,57 @@
+"""Read-only, revision-bound proposals shared by a creator and a drawing agent."""
+from std.serde import json
+from pub::pallay import digest_text
+from records import identifier
+from language import parse
+from authoring import label_source
+from layout import arrange
+from drawing import svg
+
+
+@derive(json)
+pub model DrawingEdit:
+    pub base: str
+    pub action: str
+    pub target: str
+    pub value: str
+
+
+@derive(json)
+pub model DrawingPreview:
+    pub base: str
+    pub revision: str
+    pub source: str
+    pub image: str
+    pub warnings: list[str]
+
+
+pub def preview(source: str, edit: DrawingEdit) -> Result[DrawingPreview, str]:
+    """Render a sketch or a single proposed change. Persistence belongs to the host."""
+    if len(source) > 24000:
+        return Err("Sketch exceeds 24000 characters")
+    base = digest_text(source)
+    mut candidate = source.clone()
+    if edit.action != "inspect":
+        if edit.base != base:
+            return Err("Drawing has changed. Inspect the new revision before editing.")
+        if not identifier(edit.target):
+            return Err("Expected a target ID")
+        current = parse(source)?
+        if current.family != "architecture":
+            return Err("Edits currently require an architecture diagram")
+        if edit.action == "label":
+            candidate = label_source(source,edit.target,edit.value)?
+        elif edit.action == "below" and identifier(edit.value):
+            candidate += "\nbelow "+edit.target+" "+edit.value+"\n"
+        else:
+            return Err("Expected label or below with an anchor ID")
+    if len(candidate) > 24000:
+        return Err("Proposed sketch exceeds 24000 characters")
+    diagram = parse(candidate)?
+    if len(diagram.edges) > 64:
+        return Err("Supply at most 64 connections per preview")
+    layout = arrange(diagram)?
+    mut warnings: list[str] = []
+    for finding in layout.diagnostics:
+        warnings.append(finding.code+": "+finding.message)
+    return Ok(DrawingPreview(base=base,revision=digest_text(candidate),source=candidate,image=svg(layout),warnings=warnings))

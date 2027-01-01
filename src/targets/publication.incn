@@ -21,12 +21,12 @@ pub model BuildIdentity:
     Caller-supplied compiler identity plus declared builder/source input manifest.
 
     This is a reproducible development receipt, not a signed release attestation.
-    The build wrapper records the actual compiler version and executable hash.
+    The example command records the actual compiler version and executable hash.
     """
 
     pub compiler: str
     pub inputs: list[BuildInput]
-    pub builder: str = "pallay@0.1.0-dev.0/executable-weave-v1"
+    pub builder: str = "pallay@0.1.0-dev.1/executable-weave-v1"
 
 
 pub def digest_text(text: str) -> str:

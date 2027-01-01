@@ -1,0 +1,211 @@
+"""Observable parser, composition and export contracts for the experiment."""
+from std.testing import assert_true, assert_false, assert_eq
+from language import parse
+from layout import arrange
+from drawing import svg
+from records import index_of
+from samples import platform, pipeline, examples
+from ferry_examples import dispatch
+
+
+def test_reference_keeps_semantics_and_composition_hints() -> None:
+    # -- Arrange --
+    source = platform()
+    # -- Act --
+    match parse(source):
+        Err(error) => assert_false(true, error)
+        Ok(diagram) =>
+            # -- Assert --
+            assert_eq(len(diagram.nodes), 9)
+            assert_eq(len(diagram.edges), 8)
+            assert_eq(len(diagram.groups), 1)
+            assert_eq(len(diagram.notes), 2)
+            assert_eq(diagram.nodes[index_of(diagram.nodes, "ledger")].span, 4)
+            assert_eq(diagram.nodes[index_of(diagram.nodes, "checks")].row, 1)
+            assert_true(diagram.nodes[index_of(diagram.nodes, "release")].accent)
+
+
+def test_automatic_layout_infers_layers_without_coordinates() -> None:
+    # -- Arrange --
+    source = pipeline()
+    # -- Act --
+    match parse(source):
+        Err(error) => assert_false(true, error)
+        Ok(diagram) =>
+            match arrange(diagram):
+                Err(error) => assert_false(true, error)
+                Ok(layout) =>
+                    # -- Assert --
+                    assert_eq(layout.boxes[0].x, layout.boxes[1].x)
+                    assert_true(layout.boxes[0].y < layout.boxes[1].y)
+                    assert_true(layout.boxes[1].x < layout.boxes[2].x)
+                    assert_true(layout.boxes[4].x < layout.boxes[5].x)
+
+
+def test_bad_declarations_report_line_and_preserve_no_partial_diagram() -> None:
+    # -- Arrange --
+    sources = ['source a "Unclosed', 'source a "A"\nsource a "Duplicate"', 'theme neon', 'invent a']
+    # -- Act & Assert --
+    for source in sources:
+        match parse(source):
+            Ok(_) => assert_false(true, "Invalid source must fail")
+            Err(error) => assert_true(error.startswith("Line "))
+
+
+def test_unknown_references_and_partial_columns_fail() -> None:
+    # -- Arrange --
+    sources = ['source a "A"\nconnect a -> missing', 'source a "A"\nprocess b "B"\ncolumn a', 'source a "A"\nnote missing "Why"', 'source a "A"\nrow missing 2']
+    # -- Act & Assert --
+    for source in sources:
+        match parse(source):
+            Ok(_) => assert_false(true, "Dangling references must fail")
+            Err(_) => assert_true(true)
+
+
+def test_colliding_constraints_fail() -> None:
+    # -- Arrange --
+    sources = ['source a "A"\nsource b "B"\ncolumn a b\nrow a 1\nrow b 1']
+    # -- Act & Assert --
+    for source in sources:
+        match parse(source):
+            Err(error) => assert_false(true, error)
+            Ok(diagram) =>
+                match arrange(diagram):
+                    Ok(_) => assert_false(true, "Impossible layout must fail")
+                    Err(_) => assert_true(true)
+
+
+def test_svg_is_accessible_and_labels_cannot_become_markup() -> None:
+    # -- Arrange --
+    source = 'diagram "Escaping"\nsource a "<script> Hi </script>" "A & B"'
+    # -- Act --
+    match parse(source):
+        Err(error) => assert_false(true, error)
+        Ok(diagram) =>
+            match arrange(diagram):
+                Err(error) => assert_false(true, error)
+                Ok(layout) =>
+                    image = svg(layout)
+                    # -- Assert --
+                    assert_true(image.contains('role="img"'))
+                    assert_true(image.contains('aria-labelledby="d-escaping-paper-title d-escaping-paper-description"'))
+                    assert_false(image.contains("<script>"))
+                    assert_true(image.contains("&lt;script&gt;"))
+                    assert_true(image.contains("A &amp; B"))
+
+
+def test_skip_connection_routes_below_instead_of_through_a_component() -> None:
+    # -- Arrange --
+    source = 'source a "A"\nprocess b "B"\noutput c "C"\nconnect a -> b\nconnect b -> c\nconnect a -> c "BYPASS"'
+    # -- Act --
+    match parse(source):
+        Err(error) => assert_false(true, error)
+        Ok(diagram) =>
+            match arrange(diagram):
+                Err(error) => assert_false(true, error)
+                Ok(layout) =>
+                    # -- Assert --
+                    assert_true(svg(layout).contains("BYPASS"))
+                    assert_true(svg(layout).contains("Q "))
+                    assert_true(layout.height > layout.bottom+48)
+
+
+def test_gallery_cases_all_render() -> None:
+    # -- Arrange --
+    cases = examples()
+    mut rendered = 0
+    # -- Act --
+    for item in cases:
+        match parse(item.source):
+            Err(error) => assert_false(true, item.id + ": " + error)
+            Ok(diagram) =>
+                match arrange(diagram):
+                    Err(error) => assert_false(true, item.id + ": " + error)
+                    Ok(layout) =>
+                        # -- Assert --
+                        assert_true(svg(layout).contains('<svg '))
+                        rendered += 1
+    assert_eq(rendered, 15)
+
+
+def test_feedback_preserves_dispatch_topology_and_forward_layers() -> None:
+    # -- Arrange --
+    source = dispatch()
+    # -- Act --
+    match parse(source):
+        Err(error) => assert_false(true, error)
+        Ok(diagram) =>
+            match arrange(diagram):
+                Err(error) => assert_false(true, error)
+                Ok(layout) =>
+                    # -- Assert --
+                    assert_eq(len(layout.diagram.edges), 8)
+                    assert_eq(layout.boxes[0].node.column, 0)
+                    assert_eq(layout.boxes[1].node.column, 0)
+                    assert_eq(layout.boxes[2].node.column, 1)
+                    assert_eq(layout.boxes[3].node.column, 2)
+                    assert_eq(layout.boxes[4].node.column, 3)
+                    assert_eq(layout.boxes[5].node.column, 3)
+                    mut returns = 0
+                    image = svg(layout)
+                    for i in range(len(diagram.edges)):
+                        edge = diagram.edges[i]
+                        assert_eq(layout.diagram.edges[i].source, edge.source)
+                        assert_eq(layout.diagram.edges[i].target, edge.target)
+                        assert_true(image.contains('data-edge-source="'+edge.source+'" data-edge-target="'+edge.target+'"'))
+                        if layout.feedback[i]:
+                            returns += 1
+                    assert_eq(returns, 3)
+                    assert_true(image.contains("TIME SET"))
+                    assert_true(image.contains("SHOWN"))
+                    assert_true(image.contains("CONFIRMED"))
+                    assert_true(layout.height > layout.bottom+48+2*32+62)
+                    assert_true(layout.height < layout.bottom+320)
+
+
+def test_self_loops_and_authored_reverse_links_render_without_losing_direction() -> None:
+    # -- Arrange --
+    sources = [
+        'process a "A"\nconnect a -> a "AGAIN" signal',
+        'process a "A"\nprocess b "B"\ncolumn a\ncolumn b\nconnect b -> a "RETURN"',
+        'process a "A"\nprocess b "B"\ncolumn a b\nconnect a -> b "SAME COLUMN"',
+        'process a "A"\nprocess b "B"\nconnect a -> b\nconnect b -> a',
+    ]
+    # -- Act --
+    for source in sources:
+        match parse(source):
+            Err(error) => assert_false(true, error)
+            Ok(diagram) =>
+                match arrange(diagram):
+                    Err(error) => assert_false(true, error)
+                    Ok(layout) =>
+                        # -- Assert --
+                        assert_eq(len(layout.diagram.edges), len(diagram.edges))
+                        assert_true(svg(layout).contains('data-route="return"'))
+                        assert_true(svg(layout).contains('marker-end="url(#d-'))
+
+
+def test_guided_case_changes_alignment_without_changing_relationships() -> None:
+    # -- Arrange --
+    mut auto_source = ""
+    mut guided_source = ""
+    for item in examples():
+        if item.id == "quality-auto":
+            auto_source = item.source
+        if item.id == "quality-guided":
+            guided_source = item.source
+    # -- Act --
+    match parse(auto_source):
+        Err(error) => assert_false(true, error)
+        Ok(auto) =>
+            match parse(guided_source):
+                Err(error) => assert_false(true, error)
+                Ok(guided) =>
+                    # -- Assert --
+                    assert_eq(len(auto.nodes), len(guided.nodes))
+                    assert_eq(len(auto.edges), len(guided.edges))
+                    for i in range(len(auto.edges)):
+                        assert_eq(auto.edges[i].source, guided.edges[i].source)
+                        assert_eq(auto.edges[i].target, guided.edges[i].target)
+                    assert_eq(auto.nodes[0].row, -1)
+                    assert_eq(guided.nodes[0].row, 1)

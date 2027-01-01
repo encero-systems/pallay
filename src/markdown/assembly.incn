@@ -12,7 +12,7 @@ def replace_leaf(node: DocumentNode, leaves: Dict[str, DocumentNode]) -> Documen
     """Install a validated raw/component leaf while retaining its URL provenance."""
     if node.tag == "p" and node.text in leaves:
         return leaves[node.text]
-    mut result = node
+    mut result = node.clone()
     mut children: list[DocumentNode] = []
     for child in node.children:
         children.append(replace_leaf(child, leaves))
@@ -35,14 +35,14 @@ pub model MarkdownAssembly:
     pub closes: Dict[str, str]
     pub sources: list[str]
 
-    def leaf(mut self, node: DocumentNode) -> str:
+    pub def leaf(mut self, node: DocumentNode) -> str:
         """Place a typed leaf into the logical Markdown stream without serializing it."""
         marker = "PALLAYMARKER" + self.nonce + "LEAF" + str(self.next) + "Z"
         self.next += 1
         self.leaves[marker] = node
         return "\n\n" + marker + "\n\n"
 
-    def wrap(mut self, node: DocumentNode, body: str) -> str:
+    pub def wrap(mut self, node: DocumentNode, body: str) -> str:
         """Bracket one Markdown body whose parsed nodes become typed wrapper children."""
         opening = "PALLAYMARKER" + self.nonce + "OPEN" + str(self.next) + "Z"
         closing = "PALLAYMARKER" + self.nonce + "CLOSE" + str(self.next) + "Z"
@@ -51,14 +51,14 @@ pub model MarkdownAssembly:
         self.closes[closing] = opening
         return "\n\n" + opening + "\n\n" + body + "\n\n" + closing + "\n\n"
 
-    def bind(mut self, source: str, namespace: str) -> str:
+    pub def bind(mut self, source: str, namespace: str) -> str:
         """
         Bind provisional compiler markers to the census of actually traversed source.
 
         Call validate first: replacement must never rewrite an authored occurrence
         of a provisional marker. Bound markers are opaque to encoded source words.
         """
-        mut prepared = source
+        mut prepared = source.clone()
         mut leaves: Dict[str, DocumentNode] = {}
         mut containers: Dict[str, DocumentNode] = {}
         mut closes: Dict[str, str] = {}
@@ -81,7 +81,7 @@ pub model MarkdownAssembly:
         self.closes = closes
         return prepared
 
-    def validate(self, origin: str) -> Result[None, str]:
+    pub def validate(self, origin: str) -> Result[None, str]:
         """Refuse source collisions before asking the Markdown parser to render a page."""
         markers = [str(key) for key in self.leaves.keys()] + [str(key) for key in self.containers.keys()] + [str(key) for key in self.closes.keys()]
         for source in self.sources:
@@ -90,14 +90,14 @@ pub model MarkdownAssembly:
                     return Err(origin + ": reserved generated Markdown marker occurs in source: " + marker)
         return Ok(None)
 
-    def assemble(self, nodes: list[DocumentNode], origin: str) -> Result[list[DocumentNode], str]:
+    pub def assemble(self, nodes: list[DocumentNode], origin: str) -> Result[list[DocumentNode], str]:
         """Reconstruct wrappers once; the parser's single footnote trailer stays at root."""
         mut output: list[DocumentNode] = []
         mut stack: list[DocumentNode] = []
         mut identities: list[str] = []
         mut seen: list[str] = []
         for node in nodes:
-            marker = node.text
+            marker = node.text.clone()
             if node.tag == "p" and marker in self.containers:
                 if marker in seen:
                     return Err(origin + ": duplicate generated Markdown opening marker")
@@ -105,7 +105,7 @@ pub model MarkdownAssembly:
                 stack.append(self.containers[marker])
                 identities.append(marker)
                 continue
-            mut current = node
+            mut current = node.clone()
             if node.tag == "p" and marker in self.closes:
                 if len(stack) == 0 or identities[-1] != self.closes[marker]:
                     return Err(origin + ": mismatched generated Markdown closing marker")

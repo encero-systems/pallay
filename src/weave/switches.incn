@@ -1,0 +1,131 @@
+"""A bounded specialization of Weave for independent, local two-state controls."""
+from document.controls import Toggle
+from weave.contracts import (
+    Experience, StateField, Value, ValueKind, Mutation, Transition, Expression, Presentation, PresentationKind,
+    EventBinding, EventKind, SurfaceNode, NodeKind, group, state, literal, negate, experience
+)
+from weave.compiler import validate, evaluate, reduce
+from weave.switch_comic import SwitchTable, SwitchRow
+
+
+pub model Outcome:
+    """A visibility predicate. A named set can require exactly one visible member."""
+    pub name: str
+    pub when: Expression
+    pub exclusive: str = ""
+
+
+pub def token(name: str) -> bool:
+    if name=="" or len(name)>64 or not (name[0] in "abcdefghijklmnopqrstuvwxyz"):
+        return false
+    for ch in name:
+        if not (ch in "abcdefghijklmnopqrstuvwxyz0123456789-"):
+            return false
+    return true
+
+
+def outcomes(app: Experience, values: dict[str,Value]) -> Result[list[str],str]:
+    mut active: list[str] = []
+    for binding in app.presentations:
+        result = evaluate(binding.value,values,Value())?
+        if result.kind!=ValueKind.Flag:
+            return Err("A switch outcome must be Boolean")
+        if result.flag_value:
+            active.append(binding.node)
+    return Ok(active)
+
+
+def bits(controls: list[Toggle], mask: int) -> dict[str,Value]:
+    mut values: dict[str,Value] = {}
+    mut weight = 1
+    for item in controls:
+        values[item.name] = Value.flag((mask//weight)%2==1)
+        weight *= 2
+    return values
+
+
+pub model Switches:
+    """One local Change event flips exactly one flag. The first declared switch has weight one."""
+    pub name: str
+    pub controls: list[Toggle]
+    pub outputs: list[Outcome]
+
+    pub def program(self) -> Result[Experience,str]:
+        if not token(self.name) or len(self.controls)<1 or len(self.controls)>8 or len(self.outputs)<1 or len(self.outputs)>64:
+            return Err("Expected a named panel with 1–8 switches and 1–64 outcomes")
+        mut fields: list[StateField] = []
+        mut transitions: list[Transition] = []
+        mut children: list[SurfaceNode] = []
+        mut events: list[EventBinding] = []
+        mut presentations: list[Presentation] = []
+        for item in self.controls:
+            key = item.name
+            if not token(key) or item.label.strip()=="":
+                return Err("Expected a switch identity and accessible label")
+            fields.append(StateField(name=key,kind=ValueKind.Flag,initial=Value.flag(false)))
+            changes = [Mutation(state=key,value=negate(state(key)))]
+            transitions.append(Transition(name=key,mutations=changes))
+            children.append(SurfaceNode(id=key,kind=NodeKind.Input,label=item.label))
+            events.append(EventBinding(node=key,event=EventKind.Change,transition=key,value=literal(Value())))
+        for item in self.outputs:
+            if not token(item.name):
+                return Err("Invalid outcome name")
+            children.append(group(item.name,[]))
+            presentations.append(Presentation(node=item.name,kind=PresentationKind.Visible,value=item.when))
+        app = experience(self.name,self.name,group(self.name,children),fields,transitions,presentations,events)
+        problems = validate(app)
+        if len(problems)>0:
+            return Err(problems[0])
+        return Ok(app)
+
+    pub def compile(self) -> Result[SwitchTable,str]:
+        """Resolve every row in the reference evaluator. Reject ambiguous or missing alternatives."""
+        app = self.program()?
+        mut size = 1
+        mut keys: list[str] = []
+        mut names: list[str] = []
+        mut groups: list[str] = []
+        for control in self.controls:
+            keys.append(control.name)
+            size *= 2
+        for binding in self.outputs:
+            names.append(binding.name)
+            if binding.exclusive!="" and not (binding.exclusive in groups):
+                groups.append(binding.exclusive)
+        mut rows: list[SwitchRow] = []
+        for mask in range(size):
+            active = outcomes(app,bits(self.controls,mask))?
+            for group_name in groups:
+                mut count = 0
+                for item in self.outputs:
+                    if item.exclusive==group_name and item.name in active:
+                        count += 1
+                if count!=1:
+                    return Err(f"Expected one {group_name} at state {mask}")
+            rows.append(SwitchRow(mask=mask,active=active))
+        return Ok(SwitchTable(name=self.name,keys=keys,names=names,rows=rows))
+
+    pub def check_edges(self, table: SwitchTable) -> Result[int,str]:
+        """Exercise real event bindings and atomic reducer transitions, including reverse edges."""
+        app = self.program()?
+        expected = self.compile()?
+        if table.save()?!=expected.save()?:
+            return Err("Different Weave projection")
+        mut checked = 0
+        for row in table.rows:
+            before = bits(self.controls,row.mask)
+            mut weight = 1
+            for event in app.events:
+                arg = evaluate(event.value,before,Value.text(""))?
+                result = reduce(app,before,event.transition,arg)
+                if not result.applied:
+                    return Err(result.error)
+                next_mask = row.mask+weight-2*weight*((row.mask//weight)%2)
+                for key in table.keys:
+                    if result.state[key].flag_value!=bits(self.controls,next_mask)[key].flag_value:
+                        return Err("Unexpected switch mutation")
+                if outcomes(app,result.state)?!=table.rows[next_mask].active:
+                    return Err("Invalid projected transition")
+                checked += 1
+                weight *= 2
+        return Ok(checked)

@@ -1,0 +1,188 @@
+"""One source for visitor chapters, developer examples and the agent catalog."""
+from std.fs import Path
+from comic import canonical_motion, quoted
+from motion_web import program
+from signal import edition, network_styles, standalone
+from press import theme, worksheet
+from document.tree import DocumentNode, element
+from document.sections import link, stack
+from document.articles import Definition, define, definitions, summary_card
+from homepage import homepage
+from studies import Study
+from timing import lessons
+from handbook import documentation
+from guide import build_signal, support, history, agents
+from reading import manual, masthead
+from built_with_incan import badge, signature_styles
+from proof import verified_cases
+from targets.motion_stage import StageCopy
+from workshop import workshop, studio_styles, layers, lead
+
+
+def read(name: str) -> str:
+    return Path(name).read_text(encoding="utf-8",errors="strict").unwrap()
+
+
+def save(name: str, data: str) -> None:
+    Path(name).write_text(data,encoding="utf-8",errors="strict",newline=None).unwrap()
+
+
+def emit(name: str, data: str) -> None:
+    save("../web/"+name,data)
+
+
+model Chapter:
+    pub slug: str
+    pub title: str
+    pub summary: str
+    pub href: str
+
+    def row(self) -> str:
+        return "("+quoted(self.slug)+","+quoted(self.title)+","+quoted(self.summary)+","+quoted(self.href)+")"
+
+    def card(self) -> DocumentNode:
+        return summary_card(self.title,self.summary,self.href)
+
+
+def topics() -> list[Chapter]:
+    return [
+        Chapter(slug="start", title="Get started", summary="Build the homepage weave in Incan, from the first strand to the last ripple.", href="guide.html#start"),
+        Chapter(slug="signal", title="Build Signal", summary="Route a message between planets and print the lesson.", href="guide.html#signal-project"),
+        Chapter(slug="docs", title="Docs", summary="Learn how to build an interface, animate it and publish it.", href="docs.html"),
+        Chapter(slug="showcase", title="Showcase", summary="Explore an animated weave, a routing diagram and a printable lesson.", href="index.html#signal"),
+        Chapter(slug="motion", title="Pallay Motion", summary="Inspect the three clocks behind the weave and try a new color palette.", href="weave.html"),
+        Chapter(slug="weave", title="Weave", summary="Connect an action to what people see and what a screen reader announces.", href="docs.html#weave"),
+        Chapter(slug="capabilities", title="Capabilities", summary="Check available examples, target limits and prerequisites.", href="guide.html#capabilities"),
+        Chapter(slug="releases", title="Release notes", summary="See what changed in each website preview.", href="guide.html#releases"),
+        Chapter(slug="agents", title="Build with an agent", summary="Download the COMIC catalog, task and verification steps.", href="guide.html#agents"),
+    ]
+
+
+def record_set(name: str, schema: str, rows: list[str]) -> str:
+    raw = name+" = Record { "+schema+" }\n"+name+" << ["+",".join(rows)+"]\n"
+    canonical = canonical_motion(raw).unwrap()
+    assert canonical_motion(canonical).unwrap()==canonical
+    return canonical
+
+
+def catalog() -> DocumentNode:
+    mut items: list[str] = []
+    mut entries: list[DocumentNode] = []
+    for item in topics():
+        items.append(item.row())
+        entries.append(item.card())
+    emit("catalog.comic",record_set("site.Chapter","slug: string, title: string, summary: string, href: string",items))
+    return stack("toc",entries)
+
+
+model Feature:
+    pub name: str
+    pub state: str
+    pub limit: str
+    pub file: str
+
+
+def capabilities() -> DocumentNode:
+    facts = [
+        Feature(name="Interactive weave",state="Runnable Incan",limit="The WebGL 2 renderer is specific to this scene. A vector fallback remains available.",file="weave.zip"),
+        Feature(name="Signal",state="Runnable Incan",limit="An illustrated route diagram with a linear Motion track. The example uses explicit positions.",file="signal.zip"),
+        Feature(name="Field guide",state="Print and screen",limit="A one-page HTML worksheet using the same vector drawing. Print from the browser.",file="lesson.html"),
+        Feature(name="Native desktop",state="Planned",limit="No native desktop build is included.",file=""),
+    ]
+    mut rows: list[str] = []
+    mut items: list[Definition] = []
+    for item in facts:
+        rows.append("("+quoted(item.name)+","+quoted(item.state)+","+quoted(item.limit)+","+quoted(item.file)+")")
+        items.append(define(item.name+" · "+item.state,item.limit))
+    emit("capabilities.comic",record_set("site.Capability","name: string, status: string, constraint: string, artifact: string",rows))
+    return definitions(items)
+
+
+def releases() -> DocumentNode:
+    mut notes = ["Camera pullback, touch response and four SVG editions.","Interactive fibers, a spiral transition and playback controls.","Signal, the printable lesson, color studies, source inspection and COMIC guides."]
+    mut items: list[Definition] = []
+    mut rows: list[str] = []
+    notes.append("The floating threads follow separate spiral paths. Woven crossings hold their order when you tug a strand.")
+    notes.append("Added authoring and Motion docs, a relay outage you can simulate and a first-project walkthrough. Smoothed the fibers at the edge of the opening.")
+    notes.append("Get started now teaches the homepage weave. Download its Incan project and test each of the three clocks separately.")
+    notes.append("Signal now uses native Incan components. Download the Weave decisions for all 32 switch combinations alongside the animation score.")
+    notes.append("The homepage, palette studies and clock lessons now share a single Incan stage with the downloadable weave.")
+    notes.append("The guide, Docs and printable worksheet now use Incan components. Look for the vector Built With Incan mark at the bottom of each page.")
+    notes.append("The weave player is written in Incan. Take the player source with you in any weave project and try changing the silk, lighting or drag response.")
+    for i in range(len(notes),0,-1):
+        detail = notes[i-1]
+        rows.append("("+str(i)+","+quoted(detail)+")")
+        items.append(define("Preview "+str(i),detail))
+    emit("releases.comic",record_set("site.Preview","revision: i64, changes: string",rows))
+    return definitions(items)
+
+
+def developer_guide() -> str:
+    cards = catalog()
+    status = capabilities()
+    notes = releases()
+    build = "oven build src/main.incn bin --locked"
+    run = "./bin/signal"
+    goal = "In src/main.incn change only edition() to Transmission(seconds=12,ink=\"#65ffe8\"). Keep the relay controls and reduced motion."
+    verify = "Check signal.html for color:#65ffe8;--period:12000ms in the default style. Confirm the direct path skips Relay. Half speed should take 24 seconds."
+    emit("examples.comic",record_set("site.Example","name: string, toolchain: string, package: string, source: string, output: string, score: string",['("Weave","0.6.0-dev.17","weave.zip","src/main.incn","web/index.html","web/camera.comic")','("Signal","0.6.0-dev.17","signal.zip","signal.incn","signal.html","signal.comic")']))
+    emit("authoring.comic",record_set("site.Task","example: string, change: string, build: string, run: string",['("Weave","In a copy of weave.zip change program(camera,20) to program(camera,40). Preserve touch and light.",'+quoted(build)+',"./bin/threads")','("Signal",'+quoted(goal)+","+quoted(build)+","+quoted(run)+")"]))
+    emit("validation.comic",record_set("site.Check","example: string, criterion: string",['("Weave","Compare the extracted and rebuilt web folders. Only camera.comic changes. Its step doubles to 40 and duration stays 450. Verify the reveal takes 18 seconds.")','("Signal",'+quoted(verify)+")"]))
+    emit("diagnostics.comic",record_set("site.Diagnostic","condition: string, action: string",['("Incan or Oven differs from pinned dev.17","Report both versions and stop the build. See llms.txt for the isolated kit. Preserve the lockfile.")','("INCAN-T0126","Inspect the source and last use. For an independent integer use mut until: Owned[int] = total. Preserve intended write-through.")','("Expected identifier found Keyword Model","Rename the identifier to scenario and update its uses.")','("Failed duration assertion","Choose an integer between 1 and 60 seconds.")','("Unexpected output","Confirm the binary ran in the extracted project root. Compare the HTML with the requested duration.")']))
+    emit("llms.txt",read("../incan-agent.txt")+"\n## Signal and Weave kit\n\nStart with catalog.comic and capabilities.comic. Read releases.comic for preview history. For Weave and Signal use examples.comic, authoring.comic, validation.comic and diagnostics.comic. Paths are relative to this file. The agent kit includes weave.zip, signal.zip and signal-panel.comic for offline use. Extract one project per folder. Serve the Weave web folder over HTTP locally. Report any missing toolchain or failed check. Do not publish changes.\n")
+    study = layers()
+    emit("journey.css",theme()+studio_styles(study)+signature_styles())
+    bar = masthead([
+        link("Docs","docs.html",""),link("Capabilities","#capabilities",""),
+        link("Agents","#agents",""),link("Releases","#releases",""),
+    ],"start")
+    mut chapters = workshop(read("src/main.incn"),read("src/loom.incn"))
+    chapters.append(build_signal(read("src/signal.incn"),build,run))
+    chapters.append(support(status))
+    chapters.append(history(notes))
+    chapters.append(agents())
+    chapters.append(cards)
+    chapters.append(link("Return to Pallay","index.html"))
+    body = element("main",{"class":"manual lessons"},chapters)
+    return manual("Build the Pallay weave · Get started",[bar,lead(study),body],network_styles(edition()))
+
+
+def stage_editions(copy: StageCopy, colors: list[str], geometry: str) -> None:
+    mut entries: list[DocumentNode] = []
+    for item in topics():
+        entries.append(link(item.title,item.href,""))
+    sample = read("src/signal.incn").split("    pub def flight")[1].split("pub def edition")[0]
+    home = homepage(copy,colors,geometry,entries,"    pub def flight"+sample)
+    emit("index.html",home.render().unwrap())
+    camera = read("src/main.incn").split("def illumination")[0]
+    studies = [
+        Study(name="Original",colors=colors),
+        Study(name="Lagoon",colors=["#68fdce","#07688a","#4aa7ff","#09ceb4","#2b5cff","#bbffff"]),
+        Study(name="Ember",colors=["#fda23c","#df2824","#ffd090","#fe5017","#f62255","#ad1874"]),
+    ]
+    for study in studies:
+        page = study.page(copy,geometry,studies,camera).render().unwrap()
+        emit(study.filename(),page)
+        if study.name=="Original":
+            emit("weave.html",page)
+    for lesson in lessons():
+        emit("normal-"+lesson.clock+".html",lesson.page(copy,colors,geometry,false).render().unwrap())
+        emit("slow-"+lesson.clock+".html",lesson.page(copy,colors,geometry,true).render().unwrap())
+
+
+pub def publish(copy: StageCopy, colors: list[str], geometry: str) -> None:
+    project = read("loaf.toml").replace('name = "opening"','name = "signal"')
+    save("../signal/loaf.toml",project)
+    for name in ["signal","score","loom","main"]:
+        source = read("src/"+name+".incn")
+        if name=="signal" or name=="score":
+            save("../signal/src/"+name.replace("signal","main")+".incn",source)
+        emit(name.replace("main","opening")+".incn",source)
+    emit("signal-panel.comic",verified_cases())
+    emit("signal.html",standalone())
+    emit("signal.comic",program(edition().flight(),20).unwrap())
+    emit("built-with-incan.svg",badge())
+    emit("lesson.html",worksheet())
+    emit("guide.html",developer_guide())
+    emit("docs.html",documentation())
+    stage_editions(copy,colors,geometry)

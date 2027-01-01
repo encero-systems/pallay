@@ -1,0 +1,25 @@
+"""Verify the installed public package and embedded data as a downstream author."""
+from std.fs import Path
+from std.environ import get_or
+from portable import prepare
+from pub::pallay import catalog_unicode_identity, digest_text, measure_text, sans_metrics
+from pub::pallay.catalog.unicode_data import catalog_unicode_json
+from pub::pallay.weave.motion.score import Scene, linear
+
+
+def main() -> Result[None,str]:
+    capture = get_or("PALLAY_USAGE_CAPTURE","")
+    if capture!="":
+        return prepare(capture)
+    original = Path("../src/catalog/unicode.json").read_text(encoding="utf-8",errors="strict").map_err((error) => error.message())?
+    assert catalog_unicode_json()+"\n" == original, "Unicode table must exactly match the published data"
+    identity = digest_text(catalog_unicode_json())
+    assert catalog_unicode_identity().endswith(identity.split(":")[1]), "Catalog data drift"
+    assert measure_text("Gate", 14, sans_metrics())? > 0
+    mut scene = Scene()
+    scene.cue("go", 0)
+    scene.at("go", linear("distance", 0, 100, 10))
+    score = scene.resolve()?
+    assert score.sample(5).value("distance") == 50
+    println("Verified catalog identity, typography and Motion.")
+    return Ok(None)

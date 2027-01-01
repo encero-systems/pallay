@@ -1,0 +1,42 @@
+"""Article examples must preserve literal source and link controls to the right views."""
+from std.testing import test
+from pub::pallay.document.articles import listing, prose, code
+from pub::pallay.document.tree import content
+from pub::pallay.document.comparison import Comparison, Specimen
+from pub::pallay.targets.publication_web import Publication
+from pub::pallay.targets.comparison_web import comparison_styles
+
+
+@test
+pub def test_literal_source() -> Result[None,str]:
+    # -- Arrange --
+    line = "if a < b and c > d:"
+    body = [prose([content("A & B "),code("a < b")]),listing(line)]
+    # -- Act --
+    page = Publication(title="Literal",body=body,styles=[]).render()?
+    # -- Assert --
+    assert "A &amp; B " in page
+    assert "a &lt; b and c &gt; d:" in page
+    assert "&amp;lt;" not in page
+    return Ok(None)
+
+
+@test
+pub def test_specimen_selection() -> Result[None,str]:
+    # -- Arrange --
+    a = Specimen(name="lanes",label="Strands",picture=listing("first"),caption="Bands")
+    b = Specimen(name="silk",label="Fibers",picture=listing("second"),caption="Yarn")
+    study = Comparison(name="study",group="layer",title="Layers",selected="silk",examples=[a,b])
+    # -- Act --
+    view = study.view()
+    styles = comparison_styles(study)
+    page = Publication(title="Study",body=[view],styles=[],css=styles).render()?
+    duplicate = Publication(title="Reuse",body=[view,view],styles=[]).render()
+    # -- Assert --
+    assert len(page.split('class="view-silk"'))==3
+    assert 'checked id="silk"' in page
+    assert 'checked id="lanes"' not in page
+    assert '#study:has(#silk:checked) .view-silk' in styles
+    assert '#study:has(#lanes:checked) .view-lanes' in styles
+    assert duplicate.is_err()
+    return Ok(None)

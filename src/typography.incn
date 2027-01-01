@@ -1,0 +1,71 @@
+"""Pallay typography. Pinned widths are in thousandths of an em."""
+from font_data import sans_metrics, mono_metrics, body_metrics
+
+
+def scaled_advance(text: str, size: int, widths: Dict[str,int]) -> int:
+    mut units = 0
+    for ch in text:
+        units += widths.get(ch).unwrap_or(1000)
+    return (units*size+999)//1000
+
+
+pub def measure_text(text: str, size: int, widths: Dict[str,int]) -> Result[int,str]:
+    """Strict single-line measurement for the supplied font, with kerning and ligatures off."""
+    if size<=0:
+        return Err("Positive caption size required")
+    for ch in text:
+        if ch not in widths:
+            return Err("Missing font advance for "+ch)
+    return Ok(scaled_advance(text,size,widths))
+
+
+pub def text_advance(value: str, role: str = "name", size: int = 14) -> int:
+    """Reserve one em per unsupported glyph during tentative diagram placement."""
+    if role in ["sub", "label", "tag", "legend"]:
+        return scaled_advance(value,size,mono_metrics())
+    if role=="note":
+        return scaled_advance(value,size,body_metrics())
+    return scaled_advance(value,size,sans_metrics())
+
+
+pub def supports_text(value: str) -> bool:
+    metrics = sans_metrics()
+    for ch in value:
+        if ch not in metrics and ch != "\n":
+            return false
+    return true
+
+
+pub def wrap_text(value: str, width: int, role: str = "name", size: int = 14) -> list[str]:
+    mut lines: list[str] = []
+    for paragraph in value.split("\n"):
+        mut line = ""
+        mut words: list[str] = []
+        for word in paragraph.split(" "):
+            mut piece = ""
+            for ch in word:
+                if text_advance(piece+ch,role,size) > width and piece != "":
+                    words.append(piece)
+                    piece = ""
+                piece += ch
+            if piece != "":
+                words.append(piece)
+        for word in words:
+            mut candidate = word.clone()
+            if line != "":
+                candidate = line + " " + word
+            if text_advance(candidate, role, size) > width and line != "":
+                lines.append(line)
+                line = word
+            else:
+                line = candidate
+        if line != "":
+            lines.append(line)
+    return lines
+
+
+pub def widest_line(lines: list[str], role: str = "name", size: int = 14) -> int:
+    mut width = 0
+    for line in lines:
+        width = max([width, text_advance(line, role, size)])
+    return width

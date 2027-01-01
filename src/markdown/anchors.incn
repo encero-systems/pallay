@@ -15,8 +15,8 @@ pub def valid_id(value: str) -> bool:
 
 pub def heading_id(node: DocumentNode, origin: str) -> Result[DocumentNode, str]:
     """Consume a trailing text attribute only, never an attribute inside inline code."""
-    mut result = node
-    mut tail = node.text
+    mut result = node.clone()
+    mut tail = node.text.clone()
     mut child_index = -1
     if len(node.children) > 0:
         child_index = len(node.children)-1
@@ -39,7 +39,7 @@ pub def heading_id(node: DocumentNode, origin: str) -> Result[DocumentNode, str]
     if child_index < 0:
         result.text = title
     else:
-        mut children = node.children
+        mut children = node.children.clone()
         mut child = children[child_index]
         child.text = title
         children[child_index] = child
@@ -49,7 +49,7 @@ pub def heading_id(node: DocumentNode, origin: str) -> Result[DocumentNode, str]
 
 pub def explicit_ids(node: DocumentNode, origin: str, used: list[str] = []) -> Result[list[str], str]:
     """Reserve every explicit anchor before generated headings choose suffixes."""
-    mut identifiers = used
+    mut identifiers = used.clone()
     if "id" in node.attributes:
         identifier = node.attributes["id"]
         if not valid_id(identifier):
@@ -64,7 +64,7 @@ pub def explicit_ids(node: DocumentNode, origin: str, used: list[str] = []) -> R
 
 pub def prepare_ids(node: DocumentNode, origin: str) -> Result[DocumentNode, str]:
     """Normalize heading attributes before collecting explicit anchor reservations."""
-    mut result = node
+    mut result = node.clone()
     if node.tag in ["h1","h2","h3","h4","h5","h6"] and node.url_base == DocumentUrlBase.Source:
         result = heading_id(node,origin)?
     mut children: list[DocumentNode] = []

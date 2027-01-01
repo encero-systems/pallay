@@ -28,7 +28,7 @@ def grid(seed: int, reverse: bool = false) -> Diagram:
     mut nodes: list[Component] = []
     mut edges: list[Connection] = []
     for i in range(12):
-        mut index = i
+        mut index = i.clone()
         if reverse:
             index = 11-i
         nodes.append(component("n"+str(index),"Stage "+str(index),subtitle="Seed "+str(seed)))

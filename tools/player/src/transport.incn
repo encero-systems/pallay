@@ -1,0 +1,114 @@
+"""Event routing, pointer ownership and accessible playback for a scrubbed stage."""
+from bindings import Flow, Port, array, callback, call, n, decimal, options, lit, r
+from playback import action
+from controls import find, listen
+
+
+def dispatch(label: str) -> Port:
+    return call("dispatch",[n(action(label))])
+
+
+def transitions(mut f: Flow) -> None:
+    f.begin("dispatch",["action"])
+    f.guard(r("motion"))
+    f.unpack(["stop","screen","held","reset","strike","clear"],call("motion.transition",[r("action"),r("paused"),r("playing"),r("pointer").test("!==",r("null"))]))
+    f.set_to("paused",r("stop"))
+    f.set_to("playing",r("screen"))
+    f.branch(r("held").no())
+    f.set_to("pointer",r("null"))
+    f.end()
+    f.branch(r("clear").either(r("reset")))
+    for name in ["dx","dy","grip","mx","my","tx","ty"]:
+        f.set_to(name,n(0))
+    f.end()
+    f.branch(r("reset"))
+    f.unpack(["progress","elapsed","age"],call("motion.restart",[]),false)
+    f.end()
+    f.branch(r("strike"))
+    f.set_to("age",n(0))
+    f.apply("stage.classList.add",[lit("touched")])
+    f.end()
+    f.apply("controls",[])
+    f.end()
+
+
+def gesture(mut f: Flow, default_hit: Port) -> None:
+    f.begin("press",["e"])
+    f.guard(r("pointer").eq(r("null")).both(r("handle.disabled").no()))
+    f.define("box",call("canvas.getBoundingClientRect",[]))
+    x = (r("e.clientX")-r("box.x")).over(r("box.width"))
+    y = (r("e.clientY")-r("box.y")).over(r("box.height"))
+    f.set_to("hit",call("renderer.touch",[x,y]).either(options({"id":n(-1),"s":n(0)})))
+    f.set_to("pointer",r("e.pointerId"))
+    f.set_to("anchorX",r("e.clientX"))
+    f.set_to("anchorY",r("e.clientY"))
+    f.run(dispatch("grab"))
+    f.apply("handle.setPointerCapture",[r("pointer")])
+    f.end()
+    f.begin("move",["e"])
+    f.guard(r("e.pointerId").eq(r("pointer")))
+    f.unpack(["dx","dy"],call("motion.drag",[r("e.clientX")-r("anchorX"),r("e.clientY")-r("anchorY")]),false)
+    f.apply("request",[])
+    f.end()
+    f.begin("release",["e"])
+    f.guard(r("e.pointerId").eq(r("pointer")))
+    f.run(dispatch("release"))
+    f.end()
+    f.begin("activate",["e"])
+    f.guard(r("e.detail").no().both(r("handle.disabled").no()))
+    f.set_to("hit",default_hit)
+    f.run(dispatch("activate"))
+    f.end()
+    for pair in [["pointerdown","press"],["pointermove","move"],["lostpointercapture","release"],["pointercancel","release"],["pointerup","release"],["click","activate"]]:
+        listen(f,"handle",pair[0],r(pair[1]))
+    f.begin("hover",["e"])
+    f.guard(r("e.pointerType").eq(lit("touch")).either(r("paused")).either(r("reduce.matches")).no())
+    f.set_to("tx",r("e.clientX").over(r("innerWidth"))*n(2)-n(1))
+    f.set_to("ty",r("e.clientY").over(r("innerHeight"))*n(2)-n(1))
+    f.end()
+    f.begin("leave",[])
+    f.set_to("tx",n(0))
+    f.set_to("ty",n(0))
+    f.end()
+    listen(f,"stage","pointermove",r("hover"))
+    listen(f,"stage","pointerleave",r("leave"))
+
+
+def navigate(mut f: Flow) -> None:
+    f.begin("interrupt",["e"])
+    f.guard(r("playing").both(r("e.key").eq(lit("Tab")).no()).both(call("pause.contains",[r("e.target")]).no()))
+    f.run(dispatch("interrupt"))
+    f.end()
+    for event in ["wheel","touchstart","keydown"]:
+        listen(f,"window",event,r("interrupt"))
+    f.begin("seek",[])
+    f.run(dispatch("interrupt"))
+    f.apply("scrollTo",[n(0),r("slider.valueAsNumber").over(n(1000))*call("distance",[])])
+    f.end()
+    listen(f,"slider","input",r("seek"))
+    f.begin("navigate",["e"])
+    f.apply("e.preventDefault",[])
+    f.define("forward",r("e.currentTarget.hash").eq(lit("#reveal")))
+    f.branch(call("e.currentTarget.classList.contains",[lit("play")]).either(call("e.currentTarget.classList.contains",[lit("replay")])).both(r("handle.disabled").no()))
+    f.run(dispatch("play"))
+    f.result(r("undefined"))
+    f.end()
+    f.run(dispatch("interrupt"))
+    f.set_to("focusNext",r("e.detail").no().when(r("forward").when(find(".second .primary"),find(".intro .primary")),r("null")))
+    f.apply("scrollTo",[options({"top":r("forward").when(call("distance",[]),n(0)),"behavior":r("reduce.matches").when(lit("instant"),lit("smooth"))})])
+    f.apply("request",[])
+    f.end()
+    f.each("link",call("stage.querySelectorAll",[lit(".scroll,.play,.replay,a[href='#story']")]))
+    listen(f,"link","click",r("navigate"))
+    f.end()
+
+
+pub def connect(mut f: Flow, default_hit: Port) -> None:
+    transitions(f)
+    gesture(f,default_hit)
+    navigate(f)
+    listen(f,"pause","click",callback([],dispatch("toggle")))
+    listen(f,"reduce","change",callback([],dispatch("quiet")))
+    listen(f,"window","resize",r("resize"))
+    listen(f,"window","scroll",r("request"))
+    listen(f,"document","visibilitychange",r("controls"))

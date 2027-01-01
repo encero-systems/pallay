@@ -1,0 +1,11 @@
+[project]
+name = "pallay_course"
+version = "0.1.0"
+license = "Apache-2.0"
+requires-incan = "=0.6.0-dev.17"
+
+[dependencies]
+pallay = { path = "../.." }
+
+[project.scripts]
+main = "src/main.incn"

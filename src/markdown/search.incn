@@ -124,7 +124,7 @@ pub model PreparedSearch:
     entries: list[PreparedDocument]
 
     @staticmethod
-    def prepare(plan: SearchPlan) -> Result[Self, str]:
+    pub def prepare(plan: SearchPlan) -> Result[Self, str]:
         """Validate and normalize once; retain sparse offset changes without enlarging JSON."""
         if not valid_search_plan(plan):
             return Err("Unsupported search plan")
@@ -158,7 +158,7 @@ pub model PreparedSearch:
             )
         return Ok(PreparedSearch(plan=plan, rules=rules, entries=entries))
 
-    def evaluate(self, query: str) -> SearchOutcome:
+    pub def evaluate(self, query: str) -> SearchOutcome:
         """Rank a retained corpus, preserving stable ties and original-scalar excerpts."""
         plan = self.plan
         if len(query) > plan.max_query:
@@ -205,7 +205,7 @@ pub model PreparedSearch:
             if len(pieces) > 1:
                 prefix = pieces[0]
                 offset = len(prefix)
-                mut origin = offset
+                mut origin = offset.clone()
                 for at in range(len(entry.positions)):
                     position = entry.positions[at]
                     if position > offset:
@@ -272,10 +272,10 @@ def expand(value: SearchText, mapping: Dict[str, str], classes: Dict[str, int], 
             mut at = len(characters) - 1
             if reorder and order > 0:
                 while at > 0:
-                    previous = characters[at - 1]
+                    previous = characters[at - 1].clone()
                     if classes.get(previous).unwrap_or(0) <= order:
                         break
-                    prior_origin = origins[at - 1]
+                    prior_origin = origins[at - 1].clone()
                     characters[at - 1] = part
                     origins[at - 1] = origins[at]
                     characters[at] = previous

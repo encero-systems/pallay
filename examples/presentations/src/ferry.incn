@@ -1,0 +1,93 @@
+"""One fictional departure. Only the booking check's prerequisite changes."""
+from pub::pallay import sans_metrics
+from pub::pallay.weave.motion.score import Scene, linear
+from pub::pallay.presentations.timeline import Timeline, Track, Moment
+from pub::pallay.document.tree import element, DocumentNode
+from pub::pallay.document.illustration import start, band, drawing, disc
+from pub::pallay.presentations.player import preview, words, View
+
+const RATE: int = 20
+
+pub def crossing(parallel: bool, delay: int) -> Result[Timeline,str]:
+    if delay<0 or delay>5 or (not parallel and delay!=0):
+        return Err("Unsupported inspection delay")
+    mut plan = Scene()
+    plan.cue("open",0)
+    plan.cue("eight",8*RATE)
+    plan.cue("fourteen",14*RATE)
+    plan.after("inspected","open",(8+delay)*RATE)
+    plan.after("loaded","inspected",6*RATE)
+    mut start = "loaded"
+    if parallel:
+        start = "inspected"
+    plan.after("checked",start,6*RATE)
+    plan.after("ready","checked",0)
+    plan.cue("gate",18*RATE)
+    plan.cue("depart",20*RATE)
+    rows = [
+        Track(channel="inspect",title="Inspect the ramp",begins="open",ends="inspected"),
+        Track(channel="load",title="Load vehicles",begins="inspected",ends="loaded"),
+        Track(channel="papers",title="Check bookings",begins=start,ends="checked"),
+    ]
+    times = plan.resolve()?
+    for row in rows:
+        duration = times.start_of(row.ends)-times.start_of(row.begins)
+        plan.at(row.begins,linear(row.channel,0,duration*100//RATE,duration))
+    mut beats = [Moment(cue="open",words="The crew checks the ramp before the first vehicle can board.")]
+    if parallel:
+        beats.append(Moment(cue="inspected",words="Two crews start together. The booking list is already available."))
+        if delay<4:
+            beats.append(Moment(cue="ready",words="Both crews finish early. The ramp can close."))
+        if delay<=4:
+            beats.append(Moment(cue="gate",words="Both jobs are complete by the cutoff. The ferry can leave on time."))
+        else:
+            beats.append(Moment(cue="gate",words="Both crews still need one minute. The ferry misses the cutoff."))
+            beats.append(Moment(cue="ready",words="Ready one minute late. The ramp needed to start closing at 06:18."))
+    else:
+        beats.append(Moment(cue="inspected",words="Loading begins. The booking team waits for the last vehicle."))
+        beats.append(Moment(cue="loaded",words="The booking check starts. Six minutes of work must fit into four."))
+        beats.append(Moment(cue="gate",words="Only 4 of 6 minutes of paperwork are done. The ramp must start closing now."))
+        beats.append(Moment(cue="ready",words="The crew finishes at departure time. The ramp needed to start closing two minutes earlier."))
+    return Ok(Timeline(score=plan.resolve()?,rows=rows,moments=beats,frames_per_minute=RATE,deadline="gate",completion="ready"))
+
+
+def heading() -> DocumentNode:
+    navy = "#17394d"
+    sea = "#087668"
+    vessel = drawing("North Quay ferry",210,125,[
+        disc(151,46,38,"#ffdd9e"),
+        band(62,23,14,39,navy),band(62,23,14,9,"#d05229"),
+        band(36,52,124,27,navy,4),band(93,34,49,21,navy,4),
+        band(99,40,16,8,"#fffefa"),band(120,40,16,8,"#fffefa"),
+        band(42,59,110,8,"#fffefa"),
+        start(17,74).to(191,74).to(167,96).to(39,96).fill(sea),
+        disc(147,84,3,"#fffefa"),disc(161,84,3,"#fffefa"),
+        start(15,102).bend(39,93,61,102).bend(84,111,107,102).bend(130,93,153,102).bend(176,111,198,102).stroke(navy,3.0),
+        start(52,114).bend(74,123,97,114).bend(120,105,143,114).stroke(sea,3.0)])
+    return element("header",{},[element("div",{},[
+        words("p","eyebrow","NORTH QUAY    /    THE 6:20 FERRY"),
+        words("h1","","Ready at 6:20. Still late?"),
+        words("p","deck","The ferry leaves at 06:20. Allow two minutes to close the ramp.")]),vessel])
+
+
+def scenario(run: Timeline, label: str) -> View:
+    margin = run.score.start_of(run.deadline)//run.frames_per_minute-run.ready()
+    mut result = "Just in time"
+    if margin>0:
+        result = str(margin)+" min to spare"
+    if margin<0:
+        result = str(-margin)+" min late"
+    return View(name=label,schedule=run,result=result)
+
+
+pub def edition(run: Timeline, frame: int, fonts: str="") -> Result[str,str]:
+    return preview("The 6:20 Ferry",heading(),[scenario(run,"Schedule")],360,[],sans_metrics(),frame,fonts)
+
+
+pub def interactive(fonts: str="") -> Result[str,str]:
+    return preview("The 6:20 Ferry",heading(),[
+        scenario(crossing(false,0)?,"One job at a time"),
+        scenario(crossing(true,0)?,"Check while loading"),
+        scenario(crossing(true,4)?,"4 min delay"),
+        scenario(crossing(true,5)?,"5 min delay")],
+        360,["open","eight","fourteen","gate","depart"],sans_metrics(),fonts=fonts)

@@ -1,0 +1,15 @@
+"""Project a single-choice study without relying on child positions."""
+from document.comparison import Comparison
+from weave.switches import token
+
+
+pub def comparison_styles(study: Comparison) -> str:
+    assert token(study.name)
+    scope = "#"+study.name
+    mut styles: list[str] = []
+    for item in study.examples:
+        assert token(item.name)
+        target = " .view-"+item.name
+        styles.append(scope+target+"{display:none}")
+        styles.append(scope+":has(#"+item.name+":checked)"+target+"{display:block}")
+    return "".join(styles)

@@ -1,5 +1,9 @@
 """Pallay public library surface."""
 
+pub from typography import measure_text, text_advance, supports_text, wrap_text, widest_line
+pub from font_styles import font_css
+pub from font_data import sans_metrics, mono_metrics, body_metrics
+
 pub from catalog.records import CatalogSort, CatalogPlatform, CatalogLicenseKind, CatalogLicense, CatalogEntry, CatalogPlan, CatalogState, CatalogStatus, CatalogResult, default_catalog_state, unavailable_catalog_result
 pub from catalog.evaluator import PreparedCatalog, validate_catalog_plan
 pub from catalog.text import catalog_license_identifiers, parse_catalog_page
@@ -194,6 +198,7 @@ pub from weave.contracts import (
     concat, lookup, text_node, group, button, local_contract, experience,
 )
 pub from weave.compiler import validate, initial_state, reduce, evaluate
+pub from weave.generative import PanelComponent, PanelBlock, PanelProgram, PanelLibrary
 pub from weave.activity import validate_activities, validate_activity_context, observe_activity, activity_stage_name
 pub from weave.component_activity import ComponentKind, ComponentOutcome, ComponentActivity, ComponentObservation, validate_component_activity, observe_component, component_observation_json
 pub from markdown.search_activity import SearchActivity, SearchActivityContent, validate_search_activity, observe_search_completion, observe_search_selection

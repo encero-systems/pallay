@@ -1,0 +1,121 @@
+"""Bounded integer expressions for procedural vector drawings. One register per shared value."""
+pub model Distance:
+    pub milli: int
+
+pub model Angle:
+    pub milli: int
+
+pub model Duration:
+    pub millis: int
+
+    pub def ticks(self, step: int) -> int:
+        assert step>0 and self.millis%step==0
+        return self.millis//step
+
+pub model Percent:
+    pub value: int
+
+pub def px(n: int) -> Distance:
+    return Distance(milli=n*1000)
+
+pub def degrees(n: int) -> Angle:
+    return Angle(milli=n*1000)
+
+pub def ms(n: int) -> Duration:
+    assert n>=0
+    return Duration(millis=n)
+
+pub def percent(n: int) -> Percent:
+    return Percent(value=n)
+
+
+pub model Field:
+    pub code: str
+
+    pub def plus(self, b: Field) -> Field:
+        return Field(code=self.code+" "+b.code+" +")
+
+    pub def minus(self, b: Field) -> Field:
+        return Field(code=self.code+" "+b.code+" -")
+
+    pub def times(self, b: Field) -> Field:
+        return Field(code=self.code+" "+b.code+" *")
+
+    pub def over(self, b: Field) -> Field:
+        return Field(code=self.code+" "+b.code+" /")
+
+    pub def shift(self, n: int) -> Field:
+        return Field(code=self.code+f" {n} +")
+
+    pub def scale(self, n: int, denominator: int = 1) -> Field:
+        assert denominator>0
+        if denominator==1:
+            return Field(code=self.code+f" {n} *")
+        return Field(code=self.code+f" {n} * {denominator} /")
+
+    pub def wrap(self, n: int) -> Field:
+        assert n>0
+        return Field(code=self.code+f" {n} %")
+
+    pub def wave(self) -> Field:
+        """A rational cosine with 200 phase units per turn and radius 10000."""
+        return Field(code=self.code+" w")
+
+    pub def maximum(self, b: Field) -> Field:
+        return Field(code=self.code+" "+b.code+" >")
+
+    pub def minimum(self, b: Field) -> Field:
+        return Field(code=self.code+" "+b.code+" <")
+
+    pub def equals(self, n: int) -> Field:
+        return Field(code=self.code+f" {n} =")
+
+
+pub def number(n: int) -> Field:
+    return Field(code=str(n))
+
+
+pub model Point:
+    pub x: Field
+    pub y: Field
+
+
+pub model Plot:
+    pub name: str
+    pub kind: str
+    pub values: list[int]
+    pub links: list[int] = []
+
+
+pub model Drawing:
+    """An acyclic program with a bounded output for each named SVG group."""
+    pub inputs: list[str] = []
+    pub rows: list[str] = []
+    pub plots: list[Plot] = []
+
+    pub def read(self, key: str) -> Field:
+        assert key in self.inputs, "Unknown drawing input"
+        return Field(code="$"+key)
+
+    pub def keep(mut self, value: Field) -> Field:
+        index = len(self.rows)
+        self.rows.append(value.code)
+        return Field(code="r"+str(index))
+
+    pub def plot(mut self, name: str, kind: str, values: list[Field], links: list[int] = []) -> None:
+        mut refs: list[int] = []
+        for term in values:
+            refs.append(len(self.rows))
+            self.rows.append(term.code)
+        self.plots.append(Plot(name=name,kind=kind,values=refs,links=links))
+
+    pub def trail(mut self, name: str, strength: Field, points: list[Point]) -> None:
+        assert 2<=len(points) and len(points)<=64
+        mut values = [strength]
+        for point in points:
+            values.append(point.x)
+            values.append(point.y)
+        self.plot(name,"trail",values)
+
+    pub def orient(mut self, name: str, point: Point, size: Field, tangent: Point) -> None:
+        self.plot(name,"tangent",[point.x,point.y,size,tangent.x,tangent.y])

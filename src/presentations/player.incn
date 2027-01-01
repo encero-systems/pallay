@@ -1,0 +1,150 @@
+"""An offline, single-figure preview. Native radio groups provide discrete seeking."""
+from document.tree import DocumentNode, element, content
+from presentations.chart import chart, animation, minutes
+from presentations.timeline import Timeline
+from targets.publication_web import Publication
+
+pub model View:
+    pub name: str
+    pub schedule: Timeline
+    pub result: str
+
+pub def words(tag: str, style: str, label: str) -> DocumentNode:
+    return element(tag,{"class":style},[content(label)])
+
+def pick(group: str, id: str, label: str, selected: bool) -> DocumentNode:
+    mut attrs = {"type":"radio","name":group,"id":id}
+    if selected:
+        attrs["checked"] = "checked"
+    return element("label",{"class":"pick "+id},[element("input",attrs,[]),words("span","",label)])
+
+def figure(view: View, index: int, frame: int, origin: int, widths: Dict[str,int]) -> Result[DocumentNode,str]:
+    run = view.schedule
+    live = frame==-1
+    pose = run.at_frame(max([0,frame]))?
+    art = chart(run,pose,origin,live,widths)?
+    mut items: list[DocumentNode] = []
+    mut spoken = ""
+    for i in range(len(run.moments)):
+        beat = run.moments[i]
+        if pose.reached(beat.cue):
+            spoken = beat.words
+        if live:
+            items.append(words("p","speech say"+str(i),beat.words))
+    if not live:
+        items.append(words("p","still",spoken))
+    mut stamp = "Ready at "+minutes(origin,run.ready())
+    if not live:
+        stamp = "Frame "+str(frame)+"  /  "+minutes(origin,frame//run.frames_per_minute)
+    mut tone = "result"
+    if run.on_time():
+        tone += " good"
+    panel = element("div",{"class":"readout"},[
+        element("div",{"class":tone},[words("b","",stamp),words("span","",view.result)]),
+        element("div",{"class":"narration"},items)])
+    return Ok(element("section",{"class":"scene s"+str(index),"aria-label":view.name},[
+        element("div",{"class":"plot"},[art]),panel]))
+
+
+pub def preview(title: str, heading: DocumentNode, views: list[View], origin: int, stops: list[str], widths: Dict[str,int], frame: int=-1, fonts: str="") -> Result[str,str]:
+    """Emit the interactive figure, or one motion-free frame when selected explicitly."""
+    live = frame==-1
+    if len(views)==0 or frame < -1 or (not live and len(views)!=1):
+        return Err("Select one schedule for a still")
+    mut body = [heading]
+    mut scenes: list[DocumentNode] = []
+    mut variants: list[DocumentNode] = []
+    mut css = fonts+theme()
+    for i in range(len(views)):
+        view = views[i]
+        view.schedule.validate()?
+        scenes.append(figure(view,i,frame,origin,widths)?)
+        if live:
+            id = "case"+str(i)
+            variants.append(pick("scenario",id,view.name,i==0))
+            selector = "main:has(#"+id+":checked) .s"+str(i)
+            css += selector+"{visibility:visible}"+animation(view.schedule,i,widths)?
+    if live:
+        if views[0].schedule.deadline not in stops:
+            return Err("Missing inspection cues")
+        body.append(element("div",{"class":"choices","role":"group","aria-label":"Schedule"},variants))
+        css += controls()
+    body.append(element("div",{"class":"panels"},scenes))
+    if live:
+        mut transport = [pick("cue","play","▶  Play from start",false)]
+        for i in range(len(stops)):
+            id = "cue"+str(i)
+            for view in views:
+                sample = view.schedule.at_cue(stops[i])?
+                if view.schedule.frames_per_minute!=views[0].schedule.frames_per_minute or sample.frame!=views[0].schedule.score.start_of(stops[i]):
+                    return Err("Expected shared seek times for "+stops[i])
+            run = views[0].schedule
+            point = run.score.start_of(stops[i])
+            transport.append(pick("cue",id,minutes(origin,point//run.frames_per_minute),stops[i]==run.deadline))
+            css += "main:has(#"+id+":checked){--seek:"+str(point*50)+"ms}"
+        transport.append(element("label",{"class":"hold"},[
+            element("input",{"id":"freeze","type":"checkbox"},[]),words("span","pause","Pause"),words("span","resume","Resume")]))
+        body.append(element("div",{"class":"transport","role":"group","aria-label":"Inspect the schedule"},transport))
+        body.append(words("p","hint","Choose a time to pause there. To replay, select a time, then Play from start. If paused, select Resume."))
+    return Publication(title=title,body=[element("main",{},body)],styles=[],css=css).render()
+
+
+def theme() -> str:
+    return """
+*{box-sizing:border-box}
+body{margin:0;background:#e6eeef;color:#143346;font:18px/1.35 "Pallay Sans",sans-serif;min-height:100vh;display:grid;place-items:center}
+main{width:min(1120px,96vw);padding:clamp(16px,4vw,48px);background:#fffefa;border-radius:20px;box-shadow:0 12px 50px #173a4a10;--seek:0ms}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header svg{width:21%;flex:none}
+h1,p{margin:0}
+h1{font-size:clamp(30px,4.6vw,58px);letter-spacing:-.04em;line-height:1.04;font-weight:600;margin:12px 0}
+.eyebrow,.hint{font:13px "Pallay Mono",monospace;color:#36665f}
+.eyebrow{letter-spacing:.1em}
+.deck{color:#415e6c;font-size:clamp(17px,2vw,22px)}
+.plot{overflow:auto;margin:18px 0 12px}
+.plot svg{display:block;width:100%;min-width:665px}
+svg text{font-family:"Pallay Sans",sans-serif;font-weight:600;font-kerning:none;font-variant-ligatures:none}
+.readout{display:flex;gap:20px;align-items:center;background:#eff4f4;border-radius:12px;padding:18px 22px}
+.result{display:grid;min-width:185px;color:#ac3514}
+.result b{font-size:22px}
+.good{color:#00685e}
+.narration{display:grid;font-size:clamp(18px,2vw,22px);max-width:660px}
+.narration p{grid-area:1/1}
+@media(max-width:680px){main{width:100vw;border-radius:0}.readout{display:grid;gap:10px}.result{display:flex;gap:12px;align-items:center}.hint{font-size:12px}.eyebrow{letter-spacing:0}header svg{display:none}}
+"""
+
+
+def controls() -> str:
+    return """
+.panels{display:grid}.scene{visibility:hidden;grid-area:1/1;min-width:0}.hold{display:none}
+.scene .narration{overflow:hidden}.scene .speech{opacity:0}
+.choices,.transport{display:flex;gap:6px;flex-wrap:wrap;margin-top:24px;align-items:center}
+.pick,.hold{position:relative;cursor:pointer}
+.pick span,.hold span{display:block;padding:11px 16px;border:1px solid #cad7db;border-radius:8px;font-size:17px;font-weight:600}
+.pick input,.hold input{position:absolute;opacity:0;width:1px;height:1px}
+label:focus-within span{outline:3px solid #00837e;outline-offset:3px}
+label:hover span{background:#edf5f5}
+input:checked+span{background:#16394e;color:white;border-color:#16394e}
+.transport .play{margin-right:12px}
+.transport .play span{background:#006b60;color:white;border-color:#006b60}
+main:has(#play:checked) .hold{display:block}
+main:has(#play:checked) .play span{background:#e5efec;color:#075c56}
+.hint{margin-top:14px;color:#46616d}
+.bar{transform-box:fill-box;transform-origin:left center}
+.hold .resume,.hold input:checked+.pause{display:none}.hold input:checked~.resume{display:block}
+@keyframes grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes travel{from{transform:translateX(0)}to{transform:translateX(var(--distance))}}
+@keyframes speak{from{opacity:1}to{opacity:0}}
+@keyframes finish{to{opacity:1}}
+@keyframes seekBar{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes seekLine{from{transform:translateX(0)}to{transform:translateX(var(--distance))}}
+@keyframes seekWords{from{opacity:1}to{opacity:0}}
+@keyframes seekEnd{to{opacity:1}}
+main:not(:has(#play:checked)) .bar{animation-name:seekBar!important}
+main:not(:has(#play:checked)) .cursor{animation-name:seekLine!important}
+main:not(:has(#play:checked)) .speech{animation-name:seekWords!important}
+main:not(:has(#play:checked)) .speech:last-child{animation-name:seekEnd!important}
+main:not(:has(#play:checked)) .scene *,main:has(#freeze:checked) .scene *{animation-play-state:paused!important}
+@media(prefers-reduced-motion:reduce){.play{display:none}}
+@media print{body{display:block;background:white}main{box-shadow:none;width:100%}.choices,.transport,.hint,.speech{display:none}.scene{break-inside:avoid}.scene *{animation:none!important}.cursor{display:none}}
+"""

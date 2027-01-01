@@ -1,8 +1,7 @@
 """SVG lowering of prepared geometry. This module does not place content."""
-from pub::pallay import DocumentNode, content, element, render_tree
+from pub::pallay import DocumentNode, content, element, render_tree, text_advance, font_css
 from geometry import Bounds, Box, Layout, Point, Route
 from profiles import profile, legend_routes, legend_caption
-from typography import advance, font_css
 from records import larger, smaller
 
 
@@ -51,7 +50,7 @@ def segment(a: Point, b: Point) -> str:
 def path(points: list[Point]) -> str:
     first = points[0]
     mut d = "M "+str(first.x)+" "+str(first.y)
-    mut previous = first
+    mut previous = first.clone()
     for i in range(1,len(points)-1):
         a = points[i-1]
         corner = points[i]
@@ -126,13 +125,13 @@ def node_svg(box: Box, family: str) -> str:
 
 
 pub def svg(layout: Layout) -> str:
-    diagram = layout.diagram
-    skin = profile(diagram.theme)
-    prefix = identifier(diagram.title+"-"+diagram.theme)
+    skin = profile(layout.diagram.theme)
+    diagram_key = layout.diagram.title+"-"+layout.diagram.theme
+    prefix = identifier(diagram_key)
     palette = "--paper:"+skin.paper+";--ink:"+skin.ink+";--muted:"+skin.muted+";--rule:"+skin.rule+";--surface:"+skin.surface+";--accent:"+skin.accent+";--tint:"+skin.tint
-    mut out = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+str(layout.width)+' '+str(layout.height)+'" role="img" aria-labelledby="'+prefix+'-title '+prefix+'-description" data-family="'+escape(diagram.family)+'" data-layout-version="editorial-1" style="'+palette+'">'
-    out += '<title id="'+prefix+'-title">'+escape(diagram.title)+'</title><desc id="'+prefix+'-description">'+escape(diagram.description)+'</desc>'
-    out += '<style>'+font_css()+'text{fill:var(--ink);font-kerning:none;font-variant-ligatures:none;font-feature-settings:"kern" 0,"liga" 0}.name{font:600 14px "Pallay Sans",sans-serif}.sub,.label,.tag,.legend{font:11px "Pallay Mono",monospace;fill:var(--muted)}.tag{font-size:10px}.note{font:14px "Pallay Sans",sans-serif;fill:var(--muted)}.accent-label{fill:var(--accent)}.external>rect:first-of-type{stroke-dasharray:4 3}</style>'
+    mut out = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+str(layout.width)+' '+str(layout.height)+'" role="img" aria-labelledby="'+prefix+'-title '+prefix+'-description" data-family="'+escape(layout.diagram.family)+'" data-layout-version="editorial-1" style="'+palette+'">'
+    out += '<title id="'+prefix+'-title">'+escape(layout.diagram.title)+'</title><desc id="'+prefix+'-description">'+escape(layout.diagram.description)+'</desc>'
+    out += '<style>'+font_notices()+font_css()+'text{fill:var(--ink);font-kerning:none;font-variant-ligatures:none;font-feature-settings:"kern" 0,"liga" 0}.name{font:600 14px "Pallay Sans",sans-serif}.sub,.label,.tag,.legend{font:11px "Pallay Mono",monospace;fill:var(--muted)}.tag{font-size:10px}.note{font:14px "Pallay Sans",sans-serif;fill:var(--muted)}.accent-label{fill:var(--accent)}.external>rect:first-of-type{stroke-dasharray:4 3}</style>'
     out += '<defs><pattern id="'+prefix+'-dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".65" fill="var(--rule)" opacity=".2"/></pattern>'
     for id in ["data","accent","event"]:
         mut color = "var(--muted)"
@@ -145,15 +144,18 @@ pub def svg(layout: Layout) -> str:
             out += '<path d="M 0 0 L 8 3.5 L 0 7 Z" fill="'+color+'"/>'
         out += '</marker>'
     out += '</defs>'+rect(0,0,layout.width,layout.height,"var(--paper)","none",0)
-    out += rect(0,0,layout.width,layout.height,"url(#"+prefix+"-dots)","none",0)
+    dots = "url(#"+prefix+"-dots)"
+    out += rect(0,0,layout.width,layout.height,dots,"none",0)
     for group in layout.groups:
-        b = group.bounds
+        b = group.bounds.clone()
+        tag_title = group.title.upper()
         out += '<g data-group-id="'+escape(group.id)+'">'+rect(b.x,b.y,b.w,b.h,"var(--surface)","var(--rule)",10)
-        out += text(group.header.x+8,group.header.y+14,group.title.upper(),"tag")+'</g>'
-    if diagram.family == "sequence":
+        out += text(group.header.x+8,group.header.y+14,tag_title,"tag")+'</g>'
+    if layout.diagram.family == "sequence":
         for box in layout.boxes:
             center = box.x+box.w//2
-            out += '<g data-lifeline="'+escape(box.node.id)+'">'+line("M "+str(center)+" "+str(box.y+box.h)+" V "+str(layout.bottom-12),"var(--rule)","",true)+'</g>'
+            stroke_path = "M "+str(center)+" "+str(box.y+box.h)+" V "+str(layout.bottom-12)
+            out += '<g data-lifeline="'+escape(box.node.id)+'">'+line(stroke_path,"var(--rule)","",true)+'</g>'
         for activation in layout.activations:
             out += '<g data-activation="'+escape(activation.actor)+'">'+rect(activation.x-4,activation.y,8,activation.h,"var(--surface)","var(--muted)",0)+'</g>'
     for route in layout.routes:
@@ -167,36 +169,47 @@ pub def svg(layout: Layout) -> str:
         mut route_kind = "forward"
         if route.feedback:
             route_kind = "return"
-        if diagram.family == "sequence":
+        if layout.diagram.family == "sequence":
             route_kind = "message"
-        out += '<g data-edge-source="'+escape(route.source)+'" data-edge-target="'+escape(route.target)+'" data-route="'+route_kind+'" data-relation="'+escape(route.kind)+'" data-message-id="'+escape(route.id)+'"><title>'+escape(route.source+" → "+route.target+" · "+route.label)+'</title>'
+        mut identity = ' data-message-id="'+escape(route.id)+'"'
+        if layout.diagram.family == "architecture" and route.id != "":
+            identity = ' data-edge-id="'+escape(route.id)+'"'
+        description = route.source+" → "+route.target+" · "+route.label
+        out += '<g data-edge-source="'+escape(route.source)+'" data-edge-target="'+escape(route.target)+'" data-route="'+route_kind+'" data-relation="'+escape(route.kind)+'"'+identity+'><title>'+escape(description)+'</title>'
         d = path(route.points)
         out += line(d,"var(--paper)","",false,"6")
         out += line(d,color,marker,route.dashed)+'</g>'
     for route in layout.routes:
         if route.label != "":
-            b = route.label_bounds
-            out += '<g data-edge-label="'+escape(route.source+"->"+route.target)+'">'+rect(b.x,b.y,b.w,b.h,"var(--paper)","none",2)
+            b = route.label_bounds.clone()
+            mut identity = ""
+            if layout.diagram.family == "architecture" and route.id != "":
+                identity = ' data-edge-id="'+escape(route.id)+'"'
+            endpoints = route.source+"->"+route.target
+            out += '<g'+identity+' data-edge-label="'+escape(endpoints)+'">'+rect(b.x,b.y,b.w,b.h,"var(--paper)","none",2)
             mut role = "label"
             if route.emphasis:
                 role += " accent-label"
             for i in range(len(route.labels)):
-                out += text(b.x+8,b.y+14+i*15,route.labels[i],role)
+                label_text = route.labels[i]
+                out += text(b.x+8,b.y+14+i*15,label_text,role)
             out += '</g>'
     for box in layout.boxes:
-        out += node_svg(box,diagram.family)
+        out += node_svg(box,layout.diagram.family)
     for note in layout.annotations:
         out += '<g data-note-for="'+escape(note.target)+'">'
         for i in range(len(note.lines)):
-            out += text(note.bounds.x,note.bounds.y+14+i*20,note.lines[i],"note")
+            note_text = note.lines[i]
+            out += text(note.bounds.x,note.bounds.y+14+i*20,note_text,"note")
         out += '</g>'
     if len(layout.routes) > 0:
-        out += line("M 48 "+str(layout.legend_y-24)+" H "+str(layout.width-48),"var(--rule)")
+        legend_rule = "M 48 "+str(layout.legend_y-24)+" H "+str(layout.width-48)
+        out += line(legend_rule,"var(--rule)")
         mut x = 48
-        mut y = layout.legend_y
+        mut y: Owned[int] = layout.legend_y
         for route in legend_routes(layout.routes):
             caption = legend_caption(route)
-            width = advance(caption,"legend",11)+72
+            width = text_advance(caption,"legend",11)+72
             if x > 48 and x+width > layout.width-48:
                 x = 48
                 y += 32
@@ -207,7 +220,200 @@ pub def svg(layout: Layout) -> str:
                 marker = prefix+"-accent"
             if route.open_head:
                 marker = prefix+"-event"
-            out += line("M "+str(x)+" "+str(y-4)+" H "+str(x+36),color,marker,route.dashed)
+            swatch = "M "+str(x)+" "+str(y-4)+" H "+str(x+36)
+            out += line(swatch,color,marker,route.dashed)
             out += text(x+48,y,caption,"legend")
             x += width
     return out+'</svg>'
+
+
+def font_notices() -> str:
+    """Keep both upstream font licenses in offline exports. See assets/fonts/."""
+    notices = """Copyright 2010-2024 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'. All Rights Reserved. Source is a trademark of Adobe in the United States and/or other countries.
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+
+This license is copied below, and is also available with a FAQ at: http://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, """+"""
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+© 2023 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'. All Rights Reserved. Source is a trademark of Adobe in the United States and/or other countries.
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+
+This license is copied below, and is also available with a FAQ at: http://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded,
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+"""
+    return "/*"+escape(notices)+"*/"

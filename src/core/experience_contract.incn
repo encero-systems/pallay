@@ -764,7 +764,7 @@ pub def run_incident_assignment_conflict() -> ScenarioRun:
         ExecutionPlacement.Server,
         4,
     )
-    mut trace = first.trace
+    mut trace = first.trace.clone()
     for event in second.trace:
         trace.append(event)
     return ScenarioRun(

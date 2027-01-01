@@ -1,0 +1,57 @@
+"""Article building blocks. Inline text and code stay literal until document lowering."""
+from document.tree import DocumentNode, element, content
+
+
+pub def prose(parts: list[DocumentNode]) -> DocumentNode:
+    return element("p",{},parts)
+
+
+pub def code(words: str) -> DocumentNode:
+    return element("code",{},[content(words)])
+
+
+pub def listing(source: str) -> DocumentNode:
+    return element("pre",{},[code(source)])
+
+
+pub def subhead(words: str, anchor: str="") -> DocumentNode:
+    if anchor=="":
+        return element("h3",{},[content(words)])
+    return element("h3",{"id":anchor},[content(words)])
+
+
+pub def links(items: list[DocumentNode]) -> DocumentNode:
+    return element("div",{"class":"links"},items)
+
+
+pub def summary_card(label: str, description: str, destination: str) -> DocumentNode:
+    return element("a",{"class":"entry","href":destination},[
+        element("b",{},[content(label)]),element("span",{},[content(description)]),
+    ])
+
+
+pub def numbered(items: list[str]) -> DocumentNode:
+    return element("ol",{},[element("li",{},[content(item)]) for item in items])
+
+
+pub model Definition:
+    pub term: DocumentNode
+    pub meaning: list[DocumentNode]
+    pub anchor: str = ""
+
+    pub def label(self) -> DocumentNode:
+        if self.anchor=="":
+            return element("dt",{},[self.term])
+        return element("dt",{"id":self.anchor},[self.term])
+
+
+pub def define(term: str, meaning: str) -> Definition:
+    return Definition(term=content(term),meaning=[content(meaning)])
+
+
+pub def definitions(items: list[Definition]) -> DocumentNode:
+    mut entries: list[DocumentNode] = []
+    for item in items:
+        entries.append(item.label())
+        entries.append(element("dd",{},item.meaning))
+    return element("dl",{},entries)

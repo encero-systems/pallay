@@ -32,7 +32,7 @@ pub def relative_path(parent: str, target: str) -> Result[str, str]:
 def checked_path(root: str, relative: str) -> Result[Path, str]:
     if relative.startswith("/") or ".." in relative.split("/") or relative.contains("\\"):
         return Err("Expected a relative input path: "+relative)
-    mut current = root
+    mut current = root.clone()
     for part in relative.split("/"):
         current += "/"+part
         if Path(current).is_symlink():
@@ -57,13 +57,13 @@ model PageLink:
 
 
 def resolve(node: DocumentNode, source: str, owner: DocsSource, links: list[PageLink], config: DocsConfig) -> Tuple[DocumentNode, list[str], list[DocsAsset]]:
-    mut result = node
+    mut result = node.clone()
     mut diagnostics: list[str] = []
     mut assets: list[DocsAsset] = []
     for attribute in ["href","src"]:
         if attribute not in node.attributes:
             continue
-        value = node.attributes[attribute]
+        value = node.attributes[attribute].clone()
         if value == "" or value.contains(":") or value.startswith("//"):
             continue
         parts = value.split("#")
@@ -71,9 +71,9 @@ def resolve(node: DocumentNode, source: str, owner: DocsSource, links: list[Page
             if len(parts) > 1:
                 diagnostics.append(source+": anchors are not declared for generated resource "+value)
             continue
-        mut target = source
+        mut target = source.clone()
         if parts[0] != "":
-            mut relative_source = source
+            mut relative_source = source.clone()
             # Markdown links use the source file location; existing directory
             # URLs use the rendered chapter directory (as authored for MkDocs).
             rendered_image = attribute == "src" and node.url_base == DocumentUrlBase.RenderedDirectory
@@ -223,7 +223,7 @@ pub def load_docs(config: DocsConfig, snippets: Dict[str, str] = {}, fences: lis
             return Err("External documentation references require an explicit HTTPS base")
         paths.append(key)
         routes.append(source.route)
-        mut root = source.root
+        mut root = source.root.clone()
         if root == "":
             root = config.root
         path = checked_path(root,source.path)?
@@ -247,7 +247,7 @@ pub def load_docs(config: DocsConfig, snippets: Dict[str, str] = {}, fences: lis
     mut asset_paths = [asset.route for asset in assets]
     for page in pages:
         changed, nested, images = resolve(page.document.root,page.source.path,page.source,links,config)
-        mut document = page.document
+        mut document = page.document.clone()
         document.root = changed
         resolved.append(DocsPage(source=page.source,document=document,digest=page.digest))
         diagnostics.extend(nested)
@@ -351,7 +351,7 @@ pub def publish_docs(site: DocsSite, directory: str, identity: BuildIdentity, fi
     mut inputs: list[str] = []
     mut input_digests: Dict[str, str] = {}
     for page in site.pages:
-        mut root = page.source.root
+        mut root = page.source.root.clone()
         if root == "":
             root = site.config.root
         input_path = root+"/"+page.source.path

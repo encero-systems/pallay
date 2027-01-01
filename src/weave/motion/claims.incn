@@ -1,0 +1,27 @@
+"""One source claim can support several uses in the same production."""
+
+pub model Claim:
+    pub key: str
+    pub evidence: str
+    pub wording: str
+    pub uses: list[str]
+    pub expected: str
+    pub observed: str
+    pub creative: bool = false
+    pub premise: bool = false
+
+    pub def status(self) -> str:
+        if self.premise:
+            return "design premise"
+        if self.evidence == "" or self.observed == "":
+            return "missing evidence"
+        if self.expected == self.observed:
+            return "retain"
+        if self.creative:
+            return "omit reaction"
+        return "contradiction"
+
+    pub def report(self) -> str:
+        if self.premise:
+            return f"{self.key} | {self.status()} | {self.wording} | {self.evidence}"
+        return f"{self.key} | {self.status()} | {self.wording} | {self.evidence} | expected {self.expected}, observed {self.observed}"

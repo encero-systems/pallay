@@ -1,0 +1,52 @@
+"""Semantic, escaped building blocks for an illustrated article."""
+from document.tree import DocumentNode, element, content
+
+
+pub def section(name: str, parts: list[DocumentNode], style: str="") -> DocumentNode:
+    return element("section",{"id":name,"class":style},parts)
+
+
+pub def stack(style: str, parts: list[DocumentNode]) -> DocumentNode:
+    return element("div",{"class":style},parts)
+
+
+pub def eyebrow(words: str) -> DocumentNode:
+    return element("small",{},[content(words)])
+
+
+pub def heading(words: str, accent: str="") -> DocumentNode:
+    mut parts = [content(words)]
+    if accent!="":
+        parts.append(element("em",{},[content(accent)]))
+    return element("h2",{},parts)
+
+
+pub def paragraph(words: str, style: str="") -> DocumentNode:
+    return element("p",{"class":style},[content(words)])
+
+
+pub def prompt(words: str, control: str) -> DocumentNode:
+    return element("p",{"class":"task"},[content(words),element("strong",{},[content(control)]),content(".")])
+
+
+pub def code_block(source: str) -> DocumentNode:
+    return element("pre",{},[content(source)])
+
+
+pub def link(words: str, url: str, style: str="text") -> DocumentNode:
+    return element("a",{"class":style,"href":url},[content(words)])
+
+
+pub def download(words: str, path: str, style: str="text") -> DocumentNode:
+    return element("a",{"class":style,"href":path,"download":""},[content(words)])
+
+
+pub def disclosure(title: str, parts: list[DocumentNode], style: str="extract") -> DocumentNode:
+    mut body = [element("summary",{},[content(title)])]
+    for part in parts:
+        body.append(part)
+    return element("details",{"class":style},body)
+
+
+pub def live(parts: list[DocumentNode], style: str) -> DocumentNode:
+    return element("div",{"class":style,"aria-live":"polite"},parts)

@@ -146,10 +146,10 @@ The package scaffold is Incan-native. Use the local `incan` binary on `PATH` whe
 
 | Command | Purpose |
 | --- | --- |
-| `incan init --name pallay --description "Incan-native surface system" --license MIT -y .` | Initialize the package manifest in an existing checkout |
-| `incan run src/main.incn` | Run the minimal package entrypoint |
-| `incan build --lib` | Build the package library once `src/lib.incn` exists |
-| `incan test tests` | Run package tests once tests exist |
+| `incan init --name pallay --description "Incan-native surface system" --license Apache-2.0 -y .` | Initialize the package manifest in an existing checkout |
+| `oven build src/main.incn target/bin --locked` followed by `./target/bin/pallay` | Run the minimal package entrypoint |
+| `oven build src/lib.incn --locked` | Build the package library once `src/lib.incn` exists |
+| [dev.17 consumer tests](docs/implementation/dev17.md) | Run package tests once tests exist |
 
 ## Source conventions
 

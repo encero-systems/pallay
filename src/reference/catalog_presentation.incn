@@ -96,7 +96,7 @@ def matches(query: str, value: str) -> bool:
 
 
 def source_link(guide: CatalogGuide) -> DocumentNode:
-    mut route = guide.source_route
+    mut route = guide.source_route.clone()
     if route == "":
         route = guide.route+"source/"
     return link("View source",route,"ref-source-link")
@@ -115,7 +115,7 @@ def capability(guide: CatalogGuide) -> DocumentNode:
 
 
 def provenance(catalog: ReferenceCatalog, guide: CatalogGuide) -> DocumentNode:
-    mut route = guide.metadata_route
+    mut route = guide.metadata_route.clone()
     if route == "":
         route = guide.route+"metadata/"
     return element("details",{"class":"ref-provenance"},[
@@ -171,7 +171,7 @@ def parameter_list(method: CatalogCallable, catalog: ReferenceCatalog, guide: Ca
 
 
 def catalog_row(symbol: CatalogSymbol, catalog: ReferenceCatalog, guide: CatalogGuide, grouping: str) -> DocumentNode:
-    mut display_name = symbol.name
+    mut display_name = symbol.name.clone()
     if len(symbol.type_parameters) > 0:
         display_name += "["+", ".join(symbol.type_parameters)+"]"
     mut names = [link(display_name,guide.symbol_links.get(symbol.name).unwrap_or(guide.route+symbol.name+"/"),"ref-symbol-link"),text("small",symbol.kind,"ref-member-kind")]
@@ -278,7 +278,7 @@ def field_rail(field: CatalogMember, catalog: ReferenceCatalog, guide: CatalogGu
     mut nodes = [text("p","Selected field","ref-caption"),text("h2",field.name),text("p",field.description)]
     mut facts: list[DocumentNode] = []
     for label in ["Field name","Wire alias","Type","Default"]:
-        mut value = field.name
+        mut value = field.name.clone()
         if label == "Wire alias":
             value = field.alias
             if value == "":
@@ -366,7 +366,7 @@ def callable_prose(documentation: str) -> CallableProse:
             index += 1
             continue
         mut level = prefix_width(line,"#")
-        mut label = line
+        mut label = line.clone()
         if level > 0 and line[level:].startswith(" "):
             label = line[level:].strip()
         else:
@@ -375,7 +375,7 @@ def callable_prose(documentation: str) -> CallableProse:
         if index+1 < len(lines) and stripped != "":
             underline = lines[index+1]
             underlined = len(underline) >= 3 and (underline.replace("-","") == "" or underline.replace("=","") == "")
-        mut normalized = label
+        mut normalized = label.clone()
         if label.endswith(":"):
             normalized = label[:-1].strip()
         is_example = normalized in ["Example","Examples"]
@@ -736,8 +736,8 @@ def search_text(node: DocumentNode) -> str:
 
 pub def catalog_page(catalog: ReferenceCatalog, guide: CatalogGuide, origin: str, symbol_name: str = "") -> Result[MarkdownPage, str]:
     """Build a source-bound module or symbol page for the shared docs publication pipeline."""
-    mut title = guide.title
-    mut description = guide.summary
+    mut title = guide.title.clone()
+    mut description = guide.summary.clone()
     mut kind = "module"
     mut traits: list[str] = []
     mut selected = ""
@@ -758,7 +758,7 @@ pub def catalog_page(catalog: ReferenceCatalog, guide: CatalogGuide, origin: str
                 for field in symbol.fields:
                     if field.name == "observed_timestamp":
                         selected = field.name
-    mut kind_label = kind
+    mut kind_label = kind.clone()
     if kind == "model" and catalog.perspective == "rust":
         kind_label = "struct"
     mut heading = [text("h1",title),text("span",kind_label,"ref-kind")]
@@ -780,7 +780,7 @@ pub def catalog_page(catalog: ReferenceCatalog, guide: CatalogGuide, origin: str
             choices.append(element("a",attributes,[content({"incan":"Incan","rust":"Rust"}[language])]))
         intro.append(element("nav",{"class":"ref-perspectives","aria-label":"Authoring perspective"},choices))
     if symbol_name != "":
-        mut import_path = guide.title
+        mut import_path = guide.title.clone()
         if guide.import_path != "":
             import_path = guide.import_path
         mut import_example = "from "+import_path+" import "+symbol_name
@@ -805,7 +805,7 @@ pub def catalog_page(catalog: ReferenceCatalog, guide: CatalogGuide, origin: str
                 jumps.append(link("Fields · "+str(len(symbol.fields)),guide.route+symbol_name+"/#fields"))
             if len(symbol.methods) > 0:
                 jumps.append(link("Methods · "+str(len(symbol.methods)),guide.route+symbol_name+"/#methods"))
-    mut source_route = guide.source_route
+    mut source_route = guide.source_route.clone()
     if source_route == "":
         source_route = guide.route+"source/"
     jumps.append(link("Source",source_route))
@@ -832,7 +832,7 @@ pub def catalog_inspection_page(catalog: ReferenceCatalog, guide: CatalogGuide, 
     """Publish exact source or raw metadata as readable, non-executable inspection content."""
     mut title = guide.title+" · Source"
     mut language = "incan"
-    mut value = source
+    mut value = source.clone()
     if metadata:
         title = guide.title+" · Metadata"
         language = "json"

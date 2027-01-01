@@ -38,15 +38,15 @@ pub model Value:
     pub flag_value: bool = false
 
     @staticmethod
-    def text(value: str) -> Self:
+    pub def text(value: str) -> Self:
         return Value(kind=ValueKind.Text, text_value=value)
 
     @staticmethod
-    def number(value: int) -> Self:
+    pub def number(value: int) -> Self:
         return Value(kind=ValueKind.Number, number_value=value)
 
     @staticmethod
-    def flag(value: bool) -> Self:
+    pub def flag(value: bool) -> Self:
         return Value(kind=ValueKind.Flag, flag_value=value)
 
 
@@ -102,10 +102,32 @@ pub enum NodeKind:
     """Semantic composition primitives supported by the initial web lowering."""
 
     Group
+    Banner
+    Article
+    Main
+    Section
+    Aside
+    Navigation
+    PageHeading
     Heading
+    Subheading
     Text
+    Strong
+    Small
     Paragraph
     Button
+    Submit
+    Form
+    Label
+    Multiline
+    Image
+    EmbeddedView
+    OrderedList
+    List
+    Item
+    DescriptionList
+    Term
+    Description
     Select
     Option
     Input
@@ -380,13 +402,10 @@ pub def local_contract(name: str, fields: list[StateField], transitions: list[Tr
         decision_effects=[],
         interactions=interactions,
         flows=flows,
-        targets=[target_v2("browser", ProjectionTarget.Browser, ExecutionPlacement.Client, [], []), target_v2(
-            "static",
-            ProjectionTarget.Documentation,
-            ExecutionPlacement.LocalProcess,
-            [],
-            [],
-        )],
+        targets=[
+            target_v2("browser", ProjectionTarget.Browser, ExecutionPlacement.Client, [], []),
+            target_v2("static", ProjectionTarget.Documentation, ExecutionPlacement.LocalProcess, [], []),
+        ],
     )
 
 

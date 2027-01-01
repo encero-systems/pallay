@@ -1,5 +1,7 @@
 # Executable foundation status
 
+See the [current dev.17 build](dev17.md) for reproducible checks. The foundation results below describe the earlier 0.5.1 milestone.
+
 ## Delivered behavior
 
 - Reusable ordinary-Incan authoring facade for recursive surfaces, typed scalar state/expressions, atomic transitions and presentation/event bindings.

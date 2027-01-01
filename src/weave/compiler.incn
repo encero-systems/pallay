@@ -199,7 +199,10 @@ pub def validate(app: Experience) -> list[str]:
                 bound = true
                 if declared.value_type != kind_name(field.kind):
                     errors.append("PLY-W004: State type disagrees with semantic contract: " + field.name)
-                if declared.availability != ExperienceStateAvailability.Instance or declared.lifetime == ExperienceStateLifetime.Durable:
+                if (
+                    declared.availability != ExperienceStateAvailability.Instance
+                    or declared.lifetime == ExperienceStateLifetime.Durable
+                ):
                     errors.append("PLY-W005: Initial browser target cannot preserve durable or cross-instance state")
         if not bound:
             errors.append("PLY-W006: Missing semantic state: " + field.name)
@@ -207,9 +210,13 @@ pub def validate(app: Experience) -> list[str]:
         if declared.name not in names:
             errors.append("PLY-W007: Semantic state has no executable binding: " + declared.name)
     # Only projection effects have an executable implementation in this target version.
-    if len(app.semantics.ports) > 0 or len(app.semantics.capabilities) > 0 or len(app.semantics.observation_effects) > 0 or len(
-        app.semantics.candidate_effects,
-    ) > 0 or len(app.semantics.decision_effects) > 0:
+    if (
+        len(app.semantics.ports) > 0
+        or len(app.semantics.capabilities) > 0
+        or len(app.semantics.observation_effects) > 0
+        or len(app.semantics.candidate_effects) > 0
+        or len(app.semantics.decision_effects) > 0
+    ):
         errors.append(
             "PLY-W008: This executable profile supports local projection only; a port/capability adapter is required",
         )
@@ -219,9 +226,12 @@ pub def validate(app: Experience) -> list[str]:
         if node.id == "" or node.id in node_ids:
             errors.append("PLY-W010: Duplicate or empty surface identity: " + node.id)
         node_ids.append(node.id)
-        if (node.kind == NodeKind.Select or node.kind == NodeKind.Input) and node.label == "":
+        if (
+            (node.kind == NodeKind.Select or node.kind == NodeKind.Input or node.kind == NodeKind.Multiline)
+            and node.label == ""
+        ):
             errors.append("PLY-W011: Value controls require an accessible label: " + node.id)
-        if node.kind == NodeKind.Button and node.content == "" and node.label == "":
+        if (node.kind == NodeKind.Button or node.kind == NodeKind.Submit) and node.content == "" and node.label == "":
             errors.append("PLY-W012: Activation controls require an accessible name: " + node.id)
     mut transition_ids: list[str] = []
     for transition in app.transitions:
@@ -274,7 +284,11 @@ pub def validate(app: Experience) -> list[str]:
             errors.append("PLY-W031: Duplicate property binding: " + binding.node)
         properties.append(identity)
         mut expected = ValueKind.Text
-        if binding.kind == PresentationKind.Visible or binding.kind == PresentationKind.Disabled or binding.kind == PresentationKind.Expanded:
+        if (
+            binding.kind == PresentationKind.Visible
+            or binding.kind == PresentationKind.Disabled
+            or binding.kind == PresentationKind.Expanded
+        ):
             expected = ValueKind.Flag
         match expression_type(binding.value, app.fields, ValueKind.Empty, false):
             Err(error) => errors.append("PLY-W032: " + error)
@@ -285,9 +299,21 @@ pub def validate(app: Experience) -> list[str]:
             if node.id == binding.node:
                 if binding.kind == PresentationKind.Content and len(node.children) > 0:
                     errors.append("PLY-W034: Content binding would erase composed children")
-                if binding.kind == PresentationKind.Value and node.kind != NodeKind.Select and node.kind != NodeKind.Input:
+                if (
+                    binding.kind == PresentationKind.Value
+                    and node.kind not in [NodeKind.Select, NodeKind.Input, NodeKind.Multiline]
+                ):
                     errors.append("PLY-W035: Value binding requires a value control")
-                if binding.kind == PresentationKind.Disabled and node.kind != NodeKind.Button and node.kind != NodeKind.Select and node.kind != NodeKind.Input:
+                if (
+                    binding.kind == PresentationKind.Disabled
+                    and node.kind not in [
+                        NodeKind.Button,
+                        NodeKind.Submit,
+                        NodeKind.Select,
+                        NodeKind.Input,
+                        NodeKind.Multiline,
+                    ]
+                ):
                     errors.append("PLY-W036: Disabled binding requires a control")
     mut gestures: list[str] = []
     for binding in app.events:
@@ -301,7 +327,10 @@ pub def validate(app: Experience) -> list[str]:
             if node.id == binding.node:
                 if binding.event == EventKind.Click and node.kind != NodeKind.Button:
                     errors.append("PLY-W042: Activation must use a semantic button")
-                if binding.event != EventKind.Click and node.kind != NodeKind.Select and node.kind != NodeKind.Input:
+                if (
+                    binding.event != EventKind.Click
+                    and node.kind not in [NodeKind.Select, NodeKind.Input, NodeKind.Multiline]
+                ):
                     errors.append("PLY-W043: Value events require a value control")
         mut event_type = ValueKind.Empty
         if binding.event != EventKind.Click:
@@ -339,7 +368,6 @@ pub def reduce(app: Experience, values: Dict[str, Value], transition_name: str, 
             for mutation in transition.mutations:
                 match evaluate(mutation.value, values, event):
                     Err(error) => return Reduction(state=values, applied=false, error=error)
-                    Ok(value) =>
-                        next_values[mutation.state] = value
+                    Ok(value) => next_values[mutation.state] = value
             return Reduction(state=next_values, applied=true)
     return Reduction(state=values, applied=false, error="Unknown transition: " + transition_name)

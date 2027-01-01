@@ -1,0 +1,154 @@
+"""Developer reference. Source examples and signatures are read from the build inputs."""
+from std.fs import Path
+from document.tree import DocumentNode, element, content
+from document.articles import Definition, define, definitions, prose, code, listing, links, subhead
+from document.sections import heading, eyebrow, section, stack, link, paragraph, disclosure, download
+from reading import manual, masthead
+
+
+def source(path: str) -> str:
+    return Path(path).read_text(encoding="utf-8",errors="strict").unwrap()
+
+
+def excerpt(path: str) -> DocumentNode:
+    block = source(path).split("```incan\n")[1].split("\n```")[0]
+    return listing(block)
+
+
+def signature(module: str, name: str, help: str) -> Definition:
+    token = "pub def "+name+"("
+    assert token in module
+    line = name+"("+module.split(token)[1].split("\n")[0]
+    return Definition(term=code(line),meaning=[content(help)],anchor="fn-"+name)
+
+
+def reference() -> DocumentNode:
+    module = source("src/score.incn")
+    return definitions([
+        signature(module,"linear","Move from a to b at a constant rate. Signal uses this to move a pulse along a path."),
+        signature(module,"tween","Ease into and out of a movement. Use this for a soft landing."),
+        signature(module,"swing","Move to b, hold there, then return to a. The weave uses this for the flash of light on a tap."),
+        signature(module,"sequence","Start each movement when the previous one arrives."),
+        signature(module,"together","Start all movements at the same time. Give simultaneous movements different channel names."),
+        signature(module,"stagger","Start successive movements a fixed number of frames apart."),
+        signature(module,"wait","Advance the timeline without changing a value."),
+    ])
+
+
+def contents() -> DocumentNode:
+    return element("aside",{"aria-label":"Documentation contents"},[
+        eyebrow("Documentation"),link("Overview","#overview",""),link("Weave and state","#weave",""),
+        link("Drawing and controls","#drawing",""),link("Pallay Motion","#motion",""),
+        link("Motion API","#functions",""),link("Web and print","#publish",""),
+        link("Troubleshooting","#troubleshooting",""),link("Target support","guide.html#capabilities",""),
+        link("Agent guide","guide.html#agents",""),
+    ])
+
+
+def overview() -> DocumentNode:
+    return section("overview",[
+        eyebrow("Developer preview · 0.1.0-dev.1"),
+        element("h1",{},[content("Pallay "),element("em",{},[content("docs.")])]),
+        prose([content("Pallay is a framework for building interactive experiences in the Incan programming language. Use "),
+            link("Weave","#weave",""),content(" to describe what people can do and how the interface responds. Use "),
+            link("Motion","#motion",""),content(" to describe how a scene changes over time.")]),
+        prose([content("New here? Start with "),link("the homepage weave","guide.html#start",""),
+            content(". It includes a working browser demo, the Incan source and a copy of the Motion module. The package examples below use the Pallay repository. Their import paths differ from the standalone starter.")]),
+    ])
+
+
+def state_example() -> DocumentNode:
+    return section("weave",[
+        eyebrow("Authoring"),heading("Weave and state"),
+        prose([content("A disclosure button shows or hides some text. The same choice should tell a screen reader whether the button is expanded. In Weave, one field called "),
+            code("open"),content(" drives both changes.")]),
+        disclosure("Details",[content("Authored in Incan.")],"try"),
+        prose([content("Try the native disclosure above. Here’s how to express that behavior using the Pallay library. The package needs a dependency on "),
+            code("pallay"),content(".")]),
+        excerpt("../authoring.md"),
+        prose([code("activate"),content(" connects the button to a transition. The transition flips the field. The two presentation rules then update visibility and the expanded state together.")]),
+        subhead("How the pieces fit"),
+        definitions([
+            define("Surface","The button and the text it reveals."),
+            define("Consequence","When the text is visible, the button must report that it’s expanded."),
+            define("Binding","The connections between the event, the field and the two presentation rules."),
+        ]),
+        paragraph("This is local interface state. An application still has to check permissions before it performs an external action."),
+    ])
+
+
+def drawing_example() -> DocumentNode:
+    return section("drawing",[
+        eyebrow("Incan components"),heading("Draw a route"),
+        paragraph("A curve starts at a point. Each bend takes a control point and an endpoint. This is the two-hop route in Signal. The second bend starts where the first one ends."),
+        listing("""from document.illustration import start
+
+home = start(196,386)
+via = home.bend(285,95,556,142).bend(832,190,961,311)
+line = via.stroke("#ffc365",2.0)"""),
+        prose([content("In "),code("src/sky.incn"),content(", "),code("beam()"),
+            content(" uses that curve for the route and its moving light. "),code("src/main.incn"),
+            content(" pairs the illustration with named controls and accessible messages.")]),
+        listing('Toggle(name="loss",label="Relay offline")\nToggle(name="skip",label="Bypass relay")'),
+        paragraph("The standalone projects include the document and target modules they use. Pallay validates the drawing and controls, escapes text and emits HTML and SVG. The weave uses a dedicated browser renderer for individual fibers."),
+        links([link("Build Signal","guide.html#signal-project",""),link("Draw the weave","guide.html#drawing","")]),
+    ])
+
+
+def motion_example() -> DocumentNode:
+    return section("motion",[
+        eyebrow("Animation"),heading("Pallay Motion"),
+        paragraph("A scene holds named moments called cues. A channel describes one changing value, such as a label’s height or its opacity. Resolving a scene produces a score you can sample at any frame."),
+        excerpt("../motion.md"),
+        paragraph("At 24 frames per second, the label starts moving after one second. On frame 30 it’s halfway to its destination. On frame 36 it arrives. Sample frame 30 again to get the same values."),
+        listing("""score = reveal().unwrap()
+pose = score.sample(30)
+assert pose.value("label.y") == 100
+assert pose.value("label.opacity") == 500"""),
+        prose([content("In Signal, "),code("distance"),content(" goes from 0 to 1000 along either route. Change the duration in "),
+            code("edition()"),content(" to control how long the trip takes. "),link("Try it on the diagram","index.html#signal",""),content(".")]),
+    ])
+
+
+def functions() -> DocumentNode:
+    return section("functions",[
+        eyebrow("Reference"),heading("Motion API"),
+        prose([content("These signatures come from the Motion module bundled with Signal. Durations use frames. The movement functions return values you can combine and attach to a cue with "),
+            code("scene.at"),content(".")]),
+        reference(),download("Download the Motion module","score.incn",""),
+    ])
+
+
+def publishing() -> DocumentNode:
+    return section("publish",[
+        eyebrow("Publishing"),heading("Web and print"),
+        prose([content("Start with a drawing that has meaning without animation. Signal’s "),code("sky()"),
+            content(" draws the planets and both paths. The browser view selects a route and moves a pulse along it. The worksheet shows both paths simultaneously, using solid and dashed lines.")]),
+        prose([link("Open the browser view","signal.html",""),content(" or "),link("open the print view","lesson.html",""),
+            content(". The website generates both. The standalone download builds the browser version.")]),
+        prose([content("For a Weave interface, "),code("lower_web(app, interactive=true)"),
+            content(" validates the experience before producing browser output. Static publication rejects interactive transitions. Supply a separate static view for readers who can’t interact.")]),
+    ])
+
+
+def troubleshooting() -> DocumentNode:
+    return section("troubleshooting",[
+        eyebrow("Help"),heading("Troubleshooting"),
+        definitions([
+            define("My diagram is still.","Check Pause and your device’s reduced motion setting. You can still change the route with motion disabled."),
+            Definition(term=content("My project won’t build."),meaning=[
+                content("Run "),code("oven --version"),content(". The starter is pinned to 0.6.0-dev.17 on Apple Silicon. Build from the folder containing "),
+                code("loaf.toml"),content(" and keep its lockfile.")]),
+            define("The scene won’t resolve.","Check for duplicate cues, missing anchors and two movements writing the same channel at the same time. Resolve the scene before sampling it."),
+        ]),
+    ])
+
+
+pub def documentation() -> str:
+    bar = masthead([link("Get started","guide.html#start",""),link("Examples","index.html#signal",""),
+                    link("Releases","guide.html#releases","")],"docs")
+    chapters = element("main",{"class":"manual"},[
+        overview(),state_example(),drawing_example(),motion_example(),functions(),publishing(),troubleshooting(),
+        links([link("Back to overview","#overview",""),link("Build Signal","guide.html#signal-project","")]),
+    ])
+    return manual("Pallay Docs · Authoring and Motion",[bar,stack("reference",[contents(),chapters])])

@@ -1,6 +1,7 @@
 """Inspect the executable authoring path; retain the earlier laboratory on request."""
 
-from std.environ import get_or
+from std.environ import args, get_or
+from cli.examples import build_examples
 from weave.contracts import (
     Value,
     ValueKind,
@@ -23,8 +24,13 @@ from lab.semantic_model_v2_scenarios import semantic_model_v2_inspection
 from lab.surface_scenarios import second_flight_inspection
 
 
-def main() -> None:
+def main() -> Result[None,str]:
     """Run a woven authoring/validation/lowering path and show how to try consumers."""
+    argv = args().map_err((_) => "Cannot read arguments")?
+    if len(argv) == 2 and argv[1] == "examples":
+        return build_examples()
+    if len(argv) != 1:
+        return Err("Usage: pallay [examples]")
     app = experience(
         "PallayDisclosure",
         "Pallay executable Weave",
@@ -47,10 +53,11 @@ def main() -> None:
     println("Semantic contract: " + app.semantics.name)
     for file in output.files:
         println("  " + file.path)
-    println("Build the independent consumer packages: tools/build-examples")
+    println("Build the independent consumer packages: pallay examples")
     println("Preview them: node tools/serve.mjs")
     println("Full v0.1 release status: docs/implementation/status.md")
     if get_or("PALLAY_LAB", "") == "1":
         println(hello_world_inspection())
         println(second_flight_inspection())
         println(semantic_model_v2_inspection())
+    return Ok(None)

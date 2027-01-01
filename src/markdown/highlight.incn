@@ -18,7 +18,7 @@ pub def highlight_code(source: str, language: str) -> list[DocumentNode]:
     mut index = 0
     keywords = ["def","class","model","enum","pub","from","import","return","if","elif","else","for","while","in","not","and","or","match","case","mut","let","fn","use","struct","impl","trait","async","await","true","false","True","False","None","pass","break","continue","as","with","assert"]
     while index < len(characters):
-        start = index
+        start = index.clone()
         ch = characters[index]
         mut role = ""
         if ch == "#" or (language == "rust" and "".join(characters[index:index+2]) == "//"):
@@ -33,7 +33,7 @@ pub def highlight_code(source: str, language: str) -> list[DocumentNode]:
                 index += 1
         elif ch in ["'",'"']:
             role = "tok-string"
-            mut marker = ch
+            mut marker = ch.clone()
             if "".join(characters[index:index+3]) == ch+ch+ch:
                 marker = ch+ch+ch
             index += len(marker)
@@ -70,16 +70,16 @@ pub def highlight_code(source: str, language: str) -> list[DocumentNode]:
 
 
 def code_text(node: DocumentNode) -> str:
-    mut source = node.text
+    mut source = node.text.clone()
     for child in node.children:
         source += code_text(child)
     return source
 
 
 pub def highlight_nodes(node: DocumentNode) -> DocumentNode:
-    mut result = node
+    mut result = node.clone()
     if node.tag == "pre" and len(node.children) == 1 and node.children[0].tag == "code":
-        mut code = node.children[0]
+        mut code = node.children[0].clone()
         language = code.attributes.get("class").unwrap_or("").replace("language-","")
         # API prose may already contain highlighted Markdown. Read nested token
         # text too, so highlighting the composed page remains lossless.

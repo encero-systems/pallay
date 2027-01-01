@@ -16,7 +16,7 @@ from markdown.assembly import MarkdownAssembly
 
 
 pub def plain(node: DocumentNode) -> str:
-    mut value = node.text
+    mut value = node.text.clone()
     for child in node.children:
         value += plain(child)
     return value
@@ -61,7 +61,7 @@ def standard(source: str, origin: str) -> Result[list[DocumentNode], str]:
 
 def indent_body(lines: list[str], start: int) -> Tuple[str, int]:
     mut body: list[str] = []
-    mut index = start
+    mut index = start.clone()
     while index < len(lines):
         if lines[index].startswith("    "):
             body.append(lines[index][4:])
@@ -102,7 +102,7 @@ def expand_fence(
             if name not in snippets:
                 return Err(origin + ": code snippet was not declared as a build input: " + name)
             dependencies.append(name)
-            mut included = snippets[name]
+            mut included = snippets[name].clone()
             while included.endswith("\n"):
                 included = included[0:-1]
             expanded.append(included)
@@ -140,7 +140,7 @@ def fragment(
     mut diagrams: list[DeferredDiagram] = []
     mut index = 0
     while index < len(lines):
-        line = lines[index]
+        line = lines[index].clone()
         if profile == "incan-book" and book_start(line):
             block = book_block(lines, index, origin)?
             if block.markdown:
@@ -166,7 +166,7 @@ def fragment(
             index = block.end
             continue
         mut imported = false
-        mut source_path = origin
+        mut source_path = origin.clone()
         if len(chain) > 0:
             source_path = chain[-1]
         for declaration in components:
@@ -210,7 +210,7 @@ def fragment(
             while index < len(lines) and not (fence_line(lines[index]).startswith(marker) and fence_line(lines[index])
                 .strip()
                 .replace(marker[0], "") == ""):
-                mut code_line = lines[index]
+                mut code_line = lines[index].clone()
                 mut indentation = len(line) - len(opening)
                 while indentation > 0 and code_line.startswith(" "):
                     code_line = code_line[1:]
@@ -339,7 +339,7 @@ def fragment(
         if callout:
             parts = line.split("\"")
             kind = line.split(" ")[1]
-            mut title = kind
+            mut title = kind.clone()
             if len(parts) >= 3:
                 title = parts[1]
             body, next_index = indent_body(lines, index + 1)
@@ -422,8 +422,8 @@ def fragment(
 
 
 def annotate(node: DocumentNode, ids: list[str]) -> Tuple[DocumentNode, list[MarkdownHeading], list[str]]:
-    mut result = node
-    mut used = ids
+    mut result = node.clone()
+    mut used = ids.clone()
     mut headings: list[MarkdownHeading] = []
     if node.tag in ["h1", "h2", "h3", "h4", "h5", "h6"]:
         title = plain(node)
@@ -492,7 +492,7 @@ pub def parse_markdown(
     errors = validate_tree(root, origin)
     if len(errors) > 0:
         return Err("\n".join(errors))
-    mut metadata = header.metadata
+    mut metadata = header.metadata.clone()
     if metadata.title == "" and len(headings) > 0:
         metadata.title = headings[0].title
     if metadata.title == "":

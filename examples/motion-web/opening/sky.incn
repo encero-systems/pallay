@@ -1,0 +1,78 @@
+"""An original illustration for screen and paper, in drawing coordinates."""
+from document.tree import DocumentNode
+from document.illustration import (
+    Curve, start, drawing, stop, gradient, radial, mask, resources, paint, layer, shift, rotate, scale, disc, oval, caption
+)
+
+
+def stars() -> DocumentNode:
+    mut sky: list[DocumentNode] = []
+    for i in range(1,317):
+        x = (137*i+31*i*i)%1199
+        y = (73*i+3*i*i)%641
+        alpha = (i%7)+1
+        sky.append(disc(x,y,1+i%2,"#ffe5bc",alpha*10))
+    return layer(sky)
+
+
+def world(x: int, y: int, radius: int, dye: str, phase: int, prefix: str) -> DocumentNode:
+    mut bands: list[DocumentNode] = []
+    for row in range(-19,20):
+        base = row*6
+        bend = base+((phase+row*row)%11)-8
+        ripple = base-((phase+row*row)%17)
+        alpha = (row*row+phase)%4+1
+        mut pigment = "#051530"
+        if row%3==0:
+            pigment = "#fff4d6"
+        contour = start(-110,base).bend(-70,bend,0,ripple).reflect(110,base).drop(7)
+        bands.append(contour.bend(55,ripple,-110,base+4).fill(pigment,alpha*10))
+    position = shift(x,y)+rotate(-18.0)+scale(radius/100,radius/100)
+    return layer([
+        disc(0,0,99,dye),layer(bands,clip=prefix+"disc"),
+        disc(0,0,100,paint(prefix+"shade")),disc(0,0,100,"none",edge=paint(prefix+"rim"),weight=2),
+    ],at=position)
+
+
+def beam(track: Curve, kind: str) -> DocumentNode:
+    mut lines: list[DocumentNode] = []
+    for width in [22.0,12.0,6.0]:
+        lines.append(track.stroke("currentColor",width,10,style="glow"))
+    lines.append(track.stroke("currentColor",2.0,70,style="route"))
+    for width in [32.0,16.0,9.0]:
+        lines.append(track.stroke("currentColor",width,24,style="spark",pulse=true))
+    lines.append(track.stroke("#fffce1",7.0,style="spark",pulse=true))
+    return layer(lines,style="beam "+kind)
+
+
+pub def sky(prefix: str="", interactive: bool=false) -> DocumentNode:
+    light = resources([
+        mask(prefix+"disc",disc(0,0,99,"black")),
+        radial(prefix+"shade",23,19,83,[
+            stop(0,"#ffeac5",55),stop(39,"#0b081e",5),stop(84,"#010414",94),stop(100,"#0b1528")]),
+        gradient(prefix+"rim",[stop(0,"#fff5df"),stop(70,"#f8c679",3)],80,60),
+    ])
+    mut orbits: list[DocumentNode] = []
+    for i in range(5):
+        orbits.append(oval(343+63*i,121+34*i,"#a3a6dd",23))
+    mut rings: list[DocumentNode] = []
+    for i in range(12):
+        size = 159+i*6
+        rings.append(start(-size,0).half_arc(size,29+i).stroke("#ffdbac",3.0,(2+i%6)*10))
+    home = start(196,386)
+    mut layers = [
+        light,stars(),layer(orbits,at=shift(564,324)+rotate(-17.0)),
+        beam(home.bend(285,95,556,142).bend(832,190,961,311),"via"),
+        beam(home.sweep(458,587,783,555,961,311),"direct"),
+        world(196,386,87,"#0ccccc",3,prefix),
+        world(556,142,40,"#bd94ff",7,prefix),
+        world(961,311,130,"#f89d51",10,prefix),
+        layer(rings,at=shift(961,311)+rotate(-22.0)),
+        caption(196,540,"Home",32,"#ffefdc"),caption(556,72,"Relay",32,"#ffefdc"),caption(961,497,"Haven",32,"#ffefdc"),
+    ]
+    if interactive:
+        layers.append(layer([
+            disc(556,142,51,"none",edge="#ff7858",weight=8),
+            start(518,180).to(594,104).stroke("#ff7858",8.0),
+        ],style="offline"))
+    return drawing("Two routes from Home to Haven. One goes through Relay. The other goes directly to Haven.",1200,650,layers)

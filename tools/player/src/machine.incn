@@ -1,0 +1,100 @@
+"""Motion/1 cursor and the bounded field tape. Byte offsets agree with the COMIC loader."""
+from numbers import (
+    Term, Routine, narrow, whole, ref, extend, fetch, internal, call1, run2, choose, remainder,
+)
+
+
+def floor_division() -> str:
+    a = ref("a","i64")
+    b = ref("b","i64")
+    negative = remainder(a,b).below(whole(0))
+    return internal("divide",["a","b"],a.over(b)-extend(negative))
+
+
+def cursor() -> str:
+    mut f = Routine()
+    row = f.local("r","i32")
+    slot = f.local("slot","i32")
+    previous = f.local("previous","i32")
+    tick = ref("tick","i32")
+    end = ref("end","i32")
+    f.branch(row.below(end))
+    f.loop_at("read")
+    f.put("slot",fetch(row))
+    # Write the first span even for a seek before the channel starts.
+    keep = choose(slot.same(previous),tick.below(fetch(row+narrow(4))),narrow(0))
+    f.branch(keep.same(narrow(0)))
+    f.store(slot,run2("value",row,tick,"i32"))
+    f.end_if()
+    f.put("previous",slot)
+    f.put("r",row+narrow(28))
+    f.repeat("read",row.below(end))
+    f.end_if()
+    return f.emit("sample",["end","tick"])
+
+
+def cosine() -> str:
+    # Same 200-step rational rotation used by the native field geometry.
+    k = ref("k","i64")
+    cycle = whole(200)
+    turn = remainder(remainder(k,cycle)+cycle,cycle)
+    quadrant = turn.over(whole(50))
+    u = remainder(turn,whole(50))
+    a = whole(5000)-whole(29)*u
+    b = whole(71)*u
+    x = whole(10000)*(a*a-b*b)
+    y = whole(20000)*a*b
+    v = choose(remainder(quadrant,whole(2)).same(whole(0)),x,y).over(a*a+b*b)
+    positive = choose(quadrant.same(whole(0)),narrow(1),quadrant.same(whole(3)))
+    return internal("cosine",["k"],choose(positive,v,whole(0)-v))
+
+
+def tape() -> str:
+    mut f = Routine()
+    pc = f.local("pc","i32")
+    op = f.local("op","i32")
+    arg = f.local("arg","i32")
+    a = f.local("a","i64")
+    b = f.local("b","i64")
+    sp = ref("sp","i32")
+    end = ref("end","i32")
+    f.branch(pc.below(end))
+    f.loop_at("step")
+    f.put("op",fetch(pc))
+    f.put("arg",fetch(pc+narrow(4)))
+    f.put("pc",pc+narrow(8))
+    f.branch(op.below(narrow(2)))
+    # Branch rather than select. A literal is never a memory address.
+    f.branch(op)
+    f.store(sp,fetch(arg,"i64"))
+    f.otherwise()
+    f.store(sp,extend(arg))
+    f.end_if()
+    f.put("sp",sp+narrow(8))
+    f.otherwise()
+    f.put("sp",sp-narrow(8))
+    f.put("b",fetch(sp,"i64"))
+    f.branch(op.same(narrow(2)))
+    f.store(arg,b)
+    f.otherwise()
+    f.branch(op.same(narrow(3)))
+    f.store(sp,call1("cosine",b))
+    f.put("sp",sp+narrow(8))
+    f.otherwise()
+    address = sp-narrow(8)
+    f.put("a",fetch(address,"i64"))
+    operations = [a+b,a-b,a*b,run2("divide",a,b,"i64"),remainder(a,b),
+                  choose(a.below(b),b,a),choose(a.below(b),a,b),extend(a.same(b))]
+    for i in range(len(operations)):
+        f.branch(op.same(narrow(4+i)))
+        f.store(address,operations[i])
+        f.end_if()
+    for i in range(3):
+        f.end_if()
+    f.repeat("step",pc.below(end))
+    f.end_if()
+    return f.emit("fields",["end","sp"])
+
+
+pub def machine() -> str:
+    return floor_division()+cursor()+cosine()+tape()

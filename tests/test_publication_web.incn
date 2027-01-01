@@ -1,0 +1,37 @@
+"""One tree per edition, with checked links and escaped text."""
+from std.testing import test
+from pub::pallay.document.tree import element, content
+from pub::pallay.targets.publication_web import Publication
+
+
+@test
+pub def test_publication_links() -> Result[None,str]:
+    # -- Arrange --
+    control = element("button",{"popovertarget":"menu"},[content("Browse")])
+    menu = element("div",{"id":"menu","popover":""},[content("A < B")])
+    book = Publication(title="A & B",styles=["book.css"],module="host.mjs",body=[control,menu])
+    # -- Act --
+    page = book.render()?
+    missing = Publication(title="Missing",styles=[],body=[control]).render()
+    repeated = Publication(title="Duplicate",styles=[],body=[menu,menu]).render()
+    # -- Assert --
+    assert "A &amp; B" in page and "A &lt; B" in page
+    assert 'src="host.mjs"' in page and 'href="book.css"' in page
+    assert missing.is_err()
+    assert repeated.is_err()
+    return Ok(None)
+
+
+@test
+pub def test_publication_resource_boundary() -> Result[None,str]:
+    # -- Arrange --
+    words = element("p",{},[content("Example")])
+    event = element("button",{"onclick":"unexpected"},[])
+    # -- Act --
+    remote = Publication(title="Remote",styles=[],body=[words],module="https://example.org/a.mjs").render()
+    outside = Publication(title="Path",styles=["../book.css"],body=[words]).render()
+    inline = Publication(title="Inline",styles=[],css="</style>",body=[words]).render()
+    handler = Publication(title="Handler",styles=[],body=[event]).render()
+    # -- Assert --
+    assert remote.is_err() and outside.is_err() and inline.is_err() and handler.is_err()
+    return Ok(None)

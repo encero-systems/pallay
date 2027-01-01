@@ -1,14 +1,14 @@
 """Behavior tests for Pallay's second-flight surface contract probes."""
 
 from std.testing import assert_eq, assert_false, assert_true
-from core.experience_contract import (
+from pub::pallay.core.experience_contract import (
     ConcurrencySemantic,
     ExecutionPlacement,
     OutcomeKind,
     StateRole,
     inspect_projection_plan,
 )
-from lab.surface_scenarios import (
+from pub::pallay.lab.surface_scenarios import (
     collaborative_notebook_probe,
     deep_offline_inspection_probe,
     documentation_publication_probe,

@@ -313,9 +313,9 @@ def test_shared_search_component_rejects_ambiguous_bindings() -> None:
     body = docs_search_body(site)
     duplicate = element("div", {}, [body, element("input", {"id": "pallay-search-query"}, [])])
     missing = content("No binding nodes")
-    mut invalid = search
+    mut invalid = search.clone()
     invalid.base = "//outside.example/"
-    mut invalid_plan = search
+    mut invalid_plan = search.clone()
     invalid_plan.plan.normalization = "unsupported"
     # -- Act --
     pages = [

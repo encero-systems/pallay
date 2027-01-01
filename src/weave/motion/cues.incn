@@ -1,0 +1,82 @@
+"""Experimental frame clock. A cue occupies a half-open interval of whole frames."""
+
+pub model Cue:
+    pub name: str
+    pub start: int
+    pub end: int
+
+    pub def contains(self, frame: int) -> bool:
+        return self.start <= frame and frame < self.end
+
+    pub def local_ms(self, frame: int, fps: int) -> int:
+        assert fps > 0
+        assert self.contains(frame)
+        return (frame - self.start) * 1000 // fps
+
+pub model Cut:
+    pub fps: int
+    pub shots: list[Cue]
+
+    pub def shot(mut self, name: str, frames: int) -> None:
+        """Append a named shot. Check issue() on the finished cut before sampling."""
+        mut start = 0
+        if len(self.shots)>0:
+            start = self.length()
+        self.shots.append(Cue(name=name,start=start,end=start+frames))
+
+    pub def length(self) -> int:
+        assert len(self.shots) > 0
+        return self.shots[len(self.shots)-1].end
+
+    pub def issue(self) -> str:
+        """A continuous cut has exactly one named shot at every frame."""
+        if self.fps <= 0 or len(self.shots) == 0:
+            return "Missing clock or shots"
+        mut cursor = 0
+        mut seen: list[str] = []
+        for shot in self.shots:
+            if shot.name == "" or shot.name in seen:
+                return f"Missing or duplicate cue {shot.name}"
+            if shot.start != cursor or shot.end <= shot.start:
+                return f"Invalid interval at {shot.name}, expected frame {cursor}"
+            seen.append(shot.name)
+            cursor = shot.end
+        return ""
+
+    pub def at(self, frame: int) -> Cue:
+        assert frame >= 0 and frame < self.length()
+        for shot in self.shots:
+            if shot.contains(frame):
+                return shot
+        assert false
+        return self.shots[0]
+
+    pub def start_of(self, name: str) -> int:
+        """Return the boundary in a checked cut, or -1 for an absent cue."""
+        for shot in self.shots:
+            if shot.name == name:
+                return shot.start
+        return -1
+
+pub model Hold:
+    """Stop on the last visible frame before a reveal. Waiting consumes no film time."""
+    pub before: str
+    pub replay_from: str
+
+    pub def issue(self, cut: Cut) -> str:
+        problem = cut.issue()
+        if problem != "":
+            return problem
+        reveal = cut.start_of(self.before)
+        replay = cut.start_of(self.replay_from)
+        if reveal < 0:
+            return f"Missing reveal cue {self.before}"
+        if replay < 0:
+            return f"Missing replay cue {self.replay_from}"
+        if replay >= reveal:
+            return f"Replay cue {self.replay_from} must precede {self.before}"
+        return ""
+
+    pub def frame(self, cut: Cut) -> int:
+        assert self.issue(cut) == ""
+        return cut.start_of(self.before) - 1

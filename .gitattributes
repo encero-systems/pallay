@@ -1,0 +1,16 @@
+# Keep private productions and review material out of future Git archives.
+docs/brand export-ignore
+docs/implementation/qa export-ignore
+docs/implementation/motion-acceptance.md export-ignore
+docs/implementation/motion-score.md export-ignore
+examples/motion-lab export-ignore
+examples/crystal-forge export-ignore
+examples/motion-web/managed export-ignore
+examples/diagram-lab/qa-receipt.json export-ignore
+examples/diagram-lab/QA.md export-ignore
+tools/api-publication export-ignore
+__research__ export-ignore
+private export-ignore
+motion.project-plan.md export-ignore
+motion.backlog.md export-ignore
+crystal-forge.project-plan.md export-ignore

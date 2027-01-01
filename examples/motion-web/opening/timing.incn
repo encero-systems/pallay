@@ -1,0 +1,53 @@
+"""One lesson per clock, two sample rates, one reversible stage."""
+from document.tree import element, content
+from document.sections import stack, eyebrow, paragraph, link, download
+from targets.publication_web import Publication
+from targets.motion_stage import StageCopy, MotionStage, play_link, replay, title
+
+
+def appearance() -> str:
+    return """.chapter code{color:#92efdf;font-size:clamp(.8rem,1.3vw,1.1rem);max-width:41vw;display:block;overflow-wrap:anywhere}.chapter .actions{gap:1.1rem;font-size:1rem}.chapter p{margin:1em 0;max-width:min(35vw,25em)}.chapter small{display:block;margin-bottom:1em}.chapter .actions{margin-top:1.35rem}.chapter h1,.chapter h2{font-size:min(6vw,10vh)}#reveal{height:100dvh;pointer-events:none}
+@media(max-aspect-ratio:1059/1000){.chapter code{max-width:87vw}.chapter .actions{font-size:.92rem}.chapter p{max-width:min(87vw,28em);margin:.7em 0}.chapter h1,.chapter h2{font-size:min(10vw,6.6svh)}.chapter .actions{margin-top:.8em}.chapter{bottom:12%}}
+@media(max-height:740px) and (orientation:portrait){.chapter p{display:none}.chapter code{margin-top:.7rem}}@media(max-height:520px){.chapter p{display:none}.chapter .primary{min-height:36px;padding:.65rem}.chapter .actions{font-size:.86rem}.chapter .actions{margin-top:.5rem}.chapter p{font-size:.9rem}.chapter small{margin-bottom:.55em}.chapter h1{font-size:7vh}}"""
+
+
+pub model Lesson:
+    pub clock: str
+    pub headline: str
+    pub prompt: str
+    pub track: str
+
+    pub def page(self, copy: StageCopy, colors: list[str], geometry: str, slow: bool) -> Publication:
+        mut other = "slow-"+self.clock+".html"
+        mut switch = "Try 40 ms"
+        mut rate = "20"
+        mut actor = "studio.mjs"
+        mut bundle = "weave.zip"
+        if slow:
+            switch = "Try 20 ms"
+            other = "normal-"+self.clock+".html"
+            rate = "40"
+            actor = "slow-"+self.clock+".mjs"
+            bundle = "slow-"+self.clock+".zip"
+        mut code = "program("+self.track+","+rate
+        if self.clock=="light":
+            code += ',light.start_of("breath")'
+        stage = MotionStage(copy=copy,colors=colors,geometry=geometry,
+            header=[link("Back to lesson","guide.html#"+self.clock)],
+            opening=[
+                eyebrow(self.clock+" · "+rate+" ms per tick"),element("h1",{},[content(self.headline)]),
+                paragraph(self.prompt),element("code",{},[content(code+")")]),
+                stack("actions",[link(switch,other),download("Download this version",bundle)]),
+                stack("actions",[play_link()]),
+            ],
+            closing=[title("Compare","the timing.","h2"),stack("actions",[link(switch,other,"primary"),replay()])])
+        return Publication(title="Pallay — Weave workshop · "+self.clock+" · "+rate+" ms",icon="symbol.svg",theme="#030304",
+                           styles=["site.css"],css=appearance(),module=actor,body=[stage.view()])
+
+
+pub def lessons() -> list[Lesson]:
+    return [
+        Lesson(clock="camera",track="camera",headline="Pull back.",prompt="Press play and time the reveal. Drag the slider to rewind it at your own speed."),
+        Lesson(clock="light",track="light",headline="Watch the light.",prompt="Leave the slider still. Follow the glint across the fibers and watch for its return."),
+        Lesson(clock="pluck",track="touch",headline="Pluck a strand.",prompt="Tap a crossing and release. Watch the fibers open, bounce and settle."),
+    ]

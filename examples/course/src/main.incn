@@ -12,7 +12,7 @@ def main() -> None:
         inputs=[BuildInput(name="consumer/main.incn", path="src/main.incn"), BuildInput(
             name="consumer/app.incn",
             path="src/app.incn",
-        ), BuildInput(name="consumer/manifest", path="incan.toml"), BuildInput(name="consumer/lock", path="incan.lock"), BuildInput(
+        ), BuildInput(name="consumer/manifest", path="loaf.toml"), BuildInput(name="consumer/lock", path="oven.lock"), BuildInput(
             name="pallay/facade",
             path="../../src/lib.incn",
         ), BuildInput(name="pallay/contracts", path="../../src/weave/contracts.incn"), BuildInput(
@@ -27,9 +27,9 @@ def main() -> None:
         ), BuildInput(name="pallay/semantics", path="../../src/core/semantic_model_v2.incn"), BuildInput(
             name="pallay/contract",
             path="../../src/core/experience_contract.incn",
-        ), BuildInput(name="pallay/manifest", path="../../incan.toml"), BuildInput(
+        ), BuildInput(name="pallay/manifest", path="../../loaf.toml"), BuildInput(
             name="pallay/lock",
-            path="../../incan.lock",
+            path="../../oven.lock",
         ), BuildInput(name="pallay/src/main.incn", path="../../src/main.incn"), BuildInput(
             name="pallay/src/core/surface.incn",
             path="../../src/core/surface.incn",

@@ -1,6 +1,6 @@
 """Explicit component imports retain source identity and final document safety."""
 
-from markdown.assembly import MarkdownAssembly
+from pub::pallay.markdown.assembly import MarkdownAssembly
 from std.testing import assert_eq, assert_false, assert_true
 from pub::pallay import (
     DocumentNode,

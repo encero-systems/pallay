@@ -1,7 +1,7 @@
 """Behavior tests for Pallay's typed surface artifact and static projection spike."""
 
 from std.testing import assert_eq, assert_false, assert_true
-from core.surface import (
+from pub::pallay.core.surface import (
     ConstraintArtifact,
     ConstraintKind,
     SurfaceArtifact,

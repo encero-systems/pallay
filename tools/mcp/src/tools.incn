@@ -1,0 +1,151 @@
+"""Read-only operations on supplied values. No source execution or project access."""
+from std.json import JsonValue
+from companion import Reply, example, diagram, propose, scene
+from std.mcp import ToolSpec, IntegerBounds, closed_tool_arguments
+from std.serde.json import Deserialize
+from pub::pallay import measure_text, sans_metrics, body_metrics, mono_metrics, parse_markdown
+from pub::pallay.weave.motion.score import Scene, linear, tween
+
+
+@derive(Deserialize)
+model Caption:
+    pub text: str
+    pub face: str
+    pub size: int
+
+
+@derive(Deserialize)
+model Document:
+    pub source: str
+
+
+@derive(Deserialize)
+model Channel:
+    pub curve: str
+    pub frames: int
+    pub frame: int
+
+
+@derive(Deserialize)
+model Example:
+    pub kind: str
+
+
+@derive(Deserialize)
+model Proposal:
+    pub source: str
+    pub base: str
+    pub action: str
+    pub target: str
+    pub value: str
+
+
+@derive(Deserialize)
+model Sample:
+    pub source: str
+    pub shot: str
+    pub cue: str
+    pub frame: int
+
+
+pub def specifications() -> Result[JsonValue,str]:
+    tools = [
+        ToolSpec(name="measure_caption",description="Measure a one-line caption in pixels with Pallay fonts. Face is body, title or mono. Size is in pixels.",
+            fields=Caption.__fields__(),read_only=true,open_world=false,integer_bounds=Some(IntegerBounds(minimum=1,maximum=512))),
+        ToolSpec(name="inspect_markdown",description="Parse up to 8192 characters of inline Markdown. Return heading and diagram counts and Pallay diagnostics.",
+            fields=Document.__fields__(),read_only=true,open_world=false),
+        ToolSpec(name="sample_motion",description="Sample 0 to 1000 progress on a Pallay Motion channel. Choose linear or tween, duration frames 1 to 36000, frame 0 through frames.",
+            fields=Channel.__fields__(),read_only=true,open_world=false),
+        ToolSpec(name="get_example",description="Get editable source for kind diagram (sketch with edge ingest) or scene (COMIC ferry, cue gate).",
+            fields=Example.__fields__(),read_only=true,open_world=false),
+        ToolSpec(name="inspect_diagram",description="Check a Pallay sketch. Get revision, dimensions, node boxes, routes and layout warnings. Use get_example for syntax.",
+            fields=Document.__fields__(),read_only=true,open_world=false),
+        ToolSpec(name="preview_diagram",description="Inspect a Pallay sketch and return its offline SVG as an embedded resource.",
+            fields=Document.__fields__(),read_only=true,open_world=false),
+        ToolSpec(name="propose_diagram_edit",description="Use source and base revision from inspect_diagram. Set action label for a named edge or below for a node and anchor ID. Returns revised source and SVG without saving.",
+            fields=Proposal.__fields__(),read_only=true,open_world=false),
+        ToolSpec(name="inspect_scene",description="Inspect a COMIC Motion reel. Use a shot name, cue and frame -1, or an empty cue and a frame number. Returns cues and sampled channel values.",
+            fields=Sample.__fields__(),read_only=true,open_world=false,integer_bounds=Some(IntegerBounds(minimum= -1,maximum=1000000))),
+        ToolSpec(name="preview_scene",description="View a COMIC Motion track sheet as SVG. Supply shot, cue and frame -1, or an empty cue and a frame number. Up to 32 channels.",
+            fields=Sample.__fields__(),read_only=true,open_world=false,integer_bounds=Some(IntegerBounds(minimum= -1,maximum=1000000))),
+    ]
+    mut result: list[JsonValue] = []
+    for tool in tools:
+        result.append(tool.to_json_value()?)
+    return Ok(JsonValue.object({"tools":JsonValue.array(result)}))
+
+
+def measure(c: Caption) -> Result[str,str]:
+    if len(c.text)>2048 or c.size<1 or c.size>512:
+        return Err("Use at most 2048 characters and a size from 1 to 512")
+    if c.face not in ["title","body","mono"]:
+        return Err("Choose body, title or mono")
+    mut widths = sans_metrics()
+    if c.face=="body":
+        widths = body_metrics()
+    if c.face=="mono":
+        widths = mono_metrics()
+    pixels = measure_text(c.text,c.size,widths)?
+    return Ok(f"{pixels} px")
+
+
+def inspect(doc: Document) -> Result[str,str]:
+    if len(doc.source)>8192:
+        return Err("Expected at most 8192 characters")
+    page = parse_markdown(doc.source)?
+    counts = f"Headings {len(page.headings)}, diagrams {len(page.diagrams)}, diagnostics {len(page.diagnostics)}"
+    return Ok("\n".join([counts]+page.diagnostics))
+
+
+def sample(c: Channel) -> Result[str,str]:
+    if c.curve not in ["linear","tween"] or c.frames<1 or c.frames>36000 or c.frame<0 or c.frame>c.frames:
+        return Err("Choose linear or tween, 1 to 36000 frames and a frame within the channel")
+    mut scene = Scene()
+    scene.cue("start",0)
+    if c.curve=="linear":
+        scene.at("start",linear("progress",0,1000,c.frames))
+    else:
+        scene.at("start",tween("progress",0,1000,c.frames))
+    score = scene.resolve()?
+    value = score.sample(c.frame).value("progress")
+    return Ok(f"Frame {c.frame} of {c.frames}, progress {value}/1000")
+
+
+pub def known(name: str) -> bool:
+    match specifications():
+        Ok(catalog) =>
+            for tool in catalog.get("tools").unwrap().as_array().unwrap():
+                if tool.get("name").unwrap().as_str().unwrap()==name:
+                    return true
+        Err(_) => pass
+    return false
+
+
+pub def invoke(name: str, arguments: JsonValue) -> Result[Reply,str]:
+    data = arguments.to_json().map_err((error) => error.message())?
+    if name=="measure_caption":
+        closed_tool_arguments(arguments,Caption.__fields__())?
+        return Ok(Reply(summary=measure(Caption.from_json(data)?)?))
+    if name=="inspect_markdown":
+        closed_tool_arguments(arguments,Document.__fields__())?
+        return Ok(Reply(summary=inspect(Document.from_json(data)?)?))
+    if name=="sample_motion":
+        closed_tool_arguments(arguments,Channel.__fields__())?
+        return Ok(Reply(summary=sample(Channel.from_json(data)?)?))
+    if name=="get_example":
+        closed_tool_arguments(arguments,Example.__fields__())?
+        requested = Example.from_json(data)?
+        return Ok(Reply(summary=example(requested.kind)?))
+    if name in ["inspect_diagram","preview_diagram"]:
+        closed_tool_arguments(arguments,Document.__fields__())?
+        sketch = Document.from_json(data)?
+        return diagram(sketch.source,name=="preview_diagram")
+    if name=="propose_diagram_edit":
+        closed_tool_arguments(arguments,Proposal.__fields__())?
+        edit = Proposal.from_json(data)?
+        return propose(edit.source,edit.base,edit.action,edit.target,edit.value)
+    if name in ["inspect_scene","preview_scene"]:
+        closed_tool_arguments(arguments,Sample.__fields__())?
+        selection = Sample.from_json(data)?
+        return scene(selection.source,selection.shot,selection.cue,selection.frame,name=="preview_scene")
+    return Err("Unknown tool")

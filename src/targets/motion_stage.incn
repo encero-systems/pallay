@@ -1,0 +1,94 @@
+"""An interactive stage for the fiber renderer. All captions and controls use the validated document tree."""
+from document.tree import DocumentNode, element, content
+from targets.publication_web import Publication
+
+
+pub model StageCopy:
+    pub name: str
+    pub headline: str
+    pub emphasis: str
+    pub instruction: str
+    pub finale: str
+    pub ending: str
+    pub gesture: str
+
+
+def link(label: str, url: str, style: str) -> DocumentNode:
+    return element("a",{"class":style,"href":url},[content(label)])
+
+
+pub def title(first: str, accent: str, level: str) -> DocumentNode:
+    return element(level,{},[content(first),element("br",{},[]),element("em",{},[content(accent)])])
+
+
+def playback(reveal: str) -> DocumentNode:
+    # Keep one path for the host's play/pause icon swap.
+    icon = element("path",{"fill":"currentColor","d":"M6 4h4v16H6zM14 4h4v16h-4z"},[])
+    image = element("svg",{"viewBox":"0 0 24 24","width":"24","height":"24","aria-hidden":"true"},[icon])
+    return element("footer",{},[
+        element("a",{"class":"scroll","href":reveal},[
+            element("span",{"class":"line"},[]),element("span",{"class":"prompt"},[content("Scroll to unweave")])]),
+        element("input",{"class":"timeline","type":"range","min":"0","max":"1000","step":"1","value":"0","aria-label":"Weave position"},[]),
+        element("span",{"class":"hint","aria-hidden":"true"},[content("Pull a strand")]),
+        element("button",{"id":"pause","aria-label":"Pause motion","title":"Pause motion","hidden":""},[image]),
+    ])
+
+
+pub def play_link() -> DocumentNode:
+    icon = element("svg",{"width":"14","height":"16","viewBox":"0 0 14 16","aria-hidden":"true"},[
+        element("path",{"d":"M1 1L13 8L1 15Z","fill":"currentColor"},[]),
+    ])
+    return element("a",{"class":"primary play","href":"#reveal"},[icon,content("Play the weave")])
+
+
+pub model MotionStage:
+    """The host binds one canvas, a pair of reversible chapters and one timeline."""
+    pub copy: StageCopy
+    pub colors: list[str]
+    pub geometry: str
+    pub header: list[DocumentNode]
+    pub opening: list[DocumentNode]
+    pub closing: list[DocumentNode]
+    pub home: str = "#story"
+    # A longer page needs a document anchor instead of the player’s end-of-page shortcut.
+    pub reveal: str = "#reveal"
+
+    pub def view(self) -> DocumentNode:
+        assert len(self.colors)==6 and self.geometry!=""
+        brand = element("a",{"class":"word","href":self.home,"aria-label":self.copy.name+" home"},[
+            element("img",{"src":"symbol.svg","alt":""},[]),content(self.copy.name.lower()),
+        ])
+        mut items = [brand]
+        for item in self.header:
+            items.append(item)
+        field = element("div",{"class":"field"},[
+            element("img",{"src":"pallay.svg","class":"still","alt":""},[]),
+            element("canvas",{"aria-hidden":"true"},[]),
+        ])
+        stage = element("section",{"class":"stage","aria-label":self.copy.name,"data-palette":" ".join(self.colors),"data-loom":self.geometry},[
+            field,element("div",{"class":"shade"},[]),element("header",{},items),
+            element("button",{"class":"pluck","aria-label":self.copy.gesture},[]),
+            element("div",{"class":"chapter intro"},self.opening),
+            element("div",{"class":"chapter second","inert":"","aria-hidden":"true"},self.closing),
+            playback(self.reveal),
+        ])
+        return element("main",{"id":"story"},[stage,element("div",{"id":"reveal"},[])])
+
+
+pub def replay() -> DocumentNode:
+    return element("button",{"class":"text replay"},[content("Play again")])
+
+
+pub def stage_page(copy: StageCopy, colors: list[str], geometry: str) -> str:
+    stage = MotionStage(copy=copy,colors=colors,geometry=geometry,header=[link("View SVG","symbol.svg","text")],
+        opening=[
+            title(copy.headline,copy.emphasis,"h1"),element("p",{},[content(copy.instruction)]),
+            element("div",{"class":"actions"},[play_link()]),
+        ],
+        closing=[
+            title(copy.finale,copy.ending,"h2"),
+            element("div",{"class":"actions"},[link("Back to start","#story","primary"),replay()]),
+        ])
+    css = """.chapter p{margin:1em 0;max-width:min(35vw,25em)}#reveal{height:100dvh;pointer-events:none}
+@media(max-aspect-ratio:1059/1000){.chapter p{max-width:87vw}}@media(max-height:500px){.chapter p{display:none}}"""
+    return Publication(title=copy.name,styles=["site.css"],icon="symbol.svg",module="stage.mjs",css=css,body=[stage.view()]).render().unwrap()

@@ -22,7 +22,7 @@ for(const name of ['course','koheesio']){
   });
   test(`${name}: receipt hashes exact generated files`,async()=>{
     const receipt=await load(new URL('receipt.json',base));
-    assert.match(receipt.receipt.compiler,/Incan 0\.5\.1 sha256:[0-9a-f]{64}/i);
+    assert.match(receipt.receipt.compiler,/Incan 0\.6\.0-dev\.17 sha256:[0-9a-f]{64}/i);
     assert.ok(receipt.receipt.inputs.length>=14);
     for(const file of receipt.receipt.outputs){assert.equal(hash(await readFile(new URL(file.path,base))),file.digest,file.path);}
     assert.equal(hash(JSON.stringify(receipt.receipt)),receipt.publication);

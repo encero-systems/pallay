@@ -3,7 +3,7 @@ from records import Appearance, Component, Connection, Diagram, index_of, identi
 
 
 pub def normalize(authored: Diagram) -> Result[Diagram, str]:
-    mut diagram = authored
+    mut diagram = authored.clone()
     if diagram.family not in ["architecture", "sequence", "state"]:
         return Err("Family must be architecture, sequence or state")
     if diagram.theme not in ["paper", "steel", "ink"]:
@@ -16,7 +16,7 @@ pub def normalize(authored: Diagram) -> Result[Diagram, str]:
         for phase in diagram.phases:
             if phase.initial:
                 initial += 1
-            mut old = Component(id=phase.id,kind="state",title=phase.title,appearance=Appearance())
+            mut old = Component(id=phase.id,kind="state",title=phase.title)
             index = index_of(diagram.nodes,phase.id)
             if index >= 0:
                 old = diagram.nodes[index]
@@ -29,7 +29,7 @@ pub def normalize(authored: Diagram) -> Result[Diagram, str]:
             if not identifier(transition.id) or transition.id in ids:
                 return Err("Transition IDs must be unique: " + transition.id)
             ids.append(transition.id)
-            mut label = transition.event
+            mut label = transition.event.clone()
             if transition.guard != "":
                 label += "\n["+transition.guard+"]"
             if transition.effect != "":
@@ -68,7 +68,12 @@ pub def normalize(authored: Diagram) -> Result[Diagram, str]:
             return Err("Sequence diagrams declare actors, not architecture components")
         if node.span < 1 or node.span > 8 or node.row < -1 or node.row > 7 or node.column < -1 or node.column > 5:
             return Err("Placement outside experimental bounds for " + node.id)
+    mut edge_ids: list[str] = []
     for edge in diagram.edges:
+        if edge.id != "":
+            if diagram.family != "architecture" or not identifier(edge.id) or edge.id in edge_ids:
+                return Err("Invalid or repeated architecture edge ID: "+edge.id)
+            edge_ids.append(edge.id)
         if edge.source not in ids or edge.target not in ids:
             return Err("Connection has an unknown endpoint: " + edge.source + " -> " + edge.target)
         if edge.kind not in ["data", "signal", "accent", "request", "response", "event", "dependency", "transition"]:
@@ -88,8 +93,17 @@ pub def normalize(authored: Diagram) -> Result[Diagram, str]:
                 return Err("Unknown or multiply grouped component: " + id)
             grouped.append(id)
     for intent in diagram.intents:
-        if intent.kind not in ["align", "before"] or len(intent.members) < 2:
-            return Err("Composition intent must be align or before with at least two components")
+        if intent.kind == "below":
+            if diagram.family != "architecture" or len(intent.members) != 2 or intent.members[0] == intent.members[1]:
+                return Err("Use below with two distinct architecture components")
+            for id in intent.members:
+                if id in grouped:
+                    return Err("Below does not yet support grouped components: "+id)
+                for other in diagram.intents:
+                    if other.kind == "align" and id in other.members:
+                        return Err("Cannot combine below and align on "+id)
+        elif intent.kind not in ["align", "before"] or len(intent.members) < 2:
+            return Err("Use align, before or below with at least two components")
         for id in intent.members:
             if id not in ids:
                 return Err("Unknown composition component: " + id)

@@ -17,7 +17,7 @@ Verified on 2026-10-20 with Incan 0.5.1 on macOS, using a task-local Oven cache.
 
 The checked commands are in the [root README](../../README.md) and [authoring guide](../authoring.md). Generated `receipt.json` and `reference.json` accompany each consumer publication. The build wrapper records the compiler version and executable hash. No generated output was hand-edited.
 
-![Koheesio package consumer with failed task selected](qa/koheesio.png)
+The original visual review included a local screenshot. The public verification record describes the checks without distributing that capture.
 
 A broad `git diff --check` still reports pre-existing whitespace in the inherited positioning paper and its index. Those files were preserved; they are not newly introduced implementation formatting defects.
 

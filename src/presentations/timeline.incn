@@ -1,0 +1,87 @@
+"""Sample a presentation timeline without a mutable browser clock."""
+from weave.motion.score import Score, Pose
+
+
+pub def place_label(x: int, width: int, left: int, right: int) -> Result[str,str]:
+    """Keep the supplied origin. Refuse labels that cannot fit on either side."""
+    if width<0 or x<left or x>right:
+        return Err("Invalid caption bounds")
+    if min([x-left,right-x])*2>=width:
+        return Ok("middle")
+    if x+width<=right:
+        return Ok("start")
+    if x-width>=left:
+        return Ok("end")
+    return Err("Caption cannot fit at this position")
+
+
+pub model Track:
+    """A row spans one pair of named cues. Each unit of progress is 1/100 minute."""
+    pub channel: str
+    pub title: str
+    pub begins: str
+    pub ends: str
+
+
+pub model Moment:
+    pub cue: str
+    pub words: str
+
+
+pub model Timeline:
+    """A bounded inspection surface for a resolved schedule with a deadline."""
+    pub score: Score
+    pub rows: list[Track]
+    pub moments: list[Moment]
+    pub frames_per_minute: int
+    pub deadline: str
+    pub completion: str
+
+    pub def at_frame(self, frame: int) -> Result[Pose,str]:
+        if frame<0 or frame>self.score.duration:
+            return Err(f"Frame {frame} outside 0..{self.score.duration}")
+        return Ok(self.score.sample(frame))
+
+    pub def at_cue(self, name: str) -> Result[Pose,str]:
+        if name not in self.score.cues:
+            return Err("Unknown cue "+name)
+        return self.at_frame(self.score.start_of(name))
+
+    pub def ready(self) -> int:
+        return self.score.start_of(self.completion)//self.frames_per_minute
+
+    pub def on_time(self) -> bool:
+        return self.score.start_of(self.completion)<=self.score.start_of(self.deadline)
+
+    pub def validate(self) -> Result[None,str]:
+        """Only positive, whole-minute rows with a single linear span are supported."""
+        if self.frames_per_minute<=0 or self.score.duration<=0 or self.score.duration%self.frames_per_minute!=0:
+            return Err("Expected a positive whole-minute time scale")
+        if len(self.rows)==0 or len(self.moments)==0:
+            return Err("Missing tasks or narrative")
+        gate = self.at_cue(self.deadline)?
+        ready_at = self.at_cue(self.completion)?
+        if gate.frame%self.frames_per_minute!=0 or ready_at.frame%self.frames_per_minute!=0:
+            return Err("Expected whole-minute deadline and completion")
+        mut previous = -1
+        for beat in self.moments:
+            point = self.at_cue(beat.cue)?
+            if point.frame<=previous or (previous<0 and point.frame!=0):
+                return Err("Narration must start at zero and advance at "+beat.cue)
+            previous = point.frame
+        mut seen: list[str] = []
+        for row in self.rows:
+            a = self.at_cue(row.begins)?
+            b = self.at_cue(row.ends)?
+            if row.channel in seen or b.frame<=a.frame or a.frame%self.frames_per_minute!=0 or b.frame%self.frames_per_minute!=0:
+                return Err("Invalid task interval "+row.channel)
+            seen.append(row.channel)
+            mut count = 0
+            for span in self.score.spans:
+                if span.channel==row.channel:
+                    count += 1
+                    if span.start!=a.frame or span.stop!=b.frame or span.length!=b.frame-a.frame or span.smooth or span.first!=0 or span.last*self.frames_per_minute!=100*span.length:
+                        return Err("Expected linear progress for "+row.channel)
+            if count!=1:
+                return Err("Missing or repeated track "+row.channel)
+        return Ok(None)

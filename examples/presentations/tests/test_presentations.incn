@@ -1,0 +1,95 @@
+"""Ferry rehearsal with the same score used in the presentation."""
+from std.testing import test
+from pub::pallay import sans_metrics
+from ferry import crossing, edition, interactive
+from pub::pallay.presentations.timeline import place_label
+from pub::pallay import measure_text
+from pub::pallay.document.illustration import caption
+
+@test
+def test_the_join_and_the_deadline() -> Result[None,str]:
+    # -- Arrange --
+    late = crossing(false,0)?
+    early = crossing(true,0)?
+    limit = crossing(true,4)?
+    miss = crossing(true,5)?
+    # -- Act --
+    before = late.at_cue("gate")?
+    finish = late.at_cue("ready")?
+    again = late.at_cue("gate")?
+    # -- Assert --
+    assert before.value("papers")==400
+    assert finish.value("papers")==600
+    assert again.value("papers")==400
+    assert late.ready()==20 and early.ready()==14
+    assert limit.ready()==18 and miss.ready()==19
+    assert limit.on_time() and not miss.on_time()
+    assert late.at_frame(-1).is_err() and late.at_frame(401).is_err()
+    assert late.at_cue("absent").is_err()
+    assert late.at_frame(359)?.value("papers")==395
+    assert late.at_frame(361)?.value("papers")==405
+    return Ok(None)
+
+@test
+def test_font_and_anchors() -> Result[None,str]:
+    # -- Arrange --
+    wide = measure_text("WWW",20,sans_metrics())?
+    narrow = measure_text("iii",20,sans_metrics())?
+    # -- Act --
+    left = place_label(2,wide,0,320)?
+    right = place_label(318,wide,0,320)?
+    # -- Assert --
+    assert wide>narrow
+    assert left=="start" and right=="end"
+    assert place_label(150,wide,0,320)?=="middle"
+    assert place_label(2,400,0,320).is_err()
+    assert measure_text("⛴",20,sans_metrics()).is_err()
+    assert caption(0,0,"Old",12,"blue").attributes["text-anchor"]=="middle"
+    assert caption(0,0,"New",12,"blue","end").attributes["text-anchor"]=="end"
+    return Ok(None)
+
+@test
+def test_offline_snapshot() -> Result[None,str]:
+    # -- Arrange --
+    run = crossing(false,0)?
+    # -- Act --
+    shot = edition(run,360)?
+    # -- Assert --
+    assert shot.contains("06:18")
+    assert shot.contains("4 of 6")
+    assert not shot.contains("<script")
+    assert not shot.contains("@keyframes")
+    assert edition(run,360)?==shot
+    return Ok(None)
+
+@test
+def test_delay_and_retiming() -> Result[None,str]:
+    # -- Arrange --
+    shifted = crossing(true,5)?
+    shortened = crossing(true,0)?
+    # -- Act --
+    gate = shifted.at_cue("gate")?
+    shifted.validate()?
+    shortened.validate()?
+    # -- Assert --
+    assert gate.value("papers")==500 and gate.value("load")==500
+    assert shifted.at_cue("checked")?.frame-shortened.at_cue("checked")?.frame==100
+    assert shifted.at_cue("gate")?.frame==shortened.at_cue("gate")?.frame
+    assert crossing(false,4).is_err()
+    return Ok(None)
+
+@test
+def test_branches_share_the_same_clock() -> Result[None,str]:
+    # -- Arrange --
+    run = crossing(false,0)?
+    # -- Act --
+    page = interactive()?
+    # -- Assert --
+    assert len(page.split("@keyframes "))-1==8
+    assert len(page.split("class=\"bar row"))-1==12
+    assert page.contains("06:19") and page.contains("Just in time")
+    assert page.contains("prefers-reduced-motion")
+    assert not page.contains("<script")
+    assert page.contains("--seek:18000ms")
+    assert run.at_cue("gate")?.frame==360
+    return Ok(None)

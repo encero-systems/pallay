@@ -97,7 +97,7 @@ def test_search_observation_rejects_stale_duplicate_and_idle() -> Result[None, s
     state = advance_search_session(state, event(SearchEventKind.Query, query="private second"))
     stale = event(SearchEventKind.Result, revision=1, status=SearchStatus.Empty)
     # -- Act & Assert --
-    assert observe_search_completion(context(), activity, state, stale, 20)? == None
+    assert observe_search_completion(context(), activity, state, stale, 20)? is None
     state = advance_search_session(state, stale)
     current = event(SearchEventKind.Result, revision=2, status=SearchStatus.Empty, total=Some(0))
     match observe_search_completion(context(), activity, state, current, 20)?:
@@ -107,8 +107,8 @@ def test_search_observation_rejects_stale_duplicate_and_idle() -> Result[None, s
             assert not component_observation_json(observation).contains("private")
         None => return Err("Current result was not observed")
     state = advance_search_session(state, current)
-    assert observe_search_completion(context(), activity, state, current, 20)? == None
-    assert observe_search_completion(context(), activity, state, event(SearchEventKind.Ready), 20)? == None
+    assert observe_search_completion(context(), activity, state, current, 20)? is None
+    assert observe_search_completion(context(), activity, state, event(SearchEventKind.Ready), 20)? is None
     return Ok(None)
 
 
@@ -129,8 +129,8 @@ def test_limit_zero_and_failure_preserve_unknown_counts() -> Result[None, str]:
     match observe_search_completion(context(), activity, state, event(SearchEventKind.Failed), 20)?:
         Some(observation) =>
             assert observation.outcome == ComponentOutcome.Unavailable
-            assert observation.displayed_count == None
-            assert observation.total_count == None
+            assert observation.displayed_count is None
+            assert observation.total_count is None
         None => return Err("Unavailable component was not observed")
     return Ok(None)
 

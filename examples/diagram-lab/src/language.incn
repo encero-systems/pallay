@@ -3,13 +3,25 @@ from records import Appearance, Component, Connection, Diagram, Group, Note, Mes
 from semantics import normalize
 
 
-def tokens(line: str) -> Result[list[str], str]:
+pub model SketchLine:
+    """Character spans include quotes and escapes, never surrounding whitespace or comments."""
+    pub fields: list[str]
+    pub starts: list[int]
+    pub ends: list[int]
+
+
+pub def scan_line(line: str) -> Result[SketchLine, str]:
     mut out: list[str] = []
+    mut starts: list[int] = []
+    mut ends: list[int] = []
+    mut at = 0
     mut word = ""
     mut quoted = false
     mut escaped = false
     mut started = false
     for ch in line:
+        if not started and ch not in [" ", "\t", "\r", "#"]:
+            starts.append(at)
         if escaped:
             if ch == "n":
                 word += "\n"
@@ -28,16 +40,19 @@ def tokens(line: str) -> Result[list[str], str]:
         elif (ch == " " or ch == "\t" or ch == "\r") and not quoted:
             if started:
                 out.append(word)
+                ends.append(at)
                 word = ""
                 started = false
         else:
             word += ch
             started = true
+        at += 1
     if quoted or escaped:
         return Err("Unclosed quoted text")
     if started:
         out.append(word)
-    return Ok(out)
+        ends.append(at)
+    return Ok(SketchLine(fields=out,starts=starts,ends=ends))
 
 
 def positive(value: str) -> Result[int, str]:
@@ -63,10 +78,20 @@ pub def parse(source: str) -> Result[Diagram, str]:
     for line in source.split("\n"):
         line_number += 1
         prefix = "Line " + str(line_number) + ": "
-        t = tokens(line).map_err((error) => prefix + error)?
+        mut t: list[str] = []
+        match scan_line(line):
+            Err(error) => return Err(prefix+error)
+            Ok(row) => t = row.fields
         if len(t) == 0:
             continue
-        command = t[0]
+        mut edge_id = ""
+        mut command = t[0].clone()
+        if command == "edge":
+            if len(t) < 5 or not identifier(t[1]):
+                return Err(prefix+"Expected edge ID source -> target")
+            edge_id = t[1].clone()
+            t = t[1:]
+            command = "connect"
         if command in ["diagram", "describe", "theme", "family"] and len(t) == 2:
             if command == "diagram":
                 diagram.title = t[1]
@@ -93,7 +118,7 @@ pub def parse(source: str) -> Result[Diagram, str]:
             diagram.groups.append(Group(id=t[1],title=t[2],members=t[3:]))
         elif command == "column" and len(t) >= 2:
             columns.append(t[1:])
-        elif command in ["align", "before"] and len(t) >= 3:
+        elif command in ["align", "before", "below"] and len(t) >= 3:
             diagram.intents.append(Intent(kind=command,members=t[1:]))
         elif command in ["row", "span"] and len(t) == 3:
             n = positive(t[2]).map_err((error) => prefix + error)?
@@ -113,6 +138,10 @@ pub def parse(source: str) -> Result[Diagram, str]:
                 icons[t[1]] = t[2]
             else:
                 treatments[t[1]] = t[2]
+        elif command == "emphasize" and len(t) == 2 and identifier(t[1]):
+            emphases.append(t[1])
+        elif command == "stroke" and len(t) == 3 and identifier(t[1]):
+            strokes[t[1]] = t[2]
         elif command == "emphasize" and len(t) == 4 and t[2] == "->":
             emphases.append(t[1]+"->"+t[3])
         elif command == "stroke" and len(t) == 5 and t[2] == "->":
@@ -135,7 +164,7 @@ pub def parse(source: str) -> Result[Diagram, str]:
                 below = true
             if len(label) > 100:
                 return Err(prefix + "Keep connection labels within 100 characters")
-            diagram.edges.append(Connection(source=t[1],target=t[3],label=label,kind=kind,below=below))
+            diagram.edges.append(Connection(source=t[1],target=t[3],label=label,kind=kind,below=below,stroke="auto",emphasis=false,id=edge_id))
         elif command == "message" and len(t) in [7,8] and t[3] == "->":
             mut reply = ""
             if len(t) == 8:
@@ -189,12 +218,16 @@ pub def parse(source: str) -> Result[Diagram, str]:
     mut styled: list[Connection] = []
     mut used_styles: list[str] = []
     for edge in diagram.edges:
-        key = edge.source+"->"+edge.target
+        mut key = edge.source+"->"+edge.target
+        if edge.id != "":
+            if key in strokes or key in emphases:
+                return Err("Style a named connection by its edge ID: "+edge.id)
+            key = edge.id
         if key in strokes or key in emphases:
             if key in used_styles:
                 return Err("Stroke override is ambiguous for repeated connection: " + key)
             used_styles.append(key)
-        styled.append(Connection(source=edge.source,target=edge.target,label=edge.label,kind=edge.kind,below=edge.below,stroke=strokes.get(key).unwrap_or("auto"),emphasis=key in emphases))
+        styled.append(Connection(source=edge.source,target=edge.target,label=edge.label,kind=edge.kind,below=edge.below,stroke=strokes.get(key).unwrap_or("auto"),emphasis=key in emphases,id=edge.id))
     for key in strokes.keys():
         if key not in used_styles:
             return Err("Unknown styled connection: " + key)

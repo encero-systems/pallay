@@ -1,82 +1,17 @@
-"""Standalone browser test drive and script-to-SVG export, authored in Incan."""
-import std.async
-from rust::std::process import exit
-from std.environ import get_or
+"""Offline export of a supplied sketch. The old web experiment lives in legacy/."""
 from std.fs import Path
-from std.serde import json
-from std.web import App, Response, route
-from std.web.request import Query
-from presentation import page, render
-from samples import platform, pipeline, examples
-from stress_examples import stress_examples
-from stress_presentation import stress_page
+from std.environ import get_or
+from samples import pipeline
+from presentation import render
 
 
-@derive(json)
-pub model DrawRequest:
-    pub source: str
-
-
-@derive(json)
-pub model ExampleRequest:
-    pub name: str
-
-
-@route("/")
-async def index() -> Response:
-    return Response.html(page(platform(), "reference"))
-
-
-@route("/pipeline")
-async def automatic() -> Response:
-    return Response.html(page(pipeline(), "pipeline"))
-
-
-@route("/example")
-async def example(request: Query[ExampleRequest]) -> Response:
-    for item in examples():
-        if item.id == request.name:
-            return Response.html(page(item.source, item.id))
-    return Response.status(404, "Unknown diagram example")
-
-
-@route("/draw")
-async def draw(request: Query[DrawRequest]) -> Response:
-    if len(request.source) > 24000:
-        return Response.status(413, "The diagram lab accepts at most 24,000 characters")
-    return Response.html(page(request.source))
-
-
-@route("/stress")
-async def stress_index() -> Response:
-    return Response.html(stress_page())
-
-
-@route("/stress/example")
-async def stress_example(request: Query[ExampleRequest]) -> Response:
-    for item in stress_examples():
-        if item.id == request.name:
-            return Response.html(page(item.source))
-    return Response.status(404, "Unknown stress example")
-
-
-def main() -> None:
-    source_file = get_or("DIAGRAM_SOURCE", "")
-    if source_file != "":
-        match Path(source_file).read_text("utf-8", "strict"):
-            Err(error) =>
-                println(error.message())
-                exit(1)
-            Ok(source) =>
-                match render(source):
-                    Err(error) =>
-                        println(error)
-                        exit(1)
-                    Ok(image) =>
-                        match Path(get_or("DIAGRAM_OUTPUT", "diagram.svg")).write_text(image, "utf-8", "strict", None):
-                            Err(error) =>
-                                println(error.message())
-                                exit(1)
-                            Ok(_) => println("SVG exported")
-    else:
-        App.run(host="127.0.0.1", port=4184)
+def main() -> Result[None,str]:
+    source_file = get_or("DIAGRAM_SOURCE","")
+    mut source = pipeline()
+    if source_file!="":
+        source = Path(source_file).read_text("utf-8","strict").map_err((error) => error.message())?
+    image = render(source)?
+    destination = get_or("DIAGRAM_OUTPUT","diagram.svg")
+    Path(destination).write_text(image,"utf-8","strict",None).map_err((error) => error.message())?
+    println("SVG exported to "+destination)
+    return Ok(None)

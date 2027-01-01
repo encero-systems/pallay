@@ -22,6 +22,8 @@ pub model Connection:
     pub below: bool = false
     pub stroke: str = "auto"
     pub emphasis: bool = false
+    # Explicit identity for editing an architecture edge. Legacy connections stay anonymous.
+    pub id: str = ""
 
 
 pub model Group:

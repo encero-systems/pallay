@@ -1,9 +1,10 @@
 """Editable sketch export from Incan-authored records; one semantic source of truth."""
+from language import scan_line
 from records import Appearance, Component, Diagram, Message
 
 
 pub def component(id: str, title: str, kind: str = "process", subtitle: str = "", icon: str = "none", treatment: str = "plain") -> Component:
-    return Component(id=id,title=title,kind=kind,subtitle=subtitle,appearance=Appearance(icon=icon,treatment=treatment))
+    return Component(id=id,title=title,kind=kind,subtitle=subtitle,column=-1,row=-1,span=1,accent=false,appearance=Appearance(icon=icon,treatment=treatment))
 
 
 pub def actor(id: str, title: str, subtitle: str = "") -> Component:
@@ -22,7 +23,7 @@ pub def event(id: str, source: str, target: str, label: str) -> Message:
     return Message(id=id,source=source,target=target,label=label,kind="event")
 
 
-def quoted(value: str) -> str:
+pub def quoted(value: str) -> str:
     return '"'+value.replace("\\","\\\\").replace('"','\\"').replace("\n","\\n")+'"'
 
 
@@ -75,14 +76,19 @@ pub def sketch(diagram: Diagram) -> str:
     out += "\n"
     if diagram.family == "architecture":
         for edge in diagram.edges:
-            out += "connect "+edge.source+" -> "+edge.target+" "+quoted(edge.label)+" "+edge.kind
+            mut declaration = "connect "
+            mut selector = edge.source+" -> "+edge.target
+            if edge.id != "":
+                declaration = "edge "+edge.id+" "
+                selector = edge.id
+            out += declaration+edge.source+" -> "+edge.target+" "+quoted(edge.label)+" "+edge.kind
             if edge.below:
                 out += " below"
             out += "\n"
             if edge.emphasis:
-                out += "emphasize "+edge.source+" -> "+edge.target+"\n"
+                out += "emphasize "+selector+"\n"
             if edge.stroke != "auto":
-                out += "stroke "+edge.source+" -> "+edge.target+" "+edge.stroke+"\n"
+                out += "stroke "+selector+" "+edge.stroke+"\n"
     for message in diagram.messages:
         out += "message "+message.id+" "+message.source+" -> "+message.target+" "+quoted(message.label)+" "+message.kind
         if message.reply_to != "":
@@ -98,3 +104,27 @@ pub def sketch(diagram: Diagram) -> str:
     for note in diagram.notes:
         out += "note "+note.target+" "+quoted(note.text)+"\n"
     return out
+
+
+pub def label_source(source: str, target: str, value: str) -> Result[str, str]:
+    """Replace one token in the validated source, preserving comments and formatting."""
+    if len(value) > 100 or value.contains("\r"):
+        return Err("Supply a label of at most 100 characters without carriage returns")
+    mut lines: list[str] = []
+    mut found = false
+    for line in source.split("\n"):
+        row = scan_line(line)?
+        if len(row.fields) >= 5 and row.fields[0] == "edge" and row.fields[1] == target:
+            found = true
+            if len(row.fields) == 5:
+                end = row.ends[4]
+                lines.append(line[:end]+" "+quoted(value)+line[end:])
+            else:
+                start = row.starts[5]
+                end = row.ends[5]
+                lines.append(line[:start]+quoted(value)+line[end:])
+        else:
+            lines.append(line)
+    if not found:
+        return Err("Unknown named edge: "+target)
+    return Ok("\n".join(lines))

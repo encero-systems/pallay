@@ -1,0 +1,129 @@
+"""Motion arithmetic shared by SVG and depth-tested surfaces."""
+from lens import Lens, illumination
+from numbers import Term, choose, ref, value, whole, procedure, internal, call1
+
+
+pub def action(label: str) -> int:
+    names = ["toggle","play","interrupt","grab","release","quiet","activate"]
+    for i in range(len(names)):
+        if names[i]==label:
+            return i+1
+    assert false, "Unknown player action"
+    return 0
+
+
+def word(offset: int) -> Term:
+    assert offset>=0 and offset<=24 and offset%4==0
+    return Term(kind="i64",op="(i64.load32_s offset="+str(offset)+" (local.get $r))")
+
+
+def interpolation() -> str:
+    """Compare as signed 64-bit values. An uncropped span can exceed f64 integer precision."""
+    tick = Term(kind="i64",op="(i64.extend_i32_s (local.get $tick))")
+    start = word(4)
+    length = word(8)
+    stop = word(12)
+    first = word(16)
+    last = word(20)
+    mode = word(24)
+    age = choose(tick.below(stop),tick,stop)-start
+    linear = mode.same(whole(0))
+    k = (age*whole(1000)).over(length)
+    ease = (k*k*(whole(3000)-whole(2)*k)).over(whole(1000000))
+    numerator = choose(linear,age,ease)*(last-first)
+    denominator = choose(linear,length,whole(1000))
+    reverse = mode.same(whole(2))
+    signed = choose(reverse,whole(0)-numerator,numerator)
+    rounded = Term(kind="i64",op="(call $divide "+signed.op+" "+denominator.op+")")
+    result = choose(reverse,first-rounded,first+rounded)
+    # Force exact endpoints even on spans clipped before their first positive age.
+    final = choose(age.below(length),choose(whole(0).below(age),result,first),last)
+    return "(func $value (param $r i32) (param $tick i32) (result i32) (i32.wrap_i64 "+final.op+"))\n"
+
+
+def advance() -> str:
+    time = ref("time")
+    end = ref("end")
+    rest = ref("rest")
+    dt = ref("dt")
+    updated = time+dt
+    period = end-rest
+    cycles = (updated-rest).over(period).floor()
+    wrapped = choose(rest.below(end),updated-cycles*period,end)
+    position = choose(updated.below(end),updated,wrapped)
+    return procedure("advance",["time","dt","end","rest"],[choose(value(0.0).below(dt),position,time)])
+
+
+def damping() -> str:
+    # Padé approximation by repeated squaring, used only inside [-4,4].
+    x = ref("x")
+    unit = value(65536.0)
+    mut v = (unit+x).over(unit-x)
+    square = internal("square",["x"],x*x)
+    for i in range(15):
+        v = call1("square",v)
+    response = internal("exp4",["x"],v)
+    e = call1("exp4",x.limit(value(-2.0),value(2.0))*value(2.0))
+    return square+response+internal("rubber_value",["x"],(e-value(1.0)).over(e+value(1.0)))
+
+
+pub model Playback:
+    pub damping_ms: int = 120
+    pub max_gap_ms: int = 240
+    pub drag_pixels: int = 135
+    pub lead_ms: int = 2700
+
+    def frame(self) -> str:
+        assert self.damping_ms>0 and self.max_gap_ms<=4*self.damping_ms and self.max_gap_ms>0
+        zero = value(0.0)
+        one = value(1.0)
+        dt = choose(ref("quiet").same(zero),ref("delta").limit(zero,value(float(self.max_gap_ms))),zero)
+        run = ref("play").same(one)
+        pos = choose(run,ref("pos")+dt.over(ref("duration")),ref("scroll")).limit(zero,one)
+        decay = call1("exp4",(zero-dt).over(value(float(self.damping_ms))))
+        keep = choose(ref("held").same(one),one,decay)
+        return procedure("frame",["quiet","delta","play","pos","duration","scroll","held","elapsed","age"],[
+            pos,choose(run,choose(pos.below(one),one,zero),zero),ref("elapsed")+dt,ref("age")+dt,one-decay,keep,
+        ])
+
+    def gesture(self) -> str:
+        assert self.drag_pixels>0
+        radius = value(float(self.drag_pixels))
+        return procedure("drag",["x","y"],[call1("rubber_value",ref("x").over(radius)),call1("rubber_value",ref("y").over(radius))])
+
+    pub def compile(self, abi: str, lens: Lens) -> str:
+        assert self.lead_ms>=0
+        resume = procedure("restart",[],[value(0.0),value(float(self.lead_ms)),value(10000000.0)])
+        return "(module\n(memory (export \"memory\") 1 4)\n"+abi+interpolation()+advance()+damping()+self.frame()+self.gesture()+resume+controller()+presentation()+lens.compile()+illumination()+")\n"
+
+
+pub def presentation() -> str:
+    zero = value(0.0)
+    one = value(1.0)
+    a = ref("title")
+    b = ref("caption")
+    dark = (one-ref("center")*value(0.95))*(one-value(0.88)*b)
+    threshold = value(0.1)
+    return procedure("chapters",["title","caption","center","progress"],[
+        dark,threshold.below(a),threshold.below(b),value(0.86).below(ref("progress")),
+        (a+b).same(zero),(a-one)*value(16.0),(b-one)*value(16.0),
+    ])
+
+
+pub def controller() -> str:
+    """A state transition returns paused, playing, held, reset clock, pulse and clear drag."""
+    zero = value(0.0)
+    one = value(1.0)
+    event = ref("event")
+    toggle = event.same(value(float(action("toggle"))))
+    play = event.same(value(float(action("play"))))
+    cancel = event.same(value(float(action("interrupt"))))
+    grab = event.same(value(float(action("grab"))))
+    release = event.same(value(float(action("release"))))
+    quiet = event.same(value(float(action("quiet"))))
+    keyboard = event.same(value(float(action("activate"))))
+    hit = choose(grab,one,choose(keyboard,one,zero))
+    pause = choose(toggle,one-ref("paused"),choose(play,zero,choose(hit.same(one),zero,ref("paused"))))
+    auto = choose(quiet,zero,choose(cancel,zero,choose(grab,zero,choose(play,one,ref("auto")))))
+    held = choose(quiet,zero,choose(release,zero,choose(grab,one,ref("held"))))
+    return procedure("transition",["event","paused","auto","held"],[pause,auto,held,play,hit,quiet])

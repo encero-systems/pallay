@@ -1,0 +1,12 @@
+"""The example and the agent share the exact same four schedules."""
+from pub::pallay.weave.motion.comic import Reel
+from ferry import crossing
+
+
+pub def departure() -> Result[str,str]:
+    mut reel = Reel(revision="departure.1")
+    reel.add("ferry",crossing(false,0)?.score)
+    reel.add("parallel",crossing(true,0)?.score)
+    reel.add("delay4",crossing(true,4)?.score)
+    reel.add("delay5",crossing(true,5)?.score)
+    return reel.save()

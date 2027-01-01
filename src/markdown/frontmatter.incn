@@ -82,7 +82,7 @@ def text_list(value: str, children: list[str], context: str) -> Result[list[str]
 def indented_lines(lines: list[str], start: int, origin: str) -> Result[Tuple[list[str], int], str]:
     """Collect one bounded child level, ignoring blank and comment-only lines."""
     mut children: list[str] = []
-    mut index = start
+    mut index = start.clone()
     while index < len(lines) and lines[index] != "---":
         line = lines[index]
         if line.strip() == "" or line.strip().startswith("#"):

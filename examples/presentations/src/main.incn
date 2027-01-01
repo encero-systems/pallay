@@ -1,0 +1,38 @@
+"""Generate an interactive schedule or a motion-free inspection frame."""
+from std.environ import args
+from std.fs import Path
+from ferry import crossing, edition, interactive
+
+
+def render(argv: list[str]) -> Result[str,str]:
+    mut fonts = ""
+    for license in ["source-sans-LICENSE.txt","source-code-pro-LICENSE.txt"]:
+        notice = Path("../../assets/fonts/"+license).read_text(encoding="utf-8",errors="strict").map_err((_e) => "Cannot read font license")?
+        if notice.contains("*/") or notice.contains("<"):
+            return Err("Unexpected font license format")
+        fonts += "/*"+notice+"*/"
+    fonts += Path("../../assets/fonts/embedded.css").read_text(encoding="utf-8",errors="strict").map_err((_e) => "Cannot read embedded font assets")?
+    if len(argv)==1:
+        return interactive(fonts)
+    if len(argv)!=3:
+        return Err("Usage: ferry [cue NAME | frame N]")
+    run = crossing(false,0)?
+    if argv[1]=="cue":
+        point = run.at_cue(argv[2])?
+        return edition(run,point.frame,fonts)
+    if argv[1]=="frame" and len(argv[2]) in [1,2,3]:
+        for ch in argv[2]:
+            if ch not in "0123456789":
+                return Err("Expected a decimal frame")
+        return edition(run,int(argv[2]),fonts)
+    return Err("Usage: ferry [cue NAME | frame N]")
+
+
+def main() -> Result[None,str]:
+    argv = args().map_err((_e) => "Cannot read arguments")?
+    html = render(argv)?
+    mut name = "ferry.html"
+    if len(argv)>1:
+        name = "still.html"
+    Path(name).write_text(html,encoding="utf-8",errors="strict",newline=None).map_err((_e) => "Cannot write "+name)?
+    return Ok(None)

@@ -1,0 +1,20 @@
+"""Shared publication furniture for the developer guide and reference."""
+from document.tree import DocumentNode, element, content
+from targets.publication_web import Publication
+from built_with_incan import colophon
+
+
+pub def masthead(items: list[DocumentNode], anchor: str) -> DocumentNode:
+    mut navigation = [element("a",{"class":"word","href":"index.html"},[
+        element("img",{"src":"symbol.svg","alt":""},[]),content("pallay"),
+    ])]
+    for item in items:
+        navigation.append(item)
+    return element("div",{"class":"mast","id":anchor},navigation)
+
+
+pub def manual(title: str, parts: list[DocumentNode], css: str="") -> str:
+    mut pages = parts.clone()
+    pages.append(colophon())
+    return Publication(title=title,icon="symbol.svg",style="docs",styles=["site.css","journey.css"],
+        body=pages,css=css).render().unwrap()

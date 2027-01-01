@@ -1,0 +1,38 @@
+"""Original ferry sketches keep the crew decisions, receipts and owners explicit."""
+from std.testing import assert_eq, assert_false
+from language import parse
+from ferry_examples import ferry_examples
+
+
+def test_ferry_routes_and_station_ownership() -> None:
+    # Declaration order controls which connections are routed as returns.
+    routes = {
+        "deadline": "sailing>ramp ramp>deadline",
+        "ready": "cars>ready names>ready ready>depart ready>late",
+        "notices": "change>voice change>screen change>ticket voice>hall screen>dock ticket>desk hall>logbook dock>logbook desk>logbook",
+        "dispatch": "deck>berthing gate>berthing berthing>estimate estimate>board estimate>bridge board>estimate estimate>berthing bridge>berthing",
+    }
+    owners = {
+        "deadline": "",
+        "ready": "",
+        "notices": "dispatch:change pa:voice signs:screen sales:ticket interior:hall quay:dock office:desk record:logbook",
+        "dispatch": "pier:deck pier:gate team:berthing team:estimate audience:board audience:bridge",
+    }
+    cases = ferry_examples()
+    assert_eq(len(cases), 4)
+    for item in cases:
+        match parse(item.source):
+            Err(error) => assert_false(true, error)
+            Ok(diagram) =>
+                mut paths: list[str] = []
+                mut groups: list[str] = []
+                for edge in diagram.edges:
+                    paths.append(edge.source + ">" + edge.target)
+                for group in diagram.groups:
+                    for member in group.members:
+                        groups.append(group.id + ":" + member)
+                assert_eq(" ".join(paths), routes[item.id])
+                assert_eq(" ".join(groups), owners[item.id])
+                if item.id == "ready":
+                    assert_eq(diagram.edges[2].label, "YES")
+                    assert_eq(diagram.edges[3].label, "NO")

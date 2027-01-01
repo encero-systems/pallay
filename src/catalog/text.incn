@@ -13,7 +13,7 @@ pub model CatalogTextRules:
     white: str
 
     @staticmethod
-    def prepare() -> Result[Self, str]:
+    pub def prepare() -> Result[Self, str]:
         """Load the exact embedded policy; both native and browser use these bytes."""
         root = JsonValue.parse(catalog_unicode_json()).map_err((error) => error.message())?
         values = root.require("lower").map_err((error) => error.message())?.expect_object().map_err((error) => error.message())?
@@ -26,7 +26,7 @@ pub model CatalogTextRules:
         white = root.require("white").map_err((error) => error.message())?.expect_str().map_err((error) => error.message())?
         return Ok(CatalogTextRules(lower=lower, cased=cased, ignorable=ignorable, white=white))
 
-    def normalize(self, value: str) -> str:
+    pub def normalize(self, value: str) -> str:
         """Lowercase without removing accents or expanding sharp-s; hyphens become spaces."""
         characters = [character for character in value]
         mut parts: list[str] = []
@@ -40,7 +40,7 @@ pub model CatalogTextRules:
                 parts.append(self.lower.get(character).unwrap_or(character))
         return "".join(parts)
 
-    def trim(self, value: str) -> str:
+    pub def trim(self, value: str) -> str:
         """Trim only the query whitespace shared with the retained ECMAScript behavior."""
         characters = [character for character in value]
         mut start = 0
@@ -57,7 +57,7 @@ pub model CatalogTextRules:
             end -= 1
         return "".join(characters[start:end])
 
-    def terms(self, value: str) -> list[str]:
+    pub def terms(self, value: str) -> list[str]:
         """Split normalized query text on ECMAScript whitespace; NEL remains part of a word."""
         mut words: list[str] = []
         mut word = ""

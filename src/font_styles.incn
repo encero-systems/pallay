@@ -1,0 +1,6 @@
+"""Optional embedded fonts for renderers with no external stylesheet."""
+from font_assets import embedded_css
+
+
+pub def font_css() -> str:
+    return embedded_css()

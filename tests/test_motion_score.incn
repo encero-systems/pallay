@@ -1,0 +1,179 @@
+"""Direct a change once and sample it in arbitrary order."""
+from std.testing import test
+from pub::pallay.weave.motion.cues import Cut
+from pub::pallay.weave.motion.score import Scene, tween, together, sequence, wait, stagger, repeat, linear, swing
+
+@test
+def test_brake_has_one_movable_cue() -> Result[None,str]:
+    # -- Arrange --
+    mut scene = Scene()
+    scene.after("brake", "decision", 9)
+    scene.cue("decision", 5)
+    scene.at("decision", tween("iris", 0, 1000, 4))
+    scene.at("brake", together([tween("ship", 40, 0, 4), tween("alarm", 0, 1000, 4)]))
+
+    # -- Act --
+    score = scene.resolve()?
+    mid = score.sample(16)
+    last = score.sample(18)
+    early = score.sample(6)
+
+    # -- Assert --
+    assert last.value("ship") == 0
+    assert mid.value("ship") == 20
+    assert mid.value("alarm") == 500
+    assert early.value("iris") == 156
+    assert early.value("ship") == 40
+    assert score.sample(16).value("ship") == 20
+    return Ok(None)
+
+@test
+def test_layers_wait_repeat_stagger_and_freeze() -> Result[None,str]:
+    # -- Arrange --
+    mut scene = Scene()
+    scene.cue("go", 0)
+    beat = sequence([linear("lamp", 0, 100, 4), linear("lamp", 100, 0, 4)])
+    scene.at("go", repeat(2,beat))
+    scene.at("go", stagger(2,[linear("a",0,10,10),linear("b",0,10,10)]))
+    scene.at("go", sequence([wait(3),linear("lift",0,100,10)]).until(8))
+
+    # -- Act --
+    score = scene.resolve()?
+    pose = score.sample(7)
+
+    # -- Assert --
+    assert score.duration == 16
+    assert pose.value("a") == 7 and pose.value("b") == 5
+    assert pose.value("lift") == 40
+    assert score.sample(19).value("lift") == 50
+    assert score.sample(12).value("lamp") == 100
+    assert score.sample(8).value("lamp") == 0
+    assert score.sample(4).value("lamp") == 100
+    assert score.sample(16).value("lamp") == 0
+    return Ok(None)
+
+@test
+def test_invalid_schedules_do_not_render() -> None:
+    # -- Arrange --
+    mut looped = Scene()
+    looped.after("a","b",1)
+    looped.after("b","a",2)
+    mut missing = Scene()
+    missing.after("b","lost",1)
+    mut conflict = Scene()
+    conflict.cue("go",0)
+    conflict.at("go",tween("x",0,20,10))
+    conflict.at("go",tween("x",20,50,5).delayed(9))
+    mut invalid = Scene()
+    invalid.cue("go",0)
+    invalid.at("go",together([wait(1),tween("x",0,1,0)]))
+    mut duplicate = Scene()
+    duplicate.cue("go",0)
+    duplicate.cue("go",1)
+
+    # -- Act --
+    cycle = looped.resolve()
+    absent = missing.resolve()
+    collision = conflict.resolve()
+    bad = invalid.resolve()
+    twice = duplicate.resolve()
+
+    # -- Assert --
+    assert cycle.is_err() and absent.is_err()
+    assert collision.is_err() and bad.is_err() and twice.is_err()
+
+@test
+def test_displaced_reaction_preserves_scans() -> Result[None,str]:
+    # -- Arrange --
+    mut scene = Scene()
+    scene.cue("scans",552)
+    scene.after("decision","scans",72)
+    scene.after("brake","decision",49)
+    scene.at("scans",stagger(25,[tween("a",0,1,1),tween("b",0,1,1)]).delayed(3))
+    scene.at("brake",tween("angle",0,14000,51))
+    scene.at("decision",tween("port",0,1000,35))
+
+    # -- Act --
+    score = scene.resolve()?
+
+    # -- Assert --
+    assert score.start_of("brake")==673
+    assert score.sample(661).value("port")==1000
+    assert score.sample(661).value("angle")==0
+    assert score.sample(555).value("a")==0
+    assert score.sample(556).value("a")==1
+    assert score.sample(580).value("b")==0
+    assert score.sample(581).value("b")==1
+    return Ok(None)
+
+@test
+def test_cycle_retraces_quantized_distance() -> Result[None,str]:
+    # -- Arrange --
+    mut flame = Scene()
+    flame.cue("go",0)
+    flame.at("go", swing("length",265,315,6))
+
+    # -- Act --
+    score = flame.resolve()?
+
+    # -- Assert --
+    assert score.cycle(7).value("length")==312
+    assert score.cycle(19).value("length")==312
+    assert score.cycle(1).value("length")+score.cycle(7).value("length")==580
+    assert score.cycle(12).value("length")==265
+    return Ok(None)
+
+@test
+def test_shots_advance_from_previous_boundary() -> None:
+    # -- Arrange --
+    mut reel = Cut(fps=24,shots=[])
+
+    # -- Act --
+    reel.shot("title",120)
+    reel.shot("approach",108)
+    reel.shot("reveal",108)
+
+    # -- Assert --
+    assert reel.issue()==""
+    assert reel.length()==336
+    assert reel.at(119).name=="title"
+    assert reel.at(120).name=="approach"
+    assert reel.at(228).name=="reveal"
+
+@test
+def test_same_channel_with_a_gap_resolves_in_either_order() -> Result[None,str]:
+    # -- Arrange --
+    mut scene = Scene()
+    scene.after("return", "go", 12)
+    scene.cue("go",0)
+    scene.at("return", linear("marker",10,0,10))
+    scene.at("go", linear("marker",0,10,10))
+
+    # -- Act --
+    score = scene.resolve()?
+
+    # -- Assert --
+    assert score.sample(15).value("marker")==7
+    assert score.sample(11).value("marker")==10
+    assert score.sample(-5).value("marker")==0
+    assert score.sample(7).value("marker")==7
+    return Ok(None)
+
+@test
+def test_invalid_relative_cues_and_groups_do_not_become_noops() -> None:
+    # -- Arrange --
+    mut unnamed = Scene()
+    unnamed.after("reaction","",1)
+    mut unbound = Scene()
+    unbound.at("absent",wait(2))
+    mut invalid = Scene()
+    invalid.cue("start",0)
+    invalid.at("start",repeat(0,wait(1)))
+
+    # -- Act --
+    missing = unnamed.resolve()
+    name = unbound.resolve()
+    group = invalid.resolve()
+
+    # -- Assert --
+    assert missing.is_err() and name.is_err() and group.is_err()

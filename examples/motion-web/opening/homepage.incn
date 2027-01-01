@@ -1,0 +1,86 @@
+"""The opening, interactive example and print edition form one typed document."""
+from document.tree import DocumentNode, element, content
+from document.sections import stack, eyebrow, heading, paragraph, link
+from targets.publication_web import Publication
+from targets.motion_stage import StageCopy, MotionStage, play_link, replay, title
+from signal_section import showcase
+from signal import edition, network_styles
+from sky import sky
+from built_with_incan import colophon
+from studies import mark, opener
+
+
+def navigation() -> list[DocumentNode]:
+    return [
+        element("nav",{},[
+            link("Showcase","index.html#signal",""),link("Agents","guide.html#agents",""),link("Releases","guide.html#releases",""),
+        ]),
+        link("Get started","guide.html#start","next-start"),link("Docs","docs.html","start"),
+        element("button",{"class":"menu","popovertarget":"browse","aria-label":"Menu"},[content("☰")]),
+    ]
+
+
+def menu(entries: list[DocumentNode]) -> DocumentNode:
+    mut items = [
+        element("button",{"popovertarget":"browse","aria-label":"Close menu"},[content("×")]),
+        eyebrow("Pallay"),
+    ]
+    for item in entries:
+        items.append(item)
+    return element("div",{"id":"browse","popover":""},items)
+
+
+def opening() -> list[DocumentNode]:
+    return [
+        element("h1",{},[content("Build a site"),element("br",{},[]),content("that "),element("em",{},[content("feels alive.")])]),
+        paragraph("Pallay is a framework for building interactive websites, apps, and publications in Incan. Pull a thread to see how this page responds.","tag"),
+        stack("actions",[link("Get started","guide.html#start","primary begin"),play_link()]),
+    ]
+
+
+def closing() -> list[DocumentNode]:
+    return [
+        title("A logo you can","play with.","h2"),
+        paragraph("Those six threads form the Pallay logo. With Pallay Motion, you can give visitors control over an animation like this one. Try a new palette or see how we built it."),
+        stack("actions",[link("Build the weave","guide.html#start","primary"),link("Remix the logo","weave.html"),replay()]),
+    ]
+
+
+def worksheet() -> DocumentNode:
+    explanation = element("div",{},[
+        eyebrow("Publishing · Web and print"),heading("Teach it ","off screen."),
+        paragraph("Now a teacher wants to use your diagram in class. On a screen, students can switch the relay off. On paper, they can cross it out and draw a new route."),
+        paragraph("Pallay uses the same drawing for both. The worksheet shows both paths at once, with solid and dashed lines that work in black and white."),
+        link("Open the printable lesson","lesson.html","primary"),
+    ])
+    paper = element("a",{"class":"sheet","href":"lesson.html","aria-label":"Open the printable Signal worksheet"},[
+        eyebrow("Field guide   /   Networks"),element("h3",{},[content("Lost in transit")]),sky("paper-"),
+        element("span",{},[content("Which path survives?")]),element("hr",{},[]),element("hr",{},[]),
+    ])
+    return element("section",{"class":"book"},[explanation,paper])
+
+
+def next_steps() -> DocumentNode:
+    return element("section",{"class":"finish","id":"rules"},[
+        eyebrow("Interactive diagrams"),heading("Make the diagram ","yours."),
+        paragraph("Start with the exact Incan project behind the demo. Change one line to give the signal a new color and set its speed."),
+        stack("links",[
+            link("Build Signal","guide.html#signal-project","primary"),link("Build the weave","guide.html#start"),
+            link("Read the docs","docs.html"),link("Build with an agent","guide.html#agents"),
+        ]),
+        stack("links",[
+            link("Developer guide","guide.html",""),link("Capabilities","guide.html#capabilities",""),
+            link("Release notes","guide.html#releases",""),opener("The mark","identity",""),link("Back to top","#story",""),
+        ]),
+    ])
+
+
+pub def homepage(copy: StageCopy, colors: list[str], geometry: str, entries: list[DocumentNode], flight: str) -> Publication:
+    hero = MotionStage(copy=copy,colors=colors,geometry=geometry,header=navigation(),opening=opening(),closing=closing(),
+                       reveal="./index.html#reveal")
+    trail = element("article",{"class":"trail"},[showcase(flight),worksheet(),next_steps()])
+    return Publication(
+        title="Pallay — Interactive websites, apps and publications in Incan",style="home",
+        theme="#030304",icon="symbol.svg",styles=["site.css","journey.css"],module="studio.mjs",
+        agent_index="llms.txt",css=network_styles(edition()),body=[hero.view(),mark(),menu(entries),trail,colophon()],
+    )

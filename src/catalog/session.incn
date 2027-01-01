@@ -86,7 +86,7 @@ pub def start_catalog_session(generation: str, initial: CatalogState) -> Catalog
 
 pub def advance_catalog_session(state: CatalogSession, event: CatalogEvent) -> CatalogSession:
     """Coalesce actions while busy; stale completion can free a worker but cannot commit state."""
-    mut next = state
+    mut next = state.clone()
     next.dispatch = false
     next.arm_debounce = false
     next.history = CatalogHistory.Keep
@@ -169,7 +169,7 @@ pub def advance_catalog_session(state: CatalogSession, event: CatalogEvent) -> C
 
 def unavailable_session(state: CatalogSession) -> CatalogSession:
     """Stop dispatch after failure and keep the enhancement from presenting stale results."""
-    mut next = state
+    mut next = state.clone()
     next.phase = CatalogPhase.Unavailable
     next.busy = false
     next.pending = false
@@ -195,7 +195,7 @@ def valid_result_shape(result: CatalogResult, requested_page: int) -> bool:
         pages = 1
     if result.pages != pages or result.page < 1 or result.page > pages:
         return false
-    mut expected_page = requested_page
+    mut expected_page = requested_page.clone()
     if expected_page < 1:
         expected_page = 1
     if expected_page > pages:

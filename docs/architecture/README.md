@@ -12,5 +12,7 @@ This directory records durable architectural decisions derived from Pallay's can
 
 Open API and vocabulary questions belong in Draft RFCs, not in accepted ADRs.
 
+[Portable projects and production tools](portable-projects.md) describes proposed product boundaries and a worked example for contributors.
+
 
 The [executable Weave foundation](executable-weave.md) describes the current module/target implementation and its remaining release boundaries.

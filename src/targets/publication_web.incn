@@ -1,0 +1,82 @@
+"""Lower a validated document and its local resources at a single browser boundary."""
+from document.tree import DocumentNode, element, validate_tree, render_tree
+from targets.web import escape
+
+
+def local_file(name: str, suffix: str) -> bool:
+    if not name.endswith(suffix) or name.startswith(".") or ".." in name:
+        return false
+    for ch in name:
+        if not (ch in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_."):
+            return false
+    return true
+
+
+def identities(node: DocumentNode, mut names: list[str], mut targets: list[str]) -> Result[None,str]:
+    if "id" in node.attributes:
+        name = node.attributes["id"]
+        if name.strip()=="" or name in names:
+            return Err("Missing or repeated document identity: "+name)
+        names.append(name)
+    for key in ["aria-labelledby","aria-describedby","aria-controls","popovertarget","data-show","for"]:
+        if key in node.attributes:
+            for name in node.attributes[key].split(" "):
+                targets.append(name)
+    if "href" in node.attributes:
+        link = node.attributes["href"]
+        if link.startswith("#"):
+            targets.append(link[1:])
+    for child in node.children:
+        identities(child,names,targets)?
+    return Ok(None)
+
+
+pub model Publication:
+    """A flat static edition with one optional local browser host and trusted generated CSS."""
+    pub title: str
+    pub body: list[DocumentNode]
+    pub styles: list[str]
+    pub module: str = ""
+    pub icon: str = ""
+    pub agent_index: str = ""
+    pub theme: str = ""
+    pub style: str = ""
+    pub css: str = ""
+
+    pub def render(self) -> Result[str,str]:
+        if self.title.strip()=="" or len(self.body)==0 or "<" in self.css:
+            return Err("Expected title, body and valid style text")
+        tree = element("div",{},self.body)
+        errors = validate_tree(tree,self.title)
+        if len(errors)>0:
+            return Err(errors[0])
+        mut names: list[str] = []
+        mut targets: list[str] = []
+        identities(tree,names,targets)?
+        for target in targets:
+            if not (target in names):
+                return Err("Missing document target: "+target)
+        mut head = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">'
+        head += "<title>"+escape(self.title)+"</title>"
+        if self.theme!="":
+            head += '<meta name="theme-color" content="'+escape(self.theme)+'">'
+        if self.icon!="":
+            if not local_file(self.icon,".svg"):
+                return Err("Expected a local vector icon")
+            head += '<link rel="icon" href="'+self.icon+'" type="image/svg+xml">'
+        for file in self.styles:
+            if not local_file(file,".css"):
+                return Err("Expected a local stylesheet")
+            head += '<link rel="stylesheet" href="'+file+'">'
+        if self.agent_index!="":
+            if not local_file(self.agent_index,".txt"):
+                return Err("Expected a local agent index")
+            head += '<link rel="alternate" type="text/plain" href="'+self.agent_index+'" title="Agent index">'
+        if self.css!="":
+            head += "<style>"+self.css+"</style>"
+        if self.module!="":
+            if not local_file(self.module,".mjs"):
+                return Err("Expected a local browser module")
+            head += '<script type="module" src="'+self.module+'"></script>'
+        page = element("body",{"class":self.style},self.body)
+        return Ok(head+"</head>"+render_tree(page)+"</html>")

@@ -1,0 +1,65 @@
+"""A generated composition can order offered controls but cannot invent an action."""
+
+from std.testing import test
+from pub::pallay.weave.contracts import group
+from pub::pallay.weave.generative import PanelComponent, PanelBlock, PanelProgram, PanelLibrary
+
+
+def menu() -> PanelLibrary:
+    return PanelLibrary(offers=[
+        PanelComponent(key="compare", hint="Give two names.", arguments=["left","right"], required=true, limit=8),
+        PanelComponent(key="context", hint="Show the current name.", arguments=[]),
+    ])
+
+
+@test
+def test_program_orders_only_bound_surfaces() -> Result[None,str]:
+    # -- Arrange --
+    library = menu()
+    program = PanelProgram(summary="Choose a name.", blocks=[
+        PanelBlock(component="context",values=[]), PanelBlock(component="compare",values=["A","B"]),
+    ])
+    pair = group("panel-compare",[])
+    prior = group("panel-context",[])
+
+    # -- Act --
+    rendered = library.render("panel",program,[pair,prior])?
+    guide = library.guide()?
+    schema = library.schema()?
+
+    # -- Assert --
+    assert rendered.children[0].id == prior.id
+    assert rendered.children[1].id == pair.id
+    assert guide.contains("compare (required, left, right)")
+    assert schema.contains("compare") and schema.contains("context")
+    assert schema.contains('"required":["left","right"]')
+    reply = library.decode('{"summary":"Names","blocks":[{"component":"compare","values":{"right":"B","left":"A"}}]}')?
+    assert reply.blocks[0].values == ["A","B"]
+    assert library.decode('{"summary":"Names","blocks":[{"component":"compare","values":{"right":"B","write":"A"}}]}').is_err()
+    assert library.render("panel",program,[pair,pair]).is_err()
+    assert library.render("panel",program,[pair]).is_err()
+    return Ok(None)
+
+
+@test
+def test_invalid_programs_fail_closed() -> Result[None,str]:
+    # -- Arrange --
+    library = menu()
+    pair = PanelBlock(component="compare",values=["A","B"])
+    fake = PanelBlock(component="publish",values=[])
+    invalid = PanelLibrary(offers=[PanelComponent(key="bad key",hint="test",arguments=[])])
+
+    # -- Act --
+    repeated = library.check(PanelProgram(summary="Choose",blocks=[pair,pair]))
+    outside = library.check(PanelProgram(summary="Choose",blocks=[pair,fake]))
+    missing = library.check(PanelProgram(summary="Choose",blocks=[PanelBlock(component="context",values=[])]))
+    short = library.check(PanelProgram(summary="Choose",blocks=[PanelBlock(component="compare",values=["A"])]))
+
+    # -- Assert --
+    assert repeated.is_err()
+    assert outside.is_err()
+    assert missing.is_err()
+    assert short.is_err()
+    assert library.check(PanelProgram(summary="Choose",blocks=[PanelBlock(component="compare",values=["123456789","B"])])).is_err()
+    assert invalid.schema().is_err()
+    return Ok(None)

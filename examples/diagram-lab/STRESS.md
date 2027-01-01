@@ -8,7 +8,7 @@ The north star is a readable diagram from a meaningful description, without repe
 
 Thirty fixtures are authored in [stress_examples.incn](src/stress_examples.incn): twenty layout probes and ten deliberately invalid inputs. They cover labeled fan-out/fan-in up to 24 components, all-to-all connections, parallel edges, return paths and self-loops, four ownership boundaries with annotations, long identifiers and prose, non-ASCII text, six distinct generated layered graphs, reversed node declaration order, 24 sequence participants, 64 messages, nested calls, and guarded state-machine loops. These are synthetic adversarial cases, not a representative sample of real diagrams or exhaustive fuzzing.
 
-Open [the stress index](http://192.168.178.22:4184/stress) on the same Wi-Fi, or `/stress` on the loopback preview. Every input remains editable, including cases that fail. The original fifteen examples remain in their separate gallery.
+Open `/stress` on the loopback preview. Every input remains editable, including cases that fail. The original fifteen examples remain in their separate gallery.
 
 The independent runtime checker retains SVGs, source files, HTTP pages and findings in [results.json](target/stress-review/results.json). Each source is exported three times from the compiled Incan binary, from `/tmp`, then submitted through the live HTTP route. It checks determinism, CLI/HTTP SVG equality, source retention, component IDs and visible component text, directed relationships and sequence message IDs, group ownership, measured text fit, label collisions, connector canvas bounds and overlapping activation bars. Expected rejections must produce no partial output and must retain the submitted source in a visible browser error response.
 
@@ -52,13 +52,6 @@ The lab, fixtures, parsing and rendering remain Incan-authored. Python and Node 
 4. Expand typography coverage and make missing glyphs explicit across all text roles.
 5. Run unfamiliar real diagrams through the same corpus before reconsidering the vocabulary. Do not add placement commands to compensate for engine failures.
 
-## Reproduce
+## Reproduce the corpus on dev.17
 
-```sh
-DIAGRAM_STRESS_OUTPUT="$PWD/examples/diagram-lab/target/stress-review/corpus" \
-INCAN=/path/to/compatible/incan bash tools/diagram-lab test
-/path/to/font-tools/python tools/diagram-stress-qa.py --binary /path/to/pallay_diagram_lab
-NODE_PATH=/path/to/node_modules node tools/diagram-stress-render.cjs
-```
-
-The checker requires `fonttools`; the raster tool requires `sharp`. Sources and final exports are retained alongside the receipt. Timing samples should be collected without competing builds or rendering jobs.
+Follow [Local build](README.md#local-build) in a fresh test home. The Incan tests export the 30 probes to `target/stress` and check the expected rejection cases. The visual findings above refer to the earlier browser experiment. The offline CLI can export individual SVGs for inspection. It does not serve the historical browser gallery.

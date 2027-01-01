@@ -1,0 +1,166 @@
+"""Bounded numeric expressions. Each term lowers to a single typed WASM result."""
+pub def identifier(key: str) -> bool:
+    if key=="" or len(key)>64 or key[0] in "0123456789":
+        return false
+    for ch in key:
+        if ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789":
+            return false
+    return true
+
+
+pub model Term:
+    pub op: str
+    pub kind: str = "f64"
+
+    def binary(self, code: str, other: Term) -> Term:
+        assert self.kind==other.kind
+        return Term(op="("+self.kind+"."+code+" "+self.op+" "+other.op+")",kind=self.kind)
+
+    def __add__(self, other: Term) -> Term:
+        return self.binary("add",other)
+
+    def __sub__(self, other: Term) -> Term:
+        return self.binary("sub",other)
+
+    def __mul__(self, other: Term) -> Term:
+        return self.binary("mul",other)
+
+    pub def over(self, other: Term) -> Term:
+        if self.kind=="f64":
+            return self.binary("div",other)
+        return self.binary("div_s",other)
+
+    pub def below(self, other: Term) -> Term:
+        mut key = "lt"
+        if self.kind!="f64":
+            key = "lt_s"
+        return Term(op=self.binary(key,other).op,kind="i32")
+
+    pub def same(self, other: Term) -> Term:
+        return Term(op=self.binary("eq",other).op,kind="i32")
+
+    pub def floor(self) -> Term:
+        assert self.kind=="f64"
+        return Term(op="(f64.floor "+self.op+")")
+
+    pub def limit(self, bottom: Term, top: Term) -> Term:
+        assert self.kind=="f64"
+        return self.binary("max",bottom).binary("min",top)
+
+
+pub def value(x: float) -> Term:
+    return Term(op="(f64.const "+str(x)+")")
+
+
+pub def whole(x: int) -> Term:
+    return Term(kind="i64",op="(i64.const "+str(x)+")")
+
+
+pub def ref(key: str, kind: str="f64") -> Term:
+    assert identifier(key) and kind in ["f64","i32","i64"]
+    return Term(kind=kind,op="(local.get $"+key+")")
+
+
+pub def choose(test: Term, yes: Term, no: Term) -> Term:
+    assert test.kind=="i32" and yes.kind==no.kind
+    return Term(kind=yes.kind,op="(select "+yes.op+" "+no.op+" "+test.op+")")
+
+
+pub def procedure(name: str, args: list[str], outputs: list[Term]) -> str:
+    assert identifier(name) and len(outputs)>0
+    mut parts = ['(func (export "'+name+'")']
+    for arg in args:
+        assert identifier(arg)
+        parts.append("(param $"+arg+" f64)")
+    for item in outputs:
+        parts.append("(result "+item.kind+")")
+    for item in outputs:
+        parts.append(item.op)
+    return " ".join(parts)+")\n"
+
+
+pub def call1(name: str, a: Term) -> Term:
+    assert identifier(name)
+    return Term(kind=a.kind,op="(call $"+name+" "+a.op+")")
+
+
+pub def internal(name: str, args: list[str], expression: Term) -> str:
+    assert identifier(name)
+    mut body = ["(func $"+name]
+    for arg in args:
+        assert identifier(arg)
+        body.append("(param $"+arg+" "+expression.kind+")")
+    body.append("(result "+expression.kind+")")
+    return " ".join(body)+" "+expression.op+")\n"
+
+
+pub def narrow(x: int) -> Term:
+    return Term(kind="i32",op="(i32.const "+str(x)+")")
+
+
+pub def remainder(a: Term, b: Term) -> Term:
+    assert a.kind=="i64" and b.kind=="i64"
+    return Term(kind="i64",op="(i64.rem_s "+a.op+" "+b.op+")")
+
+
+pub def extend(x: Term) -> Term:
+    assert x.kind=="i32"
+    return Term(kind="i64",op="(i64.extend_i32_s "+x.op+")")
+
+
+pub def run2(key: str, a: Term, b: Term, kind: str) -> Term:
+    assert identifier(key) and kind in ["i32","i64"]
+    return Term(kind=kind,op="(call $"+key+" "+a.op+" "+b.op+")")
+
+
+pub def fetch(location: Term, kind: str="i32") -> Term:
+    assert location.kind=="i32" and kind in ["i32","i64"]
+    return Term(kind=kind,op="("+kind+".load "+location.op+")")
+
+
+pub model Routine:
+    pub statements: list[str] = []
+    pub depth: int = 0
+
+    pub def local(mut self, key: str, kind: str) -> Term:
+        assert identifier(key) and kind in ["i32","i64"]
+        self.statements.append("(local $"+key+" "+kind+")")
+        return ref(key,kind)
+
+    pub def put(mut self, key: str, item: Term) -> None:
+        assert identifier(key)
+        self.statements.append("(local.set $"+key+" "+item.op+")")
+
+    pub def store(mut self, location: Term, item: Term) -> None:
+        assert location.kind=="i32"
+        self.statements.append("("+item.kind+".store "+location.op+" "+item.op+")")
+
+    pub def loop_at(mut self, key: str) -> None:
+        assert identifier(key)
+        self.statements.append("(loop $"+key)
+        self.depth += 1
+
+    pub def branch(mut self, test: Term) -> None:
+        assert test.kind=="i32"
+        self.statements.append("(if "+test.op+" (then")
+        self.depth += 1
+
+    pub def otherwise(mut self) -> None:
+        self.statements.append(") (else")
+
+    pub def end_if(mut self) -> None:
+        self.statements.append("))")
+        self.depth -= 1
+
+    pub def repeat(mut self, key: str, test: Term) -> None:
+        assert test.kind=="i32" and identifier(key)
+        self.statements.append("(br_if $"+key+" "+test.op+"))")
+        self.depth -= 1
+
+    pub def emit(self, key: str, params: list[str]) -> str:
+        assert identifier(key) and self.depth==0
+        mut parts = ['(func (export "'+key+'")']
+        for param in params:
+            assert identifier(param)
+            parts.append("(param $"+param+" i32)")
+        return " ".join(parts)+"\n"+"\n".join(self.statements)+")\n"

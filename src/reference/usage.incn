@@ -69,7 +69,7 @@ def exported_item(index: JsonValue, identifier: str, name: str, seen: list[str])
     """Resolve public explicit and glob reexports through this exact Rustdoc snapshot."""
     if identifier in seen:
         return Ok("")
-    mut visited = seen
+    mut visited = seen.clone()
     visited.append(identifier)
     module = required(required(required(index,identifier)?,"inner")?,"module")?
     mut found = ""

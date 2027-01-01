@@ -65,7 +65,7 @@ pub def tags_with_id(node: DocumentNode, id: str) -> list[str]:
 pub def overlapping_bindings(node: DocumentNode, identities: list[str], ancestor: str = "") -> list[str]:
     """Find bound descendants that another binding's content replacement would remove."""
     mut errors: list[str] = []
-    mut enclosing = ancestor
+    mut enclosing = ancestor.clone()
     identity = node.attributes.get("id").unwrap_or("")
     if identity in identities:
         if ancestor != "":

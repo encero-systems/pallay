@@ -54,7 +54,7 @@ pub def void_tag(tag: str) -> bool:
 def allowed_tag(tag: str) -> bool:
     if tag in ["blockquote", "del", "s", "sup", "sub", "kbd", "mark", "figure", "figcaption"]:
         return true
-    return tag in ["div", "section", "article", "header", "footer", "main", "aside", "nav", "h1", "h2", "h3", "h4", "h5", "h6", "p", "span", "strong", "b", "em", "i", "small", "code", "pre", "button", "input", "select", "option", "optgroup", "textarea", "label", "form", "fieldset", "legend", "table", "thead", "tbody", "tfoot", "tr", "th", "td", "caption", "colgroup", "col", "ul", "ol", "li", "dl", "dt", "dd", "a", "img", "br", "hr", "time", "details", "summary", "dialog", "progress", "output", "svg", "g", "defs", "marker", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text", "tspan", "title", "desc", "clipPath", "linearGradient", "stop", "wbr"]
+    return tag in ["div", "section", "article", "header", "footer", "main", "aside", "nav", "h1", "h2", "h3", "h4", "h5", "h6", "p", "span", "strong", "b", "em", "i", "small", "code", "pre", "button", "input", "select", "option", "optgroup", "textarea", "label", "form", "fieldset", "legend", "table", "thead", "tbody", "tfoot", "tr", "th", "td", "caption", "colgroup", "col", "ul", "ol", "li", "dl", "dt", "dd", "a", "img", "br", "hr", "time", "details", "summary", "dialog", "progress", "output", "canvas", "svg", "g", "defs", "marker", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text", "tspan", "title", "desc", "clipPath", "linearGradient", "radialGradient", "pattern", "stop", "wbr"]
 
 
 model TemplateParser:
@@ -78,7 +78,7 @@ model TemplateParser:
             if self.source[self.index] == ">":
                 self.index += 1
                 return Ok(ParsedAttributes(attributes=attributes, end=self.index, closed=false))
-            beginning = self.index
+            beginning = self.index.clone()
             while self.index < len(self.source) and not whitespace(self.source[self.index]) and self.source[self.index] != "=" and self.source[self.index] != ">" and self.source[self.index] != "/":
                 self.index += 1
             name = self.segment(beginning, self.index)
@@ -95,7 +95,7 @@ model TemplateParser:
                     return Err(self.origin + ": attribute values must be quoted: " + name)
                 quote = self.source[self.index]
                 self.index += 1
-                at = self.index
+                at = self.index.clone()
                 while self.index < len(self.source) and self.source[self.index] != quote:
                     self.index += 1
                 if self.index >= len(self.source):
@@ -106,13 +106,13 @@ model TemplateParser:
         return Err(self.origin + ": unterminated attributes")
 
     def node(mut self) -> Result[DocumentNode, str]:
-        start = self.index
+        start = self.index.clone()
         if self.source[self.index] != "<":
             while self.index < len(self.source) and self.source[self.index] != "<":
                 self.index += 1
             return Ok(content(decode(self.segment(start, self.index))))
         self.index += 1
-        at = self.index
+        at = self.index.clone()
         while self.index < len(self.source) and not whitespace(self.source[self.index]) and self.source[self.index] != ">" and self.source[self.index] != "/":
             self.index += 1
         tag = self.segment(at, self.index)

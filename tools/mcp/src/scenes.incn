@@ -1,0 +1,77 @@
+"""Inspect a COMIC reel and render the sampled score as a track sheet."""
+from pub::pallay.weave.motion.score import Score, Pose
+from pub::pallay.weave.motion.comic import inspect_reel
+from pub::pallay.document.illustration import drawing, band, caption
+from pub::pallay.document.tree import validate_tree, render_tree
+
+
+pub model Selection:
+    pub name: str
+    pub revision: str
+    pub score: Score
+    pub pose: Pose
+
+    pub def report(self) -> str:
+        mut lines = [self.name+" · "+self.revision,f"Frame {self.pose.frame} of {self.score.duration}"]
+        for cue in sorted([name for name in self.score.cues.keys()]):
+            mut state = "upcoming"
+            if self.pose.reached(cue):
+                state = "reached"
+            lines.append(f"{cue} @ {self.score.start_of(cue)} · {state}")
+        for channel in sorted([key for key in self.pose.values.keys()]):
+            lines.append(f"{channel} = {self.pose.value(channel)}")
+        return "\n".join(lines)
+
+
+pub def inspect_score(source: str, shot: str, cue: str, frame: int) -> Result[Selection,str]:
+    reel = inspect_reel(source)?
+    if shot not in reel.shots:
+        return Err("Choose a shot from "+", ".join(reel.shots))
+    score = reel.scores[shot]
+    mut at = frame.clone()
+    if cue!="":
+        if frame!= -1:
+            return Err("For a named cue use frame -1")
+        if cue not in score.cues:
+            return Err("Choose a cue from "+", ".join(sorted([name for name in score.cues.keys()])))
+        at = score.start_of(cue)
+    if at<0 or at>score.duration:
+        return Err(f"Choose a frame from 0 to {score.duration}")
+    return Ok(Selection(name=shot,revision=reel.revision,score=score,pose=score.sample(at)))
+
+
+pub def score_image(selection: Selection) -> Result[str,str]:
+    score = selection.score
+    pose = selection.pose
+    names = sorted([key for key in pose.values.keys()])
+    if len(names)>32:
+        return Err("Use inspect_scene for scores with more than 32 channels")
+    height = 114+len(names)*42
+    duration = max([1,score.duration])
+    mut shapes = [band(0,0,880,height,"#0b1425",14),
+                  caption(26,38,"TRACKS",16,"#65e0c3","start"),
+                  caption(854,38,f"Frame {pose.frame} / {score.duration}",16,"#ffffff","end")]
+    for i in range(len(names)):
+        name = names[i]
+        y = 72+42*i
+        mut label = name.clone()
+        if len(name)>19:
+            label = name[:16]+"..."
+        shapes.append(caption(26,y+5,label,14,"#dbe6ff","start"))
+        shapes.append(band(220,y-7,508,14,"#24334f",7))
+        for span in score.spans:
+            if span.channel==name and span.stop>0:
+                x = max([0,span.start])*508//duration
+                width = max([1,span.stop*508//duration-x])
+                mut ink = "#6798ff"
+                if span.smooth:
+                    ink = "#65e0c3"
+                shapes.append(band(220+x,y-7,width,14,ink,4))
+        shapes.append(caption(854,y+5,str(pose.value(name)),14,"#ffffff","end"))
+    shapes.append(band(220+pose.frame*508//duration,52,2,height-87,"#ffc879"))
+    shapes.append(caption(26,height-15,"Blue = linear     Green = eased     Gold = sampled frame",12,"#afc4ef","start"))
+    tree = drawing("Motion channels at frame "+str(pose.frame),880,height,shapes)
+    problems = validate_tree(tree,"Motion tracks")
+    if len(problems)>0:
+        return Err("\n".join(problems))
+    return Ok(render_tree(tree))

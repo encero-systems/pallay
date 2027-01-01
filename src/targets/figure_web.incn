@@ -1,0 +1,22 @@
+"""Static browser target for a typed, accessible figure and its local stylesheet."""
+from document.controls import Figure
+from document.tree import DocumentNode
+from document.sections import stack
+from document.illustration import render
+from targets.web import escape
+
+
+pub def compose(body: DocumentNode, css: str) -> str:
+    """Render a complete validated section with trusted Incan-authored styles."""
+    assert not ("<" in css)
+    return "<style>"+css+"</style>"+render(body)
+
+
+pub def styled(figure: Figure, css: str, scope: str="") -> str:
+    if scope=="":
+        return compose(figure.view(),css)
+    return compose(stack(scope,[figure.view()]),css)
+
+
+pub def browser_page(title: str, figure: Figure, css: str, scope: str="") -> str:
+    return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+escape(title)+'</title></head><body>'+styled(figure,css,scope)+'</body></html>'

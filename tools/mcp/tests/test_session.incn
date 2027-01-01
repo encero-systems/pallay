@@ -1,0 +1,53 @@
+"""Exercise the same checked schemas and handlers used by the local server."""
+from std.testing import test
+from std.json import JsonValue
+from tools import specifications, invoke
+
+
+def call(name: str, arguments: JsonValue) -> Result[str,str]:
+    reply = invoke(name,arguments)?
+    return Ok(reply.summary)
+
+
+@test
+def test_declarations_match_real_calls() -> Result[None,str]:
+    # -- Arrange --
+    params = JsonValue.object({"text":JsonValue.string("Gate"),"size":JsonValue.int(14),"face":JsonValue.string("title")})
+    # -- Act --
+    registered = specifications()?.get("tools").unwrap().as_array().unwrap()
+    width = call("measure_caption",params)?
+    # -- Assert --
+    assert len(registered)==9
+    assert width=="29 px"
+    assert call("inspect_markdown",params).is_err()
+    return Ok(None)
+
+
+@test
+def test_sample_closes_bounds_and_preserves_shape() -> Result[None,str]:
+    # -- Arrange --
+    mut args = {"frame":JsonValue.int(5),"frames":JsonValue.int(20),"curve":JsonValue.string("linear")}
+    # -- Act --
+    linear = call("sample_motion",JsonValue.object(args))?
+    args["curve"] = JsonValue.string("tween")
+    curved = call("sample_motion",JsonValue.object(args))?
+    # -- Assert --
+    assert linear.contains("250/1000")
+    assert curved.contains("156/1000")
+    args["extra"] = JsonValue.int(1)
+    assert call("sample_motion",JsonValue.object(args)).is_err()
+    return Ok(None)
+
+
+@test
+def test_inline_document_and_invalid_input() -> Result[None,str]:
+    # -- Arrange --
+    source = JsonValue.object({"source":JsonValue.string("# Test")})
+    invalid = JsonValue.object({"frame":JsonValue.int(21),"frames":JsonValue.int(20),"curve":JsonValue.string("linear")})
+    # -- Act --
+    outline = call("inspect_markdown",source)?
+    # -- Assert --
+    assert outline=="Headings 1, diagrams 0, diagnostics 0"
+    assert call("sample_motion",invalid).is_err()
+    assert call("inspect_markdown",JsonValue.object({})).is_err()
+    return Ok(None)

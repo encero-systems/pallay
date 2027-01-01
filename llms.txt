@@ -1,0 +1,24 @@
+# Pallay for Incan developers and coding agents
+
+Pallay is an Incan library for authored documents, diagrams and interactive experiences. Write the structure, behavior and timing in .incn files. Oven builds the program. Running that program produces the deliverable. Use typed document nodes and Motion scores. Keep editable interchange in COMIC. Inspect the pinned example before assuming a component or method exists.
+
+## First check the project
+
+- Read loaf.toml and oven.lock. Check incan --version and oven --version. A different project can require a different build.
+- Pallay, its example consumers, the MCP server and the Signal and Weave starter kits target Incan and Oven 0.6.0-dev.17. The standalone preview is an unsigned Apple silicon macOS build. Read its prerequisites and verify the checksum before installing in an isolated INCAN_HOME.
+- Toolchain and installation instructions: https://github.com/encero-systems/incan-pub-playground/releases/tag/pallay-dev17-59da4ef7
+- If the required toolchain is missing or the lock check fails, report the expected and actual versions and the failing command. Keep the lock intact. Existing HTML can still be inspected separately.
+- For a complete extracted starter, run oven lock --check and oven build src/main.incn bin --locked from its root. Run the named binary there. In a Pallay source checkout, run oven lock --check, oven build src/lib.incn --locked and oven build src/main.incn target/bin --locked. Run ./target/bin/pallay examples for the course and Koheesio. See docs/implementation/dev17.md for downstream checks.
+- Use tools/mcp/README.md for the local authoring companion. Run tests before building a path consumer in dev.17 or use a separate test installation (Incan #4935). The MCP server runs over stdio and never executes client-supplied code.
+- Start with get_example (kind diagram or scene). Use inspect_diagram for layout and revision, propose_diagram_edit to preview a named edge label or relative placement, and preview_diagram for an embedded SVG. Treat suggestions as proposals. Inspect again after changes. Never overwrite a changed source.
+- For a Motion Reel use inspect_scene for values and preview_scene for an SVG track sheet. Pass source, shot, cue and frame -1, or leave cue empty and pass a frame. The ferry example has shots ferry, parallel, delay4 and delay5. Cue gate is frame 360. Use measure_caption for bundled widths, inspect_markdown for inline diagnostics and sample_motion for easing. Keep COMIC for Motion data. JSON-RPC is the wire protocol.
+
+## Incan on this preview
+
+- A binding from an existing location can share storage. With a writable clock, mut until = clock.duration followed by until += 1 can change the field. Read-only storage cannot grant writable access.
+- For an independent integer counter, use mut until: Owned[int] = total or mut until = total.clone(). Avoid adding zero to force a copy. A bare int annotation does not request ownership.
+- For arithmetic on an integer parameter, def advance(mut minute: int) -> int gives the function a local scalar copy. This does not imply the same behavior for a list or object.
+- Known dev.17 issue #4934: an Owned[int] field copy combined with cloning a list item inside a loop can trigger INCAN-T0123. For that specific case, initializing the independent counter with total.clone() also works. See https://github.com/encero-systems/incan/issues/4934 for the exact reproducer.
+- For INCAN-T0126 inspect both the borrow origin and its last use. Shorten conflicting access or request an independent value if that is the intended behavior. Never add clones indiscriminately.
+- Use min([a, b]) and max([a, b]). Use a name such as scenario instead of the reserved word model. For a four-string tuple, destructure it or clone individual string fields. Whole-tuple clone was unavailable in the pinned build.
+- Check exact imports and signatures in the supplied source. Record the command, exit result and observed output. Distinguish a working prebuilt page from a successful rebuild.

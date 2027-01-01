@@ -1,0 +1,514 @@
+"""Lower Motion mounts alongside the ordinary validated WebOutput."""
+from core.surface import GeneratedFile
+from document.tree import DocumentNode, element, validate_tree, render_tree
+from document.projection import initial_document
+from targets.web import WebOutput, lower_web, escape
+from targets.motion_web import clock_records, clock_schema
+from weave.motion.comic import canonical_motion, quoted
+from targets.motion_runtime import motion_runtime
+from weave.contracts import Experience
+from weave.motion.assets import MotionAsset, MotionMount, MotionBinding, MotionResource, MotionProperty
+from weave.motion.score import Score
+from weave.motion.scroll import ScrollTransition
+from targets.scroll_web import scroll_program
+
+
+def identifier(value: str) -> bool:
+    if value=="" or len(value)>128:
+        return false
+    mut alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    for letter in value:
+        if not alphabet.contains(letter):
+            return false
+        if len(alphabet)==52:
+            alphabet += "0123456789_-"
+    return true
+
+
+def attr(node: DocumentNode, key: str) -> str:
+    if key in node.attributes:
+        return str(node.attributes[key])
+    return ""
+
+
+def property_name(key: MotionProperty) -> str:
+    match key:
+        MotionProperty.Opacity => return "opacity"
+        MotionProperty.Scale => return "scale"
+        MotionProperty.ScaleX => return "scaleX"
+        MotionProperty.ScaleY => return "scaleY"
+        MotionProperty.TranslateX => return "translateX"
+        MotionProperty.TranslateY => return "translateY"
+        MotionProperty.HeightOffset => return "heightOffset"
+        MotionProperty.Rotate => return "rotate"
+        MotionProperty.StrokeOffset => return "stroke-dashoffset"
+        MotionProperty.BackgroundX => return "background-position-x"
+        MotionProperty.PathProgress => return "offset-distance"
+
+
+def channels(score: Score) -> Result[list[str],str]:
+    mut keys: list[str] = []
+    mut counts: dict[str,int] = {}
+    for span in score.spans:
+        if not identifier(span.channel):
+            return Err("unsupported web channel "+span.channel)
+        if span.channel not in keys:
+            keys.append(span.channel)
+        point = span.channel+":"+str(span.start)
+        if point in counts:
+            return Err("simultaneous spans for "+span.channel)
+        counts[point] = span.stop
+    for span in score.spans:
+        for other in score.spans:
+            if other.channel==span.channel and other.start<span.start and other.stop>span.start:
+                return Err("overlapping spans for "+span.channel)
+    return Ok(keys)
+
+
+def used_score(score: Score, bindings: list[MotionBinding], gesture: bool, inputs: list[str]) -> Score:
+    """Prune unused tracks without shortening the scene or shifting the loop."""
+    mut used: list[str] = []
+    for name in inputs:
+        if gesture and name.starts_with("input-"):
+            used.append(name[6:])
+        elif not gesture and not name.starts_with("input-"):
+            used.append(name)
+    for binding in bindings:
+        for term in binding.signal.terms:
+            if term.gesture==gesture and term.channel not in used:
+                used.append(term.channel)
+    return Score(cues=score.cues, duration=score.duration,
+                 spans=[span for span in score.spans if span.channel in used])
+
+
+def geometry(m: MotionMount, keys: list[str], parts: dict[str,DocumentNode]) -> Result[str,str]:
+    drawing = m.drawing
+    if len(drawing.rows)==0 and len(drawing.plots)==0:
+        return Ok("")
+    if len(drawing.rows)>2048 or len(drawing.plots)>128:
+        return Err("drawing exceeds register or plot limit")
+    mut inputs: list[str] = []
+    for key in drawing.inputs:
+        if key not in keys and key not in ["tick","pointerX","pointerY","proximity"]:
+            return Err("missing drawing input "+key)
+        inputs.append("("+quoted(key)+")")
+    mut plots: list[str] = []
+    mut seen: list[str] = []
+    for plot in drawing.plots:
+        if plot.kind=="channel":
+            if not identifier(plot.name) or plot.name in seen or len(plot.values)!=1 or plot.values[0]<0 or plot.values[0]>=len(drawing.rows):
+                return Err("invalid derived channel "+plot.name)
+            seen.append(plot.name)
+            plots.append("("+quoted(plot.name)+',"channel",'+quoted(str(plot.values[0]))+',"")')
+            continue
+        if plot.name in seen or plot.name not in parts or parts[plot.name].tag!="g":
+            return Err("invalid or duplicate plot "+plot.name)
+        seen.append(plot.name)
+        size = len(plot.values)
+        if plot.kind not in ["trail","bolt","mesh","tangent","point","dust","lights","particles"]:
+            return Err("unsupported plot "+plot.kind)
+        if plot.kind in ["dust","lights","particles"]:
+            strides = {"dust":3,"lights":1,"particles":4}
+            if size!=len(parts[plot.name].children)*strides[plot.kind]:
+                return Err("particle count mismatch "+plot.name)
+        if plot.kind=="mesh":
+            if size%3!=0 or len(plot.links)%2!=0 or len(plot.links)>512:
+                return Err("invalid mesh "+plot.name)
+            for index in plot.links:
+                if index<0 or index>=size//3:
+                    return Err("edge outside mesh "+plot.name)
+        elif plot.kind=="tangent" and size!=5:
+            return Err("expected tangent")
+        elif plot.kind=="point" and size!=3:
+            return Err("expected point")
+        elif plot.kind in ["trail","bolt"] and (size<5 or size>129 or size%2!=1):
+            return Err("invalid path "+plot.name)
+        for index in plot.values:
+            if index<0 or index>=len(drawing.rows):
+                return Err("invalid register for "+plot.name)
+        refs = ",".join([str(i) for i in plot.values])
+        edges = ",".join([str(i) for i in plot.links])
+        plots.append("("+quoted(plot.name)+","+quoted(plot.kind)+","+quoted(refs)+","+quoted(edges)+")")
+    rows = ",".join(["("+quoted(row)+")" for row in drawing.rows])
+    mut result = "motion.Port = Record { name: string }\n"
+    result += "motion.Formula = Record { code: string }\n"
+    result += "motion.Plot = Record { name: string, kind: string, refs: string, edges: string }\n"
+    if len(inputs)>0:
+        result += "motion.Port << ["+",".join(inputs)+"]\n"
+    result += "motion.Formula << ["+rows+"]\n"
+    result += "motion.Plot << ["+",".join(plots)+"]\n"
+    return Ok(result)
+
+
+def expression(binding: MotionBinding, keys: list[str]) -> Result[str,str]:
+    mut values: list[str] = []
+    for term in binding.signal.terms:
+        mut key = str(term.channel)
+        if term.gesture:
+            key = "input-"+key
+        elif key.starts_with("input-"):
+            return Err("use reaction for "+key)
+        if key not in keys or term.extent<=0:
+            return Err("missing or invalid channel "+key)
+        values.append(f"({term.first} + var(--pmv-{key}) * ({term.last} - {term.first}) / {term.extent})")
+    if len(values)==0:
+        return Err("empty expression")
+    return Ok("("+ " + ".join(values)+")")
+
+
+def unit(value: str, suffix: str) -> str:
+    return "calc("+value+" * 0.001"+suffix+")"
+
+
+def length(value: str, size: int, relative: bool) -> str:
+    if relative:
+        return f"calc({value} * 0.1% / {size})"
+    return unit(value,"px")
+
+
+def rules(m: MotionMount, name: str, node: DocumentNode, keys: list[str], parts: dict[str,DocumentNode]) -> Result[str,str]:
+    """The target owns units and transform order. SVG distances use the local view box."""
+    mut values: dict[str,str] = {}
+    mut origin = ""
+    mut route = ""
+    image = node.tag=="img"
+    mut width = m.asset.width.clone()
+    mut height = m.asset.height.clone()
+    if image:
+        for resource in m.asset.resources:
+            if resource.path==attr(node,"src"):
+                width = resource.width.clone()
+                height = resource.height.clone()
+    if "data-space" in node.attributes:
+        mut found = attr(node,"data-space")==f"{width} {height}"
+        for file in m.asset.resources:
+            if attr(node,"data-space")==f"{file.width} {file.height}":
+                width = file.width.clone()
+                height = file.height.clone()
+                found = true
+        if not found:
+            return Err("unregistered coordinate space for "+name)
+    for b in m.bindings:
+        if b.name!=name:
+            continue
+        key = property_name(b.axis)
+        if key in values:
+            return Err(f"conflicting writes to {name}.{key}")
+        if key=="stroke-dashoffset" and node.tag not in ["path","g","svg","circle","rect","line"]:
+            return Err("stroke requires vector geometry on "+name)
+        if key=="offset-distance":
+            target = attr(node,"data-route")
+            if target not in parts or parts[target].tag!="path":
+                return Err("missing path for "+name)
+            path = attr(parts[target],"d")
+            if not path.starts_with("M"):
+                return Err("path needs an absolute start for "+name)
+            for letter in path:
+                if not "MmLlHhVvCcSsQqTtAaZzEe0123456789.,-+ ".contains(letter):
+                    return Err("unsupported path syntax for "+name)
+            route = 'offset-path:path("'+path+'");offset-anchor:0 0;offset-rotate:0deg;'
+        if key=="background-position-x" and node.tag not in ["div","span","button"]:
+            return Err("background requires an HTML box on "+name)
+        if b.x!= -1 or b.y!= -1:
+            if b.x<0 or b.y<0 or b.x>width or b.y>height or attr(node,"data-pivot")!=f"{b.x} {b.y}":
+                return Err("unregistered pivot for "+name)
+            origin = "transform-origin:"+length(str(b.x*1000),width,image)+" "+length(str(b.y*1000),height,image)+";"
+        values[key] = expression(b,keys)?
+    if len(values)==0:
+        return Ok("")
+    if "scale" in values and ("scaleX" in values or "scaleY" in values):
+        return Err("conflicting scale on "+name)
+    if "heightOffset" in values and "translateY" in values:
+        return Err("conflicting vertical movement on "+name)
+    mut body = str(origin)+route
+    mut transforms: list[str] = []
+    if "heightOffset" in values:
+        transforms.append("translateY(calc("+values["heightOffset"]+" * 0.1%))")
+    for key in ["translateX","translateY","rotate","scale","scaleX","scaleY"]:
+        if key in values:
+            mut value = unit(values[key],"")
+            if key=="translateX":
+                value = length(values[key],width,image)
+            if key=="translateY":
+                value = length(values[key],height,image)
+            if key=="rotate":
+                value = unit(values[key],"deg")
+            transforms.append(key+"("+value+")")
+    if len(transforms)>0:
+        body += "transform:"+" ".join(transforms)+";"
+    for key in ["opacity","stroke-dashoffset","background-position-x","offset-distance"]:
+        if key in values:
+            mut value = unit(values[key],"")
+            if key=="background-position-x" or key=="offset-distance":
+                value = "calc("+values[key]+" * 0.1%)"
+            body += key+":"+value+";"
+    return Ok('[data-motion-slot="'+m.slot+'"][data-playing-ready] [data-part="'+name+'"]{'+body+'}')
+
+
+model Inventory:
+    parts: dict[str,DocumentNode] = {}
+    ids: list[str] = []
+
+    def scan(mut self, node: DocumentNode) -> Result[None,str]:
+        name = attr(node,"data-part")
+        if "data-part" in node.attributes:
+            if not identifier(name) or name in self.parts:
+                return Err("duplicate or invalid part "+name)
+            self.parts[name] = node
+        identity = attr(node,"id")
+        if "id" in node.attributes:
+            if not identifier(identity) or identity in self.ids:
+                return Err("duplicate or invalid id "+identity)
+            self.ids.append(identity)
+        if "data-motion-slot" in node.attributes or "data-pm-program" in node.attributes:
+            return Err("nested mount")
+        for child in node.children:
+            self.scan(child)?
+        return Ok(None)
+
+
+def reference(value: str, ids: list[str], prefix: str) -> Result[str,str]:
+    if value not in ids:
+        return Err("unresolved local reference "+value)
+    return Ok(prefix+value)
+
+
+def scope(node: DocumentNode, ids: list[str], prefix: str) -> Result[DocumentNode,str]:
+    """Keep local href, paint servers and accessibility relationships inside one instance."""
+    mut attrs: dict[str,str] = {}
+    for key in node.attributes.keys():
+        mut v = str(node.attributes[key])
+        if key=="id":
+            v = prefix+v
+        elif key in ["href","xlink:href"] and v.starts_with("#"):
+            target = reference(v[1:],ids,prefix)?
+            v = "#"+target
+        elif key in ["for","aria-labelledby","aria-describedby","aria-controls","aria-owns"]:
+            mut refs: list[str] = []
+            for token in v.split(" "):
+                refs.append(reference(token,ids,prefix)?)
+            v = " ".join(refs)
+        elif v.contains("url("):
+            if not v.starts_with("url(#") or not v.ends_with(")"):
+                return Err("unsupported paint reference")
+            target = reference(v[5:len(v)-1],ids,prefix)?
+            v = "url(#"+target+")"
+        attrs[str(key)] = v
+    mut children: list[DocumentNode] = []
+    for child in node.children:
+        children.append(scope(child,ids,prefix)?)
+    return Ok(DocumentNode(tag=node.tag,text=node.text,attributes=attrs,children=children,url_base=node.url_base))
+
+def resources(node: DocumentNode, files: dict[str,MotionResource]) -> Result[None,str]:
+    if node.tag=="use" and not attr(node,"href").starts_with("#"):
+        return Err("only local use references are supported")
+    if node.tag in ["image","img","source"]:
+        mut path = attr(node,"src")
+        if node.tag=="image":
+            path = attr(node,"href")
+        if node.tag=="source":
+            path = attr(node,"srcset")
+        if path not in files:
+            return Err("undeclared artwork "+path)
+        file = files[path]
+        if node.tag!="source" and (attr(node,"width")!=str(file.width) or attr(node,"height")!=str(file.height)):
+            return Err("dimension mismatch for "+path)
+        if node.tag=="img" and "alt" not in node.attributes:
+            return Err("missing alt for "+path)
+    for child in node.children:
+        resources(child,files)?
+    return Ok(None)
+
+
+model Projection:
+    styles: list[str] = []
+    mounted: dict[str,DocumentNode] = {}
+    files: dict[str,MotionResource] = {}
+    seen: list[str] = []
+    identities: list[str] = []
+
+    def prepare(mut self, m: MotionMount, interactive: bool) -> Result[None,str]:
+        asset = m.asset
+        if not identifier(m.slot) or m.slot in self.mounted:
+            return Err("duplicate or invalid slot")
+        if not identifier(asset.name) or not identifier(asset.revision) or asset.width<=0 or asset.height<=0:
+            return Err("invalid asset identity or extent")
+        if asset.view.tag=="svg" and attr(asset.view,"viewBox")!=f"0 0 {asset.width} {asset.height}":
+            return Err("viewBox disagrees with drawing")
+        if "data-space" in asset.view.attributes and attr(asset.view,"data-space")!=f"{asset.width} {asset.height}":
+            return Err("asset dimensions disagree with drawing")
+        errors = validate_tree(asset.view,asset.name)
+        if len(errors)>0:
+            return Err(errors[0])
+        mut local: dict[str,MotionResource] = {}
+        for file in asset.resources:
+            path = file.path
+            if path=="" or path.starts_with("/") or path.contains("..") or path.contains(":") or path.contains("\\") or file.width<=0 or file.height<=0 or len(file.digest)!=64:
+                return Err("invalid resource "+path)
+            for letter in path:
+                if not "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789./_-".contains(letter):
+                    return Err("invalid resource path "+path)
+            for digit in file.digest:
+                if not "0123456789abcdef".contains(digit):
+                    return Err("invalid resource digest for "+path)
+            if path in local:
+                return Err("duplicate resource "+path)
+            if path in self.files:
+                known = self.files[path]
+                if known.digest!=file.digest or known.width!=file.width or known.height!=file.height:
+                    return Err("incompatible resource "+path)
+            local[path] = file
+            self.files[path] = file
+        resources(asset.view,local)?
+        mut inventory = Inventory()
+        inventory.scan(asset.view)?
+        for b in m.bindings:
+            if b.asset!=asset.name or b.revision!=asset.revision:
+                return Err("stale part "+b.name)
+            if b.name not in inventory.parts:
+                return Err("missing part "+b.name)
+        mut keys = channels(m.score)?
+        if len(m.gestures)>1:
+            return Err("expected at most one reaction")
+        if len(m.gestures)==1:
+            extra = channels(m.gestures[0])?
+            for key in extra:
+                if "input-"+key in keys:
+                    return Err("ambiguous channel "+key)
+                keys.append("input-"+key)
+        art = geometry(m,keys,inventory.parts)?
+        for plot in m.drawing.plots:
+            if plot.kind=="channel":
+                if plot.name in keys:
+                    return Err("channel already driven "+plot.name)
+                keys.append(plot.name)
+        for name in sorted([str(k) for k in inventory.parts.keys()]):
+            rule = rules(m,name,inventory.parts[name],keys,inventory.parts)?
+            if interactive and rule!="":
+                self.styles.append(rule)
+        scene = clock_records("scene",used_score(m.score,m.bindings,false,m.drawing.inputs),m.tick_ms,m.loop_at)?
+        mut encoded = clock_schema()
+        encoded += scene
+        if len(m.gestures)==1:
+            gesture = clock_records("gesture",used_score(m.gestures[0],m.bindings,true,m.drawing.inputs),m.tick_ms,-1)?
+            encoded += gesture
+        encoded += art
+        if len(m.alternatives)>1:
+            return Err("expected one visual alternative")
+        if len(m.alternatives)==1:
+            alt = m.alternatives[0]
+            other = channels(alt)?
+            if alt.duration!=m.score.duration or other!=channels(m.score)?:
+                return Err("incompatible alternative")
+            alternate = clock_records("alternate",used_score(alt,m.bindings,false,m.drawing.inputs),m.tick_ms,m.loop_at)?
+            encoded += alternate
+        encoded = canonical_motion(encoded)?
+        prefix = "pm-"+m.slot+"-"
+        for identity in inventory.ids:
+            if prefix+identity in self.identities:
+                return Err("instance id collision")
+            self.identities.append(prefix+identity)
+        view = scope(asset.view,inventory.ids,prefix)?
+        mut attributes = {"data-motion-slot":m.slot,"data-pm-asset":asset.name,"data-revision":asset.revision}
+        if interactive:
+            attributes["data-pm-program"] = encoded
+        self.mounted[m.slot] = element("div",attributes,[view])
+        return Ok(None)
+
+    def attach(mut self, node: DocumentNode) -> Result[DocumentNode,str]:
+        if "data-motion-replay" in node.attributes:
+            if node.tag!="button":
+                return Err("invalid replay control")
+            mut targets: list[str] = []
+            for name in attr(node,"data-motion-replay").split(" "):
+                if name=="" or name not in self.mounted or name in targets:
+                    return Err("invalid replay control")
+                targets.append(str(name))
+            if len(targets)==0:
+                return Err("empty replay control")
+        if "data-motion-slot" in node.attributes:
+            slot = attr(node,"data-motion-slot")
+            if slot not in self.mounted or slot in self.seen or len(node.children)>0 or node.text!="":
+                return Err("invalid or duplicate document slot "+slot)
+            self.seen.append(slot)
+            return Ok(self.mounted[slot])
+        if "data-pm-program" in node.attributes or attr(node,"id") in self.identities:
+            return Err("reserved motion attribute or identity")
+        mut children: list[DocumentNode] = []
+        for child in node.children:
+            children.append(self.attach(child)?)
+        return Ok(DocumentNode(tag=node.tag,text=node.text,attributes=node.attributes,children=children,url_base=node.url_base))
+
+    def manifest(self) -> str:
+        mut rows: list[str] = []
+        for path in sorted([str(k) for k in self.files.keys()]):
+            file = self.files[path]
+            rows.append("("+quoted(path)+","+quoted(file.digest)+f",{file.width},{file.height})")
+        mut data = "motion.Resource = Record { path: string, digest: string, width: i64, height: i64 }\n"
+        if len(rows)>0:
+            data += "motion.Resource << ["+",".join(rows)+"]\n"
+        return data
+
+
+def reject(reason: str) -> WebOutput:
+    return WebOutput(valid=false,diagnostics=["PLY-MW01 "+reason],files=[])
+
+
+pub def lower_motion_web(app: Experience, body: DocumentNode, mounts: list[MotionMount], interactive: bool, startup: str = "mount(plan,document);", scroll: list[ScrollTransition] = []) -> WebOutput:
+    """Extend lower_web with checked document slots. Invalid mounts never return partial files."""
+    output = lower_web(app,interactive)
+    if not output.valid:
+        return output
+    errors = validate_tree(body,app.name)
+    if len(errors)>0:
+        return reject(errors[0])
+    mut projection = Projection()
+    for m in mounts:
+        match projection.prepare(m,interactive):
+            Err(reason) => return reject(m.slot+" / "+m.asset.name+": "+reason)
+            Ok(_) => pass
+    mut html = ""
+    match projection.attach(initial_document(body,app)):
+        Err(issue) => return reject(issue)
+        Ok(document) => html = render_tree(document)
+    if len(projection.seen)!=len(mounts):
+        return reject("unplaced motion asset")
+    mut hooks = startup.clone()
+    if len(scroll)>0:
+        if not interactive:
+            return reject("scroll transitions require an interactive page")
+        match scroll_program(body,mounts,scroll):
+            Err(reason) => return reject(reason)
+            Ok(code) => hooks += "\n"+code
+    mut scripts = ""
+    if interactive:
+        if hooks!="":
+            scripts = '<script defer src="./app.js"></script>'
+        if len(mounts)>0:
+            scripts += '<script defer src="./motion.js"></script>'
+    mut files: list[GeneratedFile] = []
+    mut runtime = ""
+    mut plan = ""
+    for file in output.files:
+        if file.path=="runtime.mjs":
+            runtime = str(file.content)
+            continue
+        if file.path=="app.mjs":
+            continue
+        if file.path=="plan.json":
+            plan = str(file.content)
+            continue
+        if file.path=="index.html":
+            doc = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+escape(app.title)+'</title><link rel="stylesheet" href="./style.css"></head><body data-pallay-experience="'+escape(app.name)+'">'+html+scripts+'</body></html>'
+            files.append(GeneratedFile(path=file.path,content=doc))
+        elif file.path=="style.css":
+            files.append(GeneratedFile(path=file.path,content=file.content+"\n"+"\n".join(projection.styles)))
+        else:
+            files.append(file)
+    if interactive and hooks!="":
+        local = runtime.replace("export function ","function ").replace("export const ","const ")
+        files.append(GeneratedFile(path="app.js",content="(()=>{\n"+local+"\nconst plan="+plan+";\n"+hooks+"\n})()"))
+    if interactive and len(mounts)>0:
+        files.append(GeneratedFile(path="motion.js",content=motion_runtime()))
+    files.append(GeneratedFile(path="motion-assets.comic",content=projection.manifest()))
+    return WebOutput(valid=true,diagnostics=[],files=files)

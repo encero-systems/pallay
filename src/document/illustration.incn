@@ -1,0 +1,132 @@
+"""Drawing primitives shared by the screen, print and standalone vector targets."""
+from document.tree import DocumentNode, element, content, validate_tree, render_tree
+
+
+pub def render(node: DocumentNode) -> str:
+    errors = validate_tree(node,"illustration")
+    assert len(errors)==0, "Invalid drawing or control"
+    return render_tree(node)
+
+
+pub def drawing(label: str, width: int, height: int, layers: list[DocumentNode], x: int=0, y: int=0) -> DocumentNode:
+    assert width>0 and height>0 and label!=""
+    return element("svg",{"xmlns":"http://www.w3.org/2000/svg","viewBox":f"{x} {y} {width} {height}",
+                          "role":"img","aria-label":label},layers)
+
+
+pub def layer(items: list[DocumentNode], at: str="", name: str="", style: str="", clip: str="") -> DocumentNode:
+    mut data: dict[str,str] = {}
+    if name!="":
+        data["id"] = name
+    if at!="":
+        data["transform"] = at
+    if style!="":
+        data["class"] = style
+    if clip!="":
+        data["clip-path"] = paint(clip)
+    return element("g",data,items)
+
+
+pub def shift(x: int, y: int) -> str:
+    return f"translate({x} {y}) "
+
+
+pub def rotate(angle: float) -> str:
+    return f"rotate({angle}) "
+
+
+pub def scale(x: float, y: float) -> str:
+    return f"scale({x} {y}) "
+
+
+pub def paint(name: str) -> str:
+    return f"url(#{name})"
+
+
+pub def resources(items: list[DocumentNode]) -> DocumentNode:
+    return element("defs",{},items)
+
+
+pub def mask(name: str, shape: DocumentNode) -> DocumentNode:
+    return element("clipPath",{"id":name},[shape])
+
+
+pub def tile(name: str, width: int, height: int, at: str, items: list[DocumentNode]) -> DocumentNode:
+    return element("pattern",{"id":name,"width":str(width),"height":str(height),"patternUnits":"userSpaceOnUse","patternTransform":at},items)
+
+
+pub def stop(at: int, ink: str, opacity: int=100) -> DocumentNode:
+    assert at>=0 and at<=100 and opacity>=0 and opacity<=100
+    return element("stop",{"offset":str(at)+"%","stop-color":ink,"stop-opacity":str(opacity/100)},[])
+
+
+pub def gradient(name: str, stops: list[DocumentNode], x: int=0, y: int=100) -> DocumentNode:
+    return element("linearGradient",{"id":name,"x1":"0","y1":"0","x2":str(x)+"%","y2":str(y)+"%"},stops)
+
+
+pub def radial(name: str, x: int, y: int, radius: int, stops: list[DocumentNode]) -> DocumentNode:
+    return element("radialGradient",{"id":name,"cx":str(x)+"%","cy":str(y)+"%","r":str(radius)+"%"},stops)
+
+
+pub def band(x: int, y: int, width: int, height: int, ink: str, rounding: int=0, at: str="", opacity: int=100) -> DocumentNode:
+    assert width>0 and height>0
+    mut data = {"x":str(x),"y":str(y),"width":str(width),"height":str(height),"fill":ink,"rx":str(rounding),"opacity":str(opacity/100)}
+    if at!="":
+        data["transform"] = at
+    return element("rect",data,[])
+
+
+pub def disc(x: int, y: int, radius: int, ink: str, opacity: int=100, edge: str="none", weight: int=1) -> DocumentNode:
+    assert radius>0
+    return element("circle",{"cx":str(x),"cy":str(y),"r":str(radius),"fill":ink,"opacity":str(opacity/100),
+                             "stroke":edge,"stroke-width":str(weight)},[])
+
+
+pub def oval(rx: int, ry: int, ink: str, opacity: int=100) -> DocumentNode:
+    return element("ellipse",{"rx":str(rx),"ry":str(ry),"stroke":ink,"fill":"none","opacity":str(opacity/100)},[])
+
+
+pub def caption(x: int, y: int, label: str, size: int, ink: str, anchor: str="middle") -> DocumentNode:
+    """Align the label at its x coordinate. The default preserves centered diagrams."""
+    assert anchor in ["start","middle","end"], "Unknown caption anchor"
+    return element("text",{"x":str(x),"y":str(y),"font-family":"system-ui,sans-serif","text-anchor":anchor,
+                           "font-size":str(size),"fill":ink},[content(label)])
+
+
+pub model Curve:
+    """An ordered path. Coordinates are absolute except for drop and half_arc."""
+    pub steps: str
+
+    pub def to(self, x: int, y: int) -> Curve:
+        return Curve(steps=self.steps+f" L{x} {y}")
+
+    pub def bend(self, cx: int, cy: int, x: int, y: int) -> Curve:
+        return Curve(steps=self.steps+f" Q{cx} {cy} {x} {y}")
+
+    pub def sweep(self, ax: int, ay: int, bx: int, by: int, x: int, y: int) -> Curve:
+        return Curve(steps=self.steps+f" C{ax} {ay} {bx} {by} {x} {y}")
+
+    pub def reflect(self, x: int, y: int) -> Curve:
+        return Curve(steps=self.steps+f" T{x} {y}")
+
+    pub def drop(self, dy: int) -> Curve:
+        return Curve(steps=self.steps+f" v{dy}")
+
+    pub def half_arc(self, rx: int, ry: int) -> Curve:
+        return Curve(steps=self.steps+f" a{rx} {ry} 0 0 0 {2*rx} 0")
+
+    pub def fill(self, ink: str, opacity: int=100) -> DocumentNode:
+        return element("path",{"d":self.steps+" Z","fill":ink,"opacity":str(opacity/100)},[])
+
+    pub def stroke(self, ink: str, width: float, opacity: int=100, style: str="", pulse: bool=false) -> DocumentNode:
+        mut data = {"d":self.steps,"fill":"none","stroke":ink,"stroke-width":str(width),"opacity":str(opacity/100),"stroke-linecap":"round"}
+        if style!="":
+            data["class"] = style
+        if pulse:
+            data["pathLength"] = "1000"
+            data["stroke-dasharray"] = "1 999"
+        return element("path",data,[])
+
+
+pub def start(x: int, y: int) -> Curve:
+    return Curve(steps=f"M{x} {y}")

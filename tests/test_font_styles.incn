@@ -1,0 +1,14 @@
+from std.testing import test
+from pub::pallay.font_styles import font_css
+
+
+@test
+def test_font_assets_are_embedded() -> None:
+    # -- Arrange --
+    css = font_css()
+    # -- Act --
+    faces = len(css.split("data:font/woff2;base64,"))-1
+    # -- Assert --
+    assert faces==3
+    assert css.contains("Pallay Sans") and css.contains("Pallay Mono")
+    assert not css.contains("https://")

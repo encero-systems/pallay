@@ -1,0 +1,37 @@
+"""An independent oracle for the 32 published cases and their 160 toggle transitions."""
+from signal import network, routing, plan
+
+
+pub def verified_cases() -> str:
+    table = plan()
+    assert table.keys==["loss","skip","aqua","slow","hold"]
+    assert len(table.rows)==32
+    assert routing(network()).check_edges(table).unwrap()==160
+    for row in table.rows:
+        down = row.mask%2==1
+        direct = (row.mask//2)%2==1
+        aqua = (row.mask//4)%2==1
+        slow = (row.mask//8)%2==1
+        paused = row.mask>=16
+        mut route = "via"
+        mut message = "twohop"
+        if down:
+            message = "blocked"
+        if direct:
+            route = "direct"
+            message = "onehop"
+        mut project = "signal"
+        if slow:
+            project += "-slow"
+        if aqua:
+            project += "-aqua"
+        assert route in row.active and message in row.active and project in row.active
+        assert ("offline" in row.active)==down
+        assert ("paused" in row.active)==paused
+        assert ("longflight" in row.active)==slow
+        assert ("turquoise" in row.active)==aqua
+    result = table.save().unwrap()
+    assert table.reopen(result.replace("blocked","wrong")).is_err()
+    assert table.reopen(result.replace("weave.Case","weave.Unknown")).is_err()
+    println("Signal verified 32 outcomes and 160 Weave transitions.")
+    return result

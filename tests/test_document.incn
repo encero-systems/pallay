@@ -1,6 +1,6 @@
 """Preservation and safety contracts for authored document composition."""
 from std.testing import assert_eq, assert_true, assert_false
-from document.tree import parse_template, render_tree
+from pub::pallay.document.tree import parse_template, render_tree
 
 
 def test_existing_rich_markup_is_structured_and_preserved() -> None:

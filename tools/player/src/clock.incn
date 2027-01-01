@@ -1,0 +1,123 @@
+"""Browser bindings for the motion/1 span layout and standalone clock files."""
+from bindings import Flow, Port, array, callback, call, create, n, options, lit, r
+
+
+def check(mut f: Flow, condition: Port) -> None:
+    f.require(condition,lit("Invalid Motion clock"))
+
+
+def within(mut f: Flow, name: str, low: Port, high: Port) -> None:
+    x = r(name)
+    check(f,call("Number.isSafeInteger",[x]).both(x.test(">=",low)).both(x.test("<=",high)))
+
+
+def unpack_clock(mut f: Flow) -> None:
+    check(f,r("program.version").eq(n(1)))
+    within(f,"program.step",n(1),n(60000))
+    within(f,"program.duration",n(1),n(10000000))
+    within(f,"program.loop",n(-1),r("program.duration")-n(1))
+    f.define("rows",r("program.spans"))
+    check(f,call("Array.isArray",[r("rows")]))
+    within(f,"rows.length",n(1),n(4096))
+    f.define("tracks",create("Map",[]))
+    f.each("row",r("rows"))
+    check(f,call("Array.isArray",[r("row")]).both(r("row.length").eq(n(7))))
+    f.unpack(["key","start","length","stop","first","last","mode"],r("row"))
+    check(f,call("String",[r("key")]).eq(r("key")))
+    within(f,"key.length",n(1),n(128))
+    within(f,"start",n(-10000000),r("program.duration"))
+    within(f,"length",n(1),n(10000000))
+    within(f,"stop",r("start")+n(1),call("Math.min",[r("start")+r("length"),r("program.duration")]))
+    within(f,"first",n(-1000000000),n(1000000000))
+    within(f,"last",n(-1000000000),n(1000000000))
+    within(f,"mode",n(0),n(2))
+    f.branch(call("tracks.has",[r("key")]).no())
+    f.apply("tracks.set",[r("key"),array([])])
+    f.end()
+    f.run(call("tracks.get",[r("key")]).send("push",[r("row")]))
+    f.end()
+
+
+pub def sampler() -> str:
+    mut f = Flow()
+    f.begin("compile",["module","program"],"export ")
+    unpack_clock(f)
+    f.define("machine",create("WebAssembly.Instance",[r("module")]).field("exports"))
+    f.define("memory",r("machine.memory"))
+    f.define("end",r("rows.length")*n(28))
+    f.define("bytes",r("end")+r("tracks.size")*n(4))
+    f.branch(r("bytes").test(">",r("memory.buffer.byteLength")))
+    f.apply("memory.grow",[n(1)])
+    f.end()
+    f.define("data",create("DataView",[r("memory.buffer")]))
+    f.define("pos",n(0),true)
+    f.define("slot",r("end"),true)
+    f.each("spans",call("tracks.values",[]))
+    f.apply("spans.sort",[callback(["a","b"],r("a").at(n(1))-r("b").at(n(1)))])
+    f.define("previous",n(-10000000),true)
+    f.each("span",r("spans"))
+    check(f,r("span").at(n(1)).test(">=",r("previous")))
+    f.set_to("previous",r("span").at(n(3)))
+    f.apply("data.setInt32",[r("pos"),r("slot"),r("true")])
+    f.repeat("column",n(6))
+    f.set_to("pos",r("pos")+n(4))
+    f.apply("data.setInt32",[r("pos"),r("span").at(r("column")+n(1)),r("true")])
+    f.end()
+    f.set_to("pos",r("pos")+n(4))
+    f.end()
+    f.set_to("slot",r("slot")+n(4))
+    f.end()
+    f.begin("sample",["tick"])
+    within(f,"tick",n(0),r("program.duration"))
+    f.apply("machine.sample",[r("end"),r("tick")])
+    f.define("result",call("Object.create",[r("null")]))
+    f.define("address",r("end"),true)
+    f.each("key",call("tracks.keys",[]))
+    f.assign(r("result").at(r("key")),call("data.getInt32",[r("address"),r("true")]))
+    f.set_to("address",r("address")+n(4))
+    f.end()
+    f.result(r("result"))
+    f.end()
+    f.set_to("sample.advance",r("machine.advance"))
+    f.result(r("sample"))
+    f.end()
+    return f.emit()
+
+
+pub def reader() -> str:
+    """Only the canonical single-scene form produced by program(). Reject foreign schemas."""
+    mut f = Flow()
+    f.begin("motionProgram",["text"],"export ")
+    check(f,call("String",[r("text")]).eq(r("text")))
+    within(f,"text.length",n(1),n(1048576))
+    f.define("lines",call("text.trim",[]).send("split",[create("RegExp",[lit("\\r?\\n")])]).send("map",[callback(["s"],call("s.trim",[]))]).send("filter",[r("Boolean")]))
+    mut fields = ["motion.Clock = Record { name: string, version: i64, step: i64, duration: i64, loop: i64 }","motion.Track = Record {","clock: string","channel: string"]
+    for key in ["start","length","stop","first","last","mode"]:
+        fields.append(key+": i64")
+    fields.append("}")
+    within(f,"lines.length",n(len(fields)+4),n(len(fields)+4099))
+    for key in fields:
+        check(f,call("lines.shift",[]).eq(lit(key)))
+    integer = "(-?(?:0|[1-9][0-9]{0,10}))"
+    record = '^motion\\.Clock << \\(name="scene", version=1, step='+integer+', duration='+integer+', loop='+integer+'\\)$'
+    f.define("clock",create("RegExp",[lit(record)]).send("exec",[call("lines.shift",[])]))
+    check(f,r("clock"))
+    check(f,call("lines.shift",[]).eq(lit("motion.Track << [")))
+    check(f,call("lines.pop",[]).eq(lit("]")))
+    f.define("spans",array([]))
+    pattern = '^\\("scene", "([a-zA-Z][a-zA-Z0-9_-]{0,127})", '+", ".join([integer for i in range(6)])+'\\),$'
+    f.define("track",create("RegExp",[lit(pattern)]))
+    f.each("line",r("lines"))
+    f.define("m",call("track.exec",[r("line")]))
+    check(f,r("m"))
+    mut row = [r("m").at(n(1))]
+    for j in range(2,8):
+        row.append(call("Number",[r("m").at(n(j))]))
+    f.apply("spans.push",[array(row)])
+    f.end()
+    f.result(options({"scene":options({
+        "version":n(1),"spans":r("spans"),"step":call("Number",[r("clock").at(n(1))]),
+        "duration":call("Number",[r("clock").at(n(2))]),"loop":call("Number",[r("clock").at(n(3))]),
+    })}))
+    f.end()
+    return f.emit()

@@ -1,0 +1,145 @@
+"""Motion on a revision of a structured document. Geometry uses the part's local units."""
+from document.tree import DocumentNode, element
+from weave.motion.score import Score
+from weave.motion.geometry import Drawing
+
+
+pub enum MotionProperty:
+    Opacity
+    Scale
+    ScaleX
+    ScaleY
+    TranslateX
+    TranslateY
+    HeightOffset
+    Rotate
+    StrokeOffset
+    BackgroundX
+    PathProgress
+
+
+pub model Contribution:
+    pub channel: str
+    pub first: int
+    pub last: int
+    pub extent: int
+    pub gesture: bool = false
+
+
+pub model Signal:
+    """An explicit sum is one writer. Two independent writers to a property are an error."""
+    pub terms: list[Contribution]
+
+    pub def plus(self, other: Signal) -> Signal:
+        return Signal(terms=self.terms+other.terms)
+
+
+pub def drive(channel: str, first: int = 0, last: int = 1000, extent: int = 1000) -> Signal:
+    """Map [0, extent] to [first, last]. A spring may travel beyond either endpoint."""
+    return Signal(terms=[Contribution(channel=channel,first=first,last=last,extent=extent)])
+
+
+pub def relative_to(channel: str, origin: int) -> Signal:
+    """Subtract a static landmark from an absolute coordinate measured in thousandths."""
+    return drive(channel,-origin,1000-origin)
+
+
+pub def reaction(channel: str, amount: int = 1000, extent: int = 1000) -> Signal:
+    """Bind the independent interaction clock, even when both scores have the same key."""
+    return Signal(terms=[Contribution(channel=channel,first=0,last=amount,extent=extent,gesture=true)])
+
+
+pub model MotionBinding:
+    pub asset: str
+    pub revision: str
+    pub name: str
+    pub x: int
+    pub y: int
+    pub axis: MotionProperty
+    pub signal: Signal
+
+
+pub model MotionPart:
+    """A stable part identity. Coordinates passed to at() refer to its registered drawing."""
+    pub asset: str
+    pub revision: str
+    pub name: str
+    pub x: int = -1
+    pub y: int = -1
+
+    pub def at(self, x: int, y: int) -> MotionPart:
+        return MotionPart(asset=self.asset,revision=self.revision,name=self.name,x=x,y=y)
+
+    pub def bind(self, axis: MotionProperty, signal: Signal) -> MotionBinding:
+        return MotionBinding(asset=self.asset,revision=self.revision,name=self.name,x=self.x,y=self.y,axis=axis,signal=signal)
+
+    pub def opacity(self, value: Signal) -> MotionBinding:
+        return self.bind(MotionProperty.Opacity,value)
+
+    pub def scale(self, value: Signal) -> MotionBinding:
+        return self.bind(MotionProperty.Scale,value)
+
+    pub def scale_x(self, value: Signal) -> MotionBinding:
+        return self.bind(MotionProperty.ScaleX,value)
+
+    pub def scale_y(self, value: Signal) -> MotionBinding:
+        return self.bind(MotionProperty.ScaleY,value)
+
+    pub def background_x(self, value: Signal) -> MotionBinding:
+        return self.bind(MotionProperty.BackgroundX,value)
+
+    pub def stroke_offset(self, value: Signal) -> MotionBinding:
+        return self.bind(MotionProperty.StrokeOffset,value)
+
+    pub def rotate(self, value: Signal) -> MotionBinding:
+        """Rotation in thousandths of a degree."""
+        return self.bind(MotionProperty.Rotate,value)
+
+    pub def move_x(self, value: Signal) -> MotionBinding:
+        return self.bind(MotionProperty.TranslateX,value)
+
+    pub def move_y(self, value: Signal) -> MotionBinding:
+        """Displacement in thousandths of a drawing unit."""
+        return self.bind(MotionProperty.TranslateY,value)
+
+    pub def follow(self, value: Signal) -> MotionBinding:
+        return self.bind(MotionProperty.PathProgress,value)
+
+
+pub model MotionResource:
+    """A revision-pinned image with a public relative path and intrinsic dimensions."""
+    pub path: str
+    pub digest: str
+    pub width: int
+    pub height: int
+
+
+pub model MotionAsset:
+    """A reusable static fallback, drawing bounds and the files needed to display it."""
+    pub name: str
+    pub revision: str
+    pub width: int
+    pub height: int
+    pub view: DocumentNode
+    pub resources: list[MotionResource] = []
+
+    pub def part(self, name: str) -> MotionPart:
+        return MotionPart(asset=self.name,revision=self.revision,name=name)
+
+
+pub model MotionMount:
+    """One clock per slot. The optional interaction score is separate from the idle loop."""
+    pub slot: str
+    pub asset: MotionAsset
+    pub score: Score
+    pub bindings: list[MotionBinding]
+    pub tick_ms: int = 20
+    pub loop_at: int = -1
+    pub gestures: list[Score] = []
+    pub drawing: Drawing = Drawing()
+    pub alternatives: list[Score] = []
+
+
+pub def motion_slot(name: str) -> DocumentNode:
+    """Place an asset in the document without taking ownership of surrounding controls."""
+    return element("div",{"data-motion-slot":name},[])

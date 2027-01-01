@@ -1,0 +1,126 @@
+"""One diagram for timed playback and exact, static frame inspection."""
+from document.tree import DocumentNode
+from document.illustration import drawing, caption, layer, band, disc, shift
+from presentations.timeline import Timeline, place_label
+from typography import measure_text
+from weave.motion.score import Pose
+
+pub def minutes(origin: int, elapsed: int) -> str:
+    """Format an offset in minutes from local midnight."""
+    total = origin+elapsed
+    return digits(total//60)+":"+digits(total%60)
+
+
+def digits(value: int) -> str:
+    if value<10:
+        return "0"+str(value)
+    return str(value)
+
+
+pub model Plot:
+    """The row titles determine the shared origin of the time axis."""
+    pub left: int
+    pub unit: int
+    pub end: int
+
+    pub def x(self, minute: int) -> int:
+        return self.left+minute*self.unit
+
+pub def layout(run: Timeline, widths: Dict[str,int]) -> Result[Plot,str]:
+    run.validate()?
+    mut left = 0
+    for row in run.rows:
+        width = measure_text(row.title,22,widths)?
+        left = max([left,width+40])
+    end = run.score.duration//run.frames_per_minute
+    unit = (1030-left)//end
+    if unit<10:
+        return Err("Row titles leave too little room for the timeline")
+    return Ok(Plot(left=left,unit=unit,end=end))
+
+
+pub def chart(run: Timeline, at: Pose, origin: int, live: bool, widths: Dict[str,int]) -> Result[DocumentNode,str]:
+    """Scale a single colored fill inside each interval. Empty intervals have no fill."""
+    plot = layout(run,widths)?
+    rate = run.frames_per_minute
+    gate = run.score.start_of(run.deadline)//rate
+    bottom = 68+len(run.rows)*66
+    mut shapes: list[DocumentNode] = []
+    mut description = "Schedule. "
+    mut right = -1
+    for i in range(plot.end+1):
+        x = plot.x(i)
+        if i%2==0:
+            label = minutes(origin,i)
+            w = measure_text(label,18,widths)?
+            anchor = place_label(x,w,plot.left,plot.x(plot.end))?
+            mut l = x-w//2
+            if anchor=="start":
+                l = x
+            elif anchor=="end":
+                l = x-w
+            if right>=0 and l<right+6:
+                return Err("Overlapping clock label at "+label)
+            right = l+w
+            mut ink = "#516573"
+            if i==gate:
+                ink = "#b44125"
+            shapes.append(caption(x,26,label,18,ink,anchor))
+            shapes.append(band(x,43,1,bottom-43,"#dae3e4"))
+    for i in range(len(run.rows)):
+        row = run.rows[i]
+        a = run.score.start_of(row.begins)//rate
+        b = run.score.start_of(row.ends)//rate
+        y = 62+i*66
+        shapes.append(caption(plot.left-26,y+27,row.title,22,"#123449","end"))
+        length = (b-a)*plot.unit
+        shapes.append(band(plot.x(a),y,length,40,"#e1e9ea",8))
+        mut width = at.value(row.channel)*plot.unit//100
+        if live:
+            width = length
+        if width>0:
+            mut tone = "#097869"
+            if i==0:
+                tone = "#204764"
+            if b>gate:
+                tone = "#c34e2b"
+            shapes.append(layer([band(plot.x(a),y,width,40,tone,8)],style="bar row"+str(i)))
+        description += row.title+" "+minutes(origin,a)+" to "+minutes(origin,b)+". "
+    shapes.append(band(plot.x(gate)-1,37,2,bottom-34,"#c34e2b"))
+    shapes.append(caption(plot.x(gate),bottom+26,"Cutoff",18,"#b44125"))
+    mut distance = (at.frame*plot.unit)//rate
+    if live:
+        distance = 0
+    marker = [band(-1,43,2,bottom-43,"#112f40"),disc(0,43,6,"#112f40")]
+    shapes.append(layer([layer(marker,style="cursor")],at=shift(plot.left+distance,0)))
+    return Ok(drawing(description,1050,bottom+36,shapes))
+
+
+def reveal(name: str, duration: int, start: int) -> str:
+    """Apply one animation interval with a discrete sample at each score frame."""
+    return "animation:"+name+" "+str(duration*50)+"ms steps("+str(duration)+",end) calc("+str(start*50)+"ms - var(--seek)) both;"
+
+
+pub def animation(run: Timeline, index: int, widths: Dict[str,int]) -> Result[str,str]:
+    """One frame is 50 ms. Selectors contain only generated ordinals."""
+    plot = layout(run,widths)?
+    scope = "main .s"+str(index)
+    n = run.score.duration
+    mut rules = scope+" .cursor{--distance:"+str(plot.unit*plot.end)+"px;"+reveal("travel",n,0)+"}"
+    for i in range(len(run.rows)):
+        row = run.rows[i]
+        a = run.score.start_of(row.begins)
+        b = run.score.start_of(row.ends)
+        rules += scope+" .row"+str(i)+"{"+reveal("grow",b-a,a)+"}"
+    for i in range(len(run.moments)):
+        a = run.score.start_of(run.moments[i].cue)
+        mut b = n+1
+        if i+1<len(run.moments):
+            next_beat = run.moments[i+1]
+            b = run.score.start_of(next_beat.cue)
+        selector = scope+" .say"+str(i)
+        delay = "calc("+str(a*50)+"ms - var(--seek))"
+        rules += selector+"{animation:speak "+str((b-a)*50)+"ms steps(1,end) "+delay+";}"
+        if i+1==len(run.moments):
+            rules += selector+"{animation:finish 1ms step-start "+delay+" forwards;}"
+    return Ok(rules)

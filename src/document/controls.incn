@@ -1,0 +1,41 @@
+"""An illustrated control panel. Keep labels and accessible status together with the drawing."""
+from document.tree import DocumentNode, element, content
+
+
+pub model Toggle:
+    pub name: str
+    pub label: str
+    pub moving: bool = false
+
+    pub def view(self) -> DocumentNode:
+        assert self.label!="" and self.name!=""
+        mut style = ""
+        if self.moving:
+            style = "moving"
+        control = element("input",{"id":self.name,"type":"checkbox"},[])
+        return element("label",{"class":style},[control,content(self.label)])
+
+
+pub model Notice:
+    pub name: str
+    pub words: str
+
+    pub def view(self) -> DocumentNode:
+        return element("p",{"class":self.name},[content(self.words)])
+
+
+pub model Figure:
+    pub name: str
+    pub label: str
+    pub picture: DocumentNode
+    pub controls: list[Toggle]
+    pub messages: list[Notice]
+
+    pub def view(self) -> DocumentNode:
+        mut keys: list[str] = []
+        for control in self.controls:
+            assert not (control.name in keys)
+            keys.append(control.name)
+        actions = element("fieldset",{"aria-label":self.label},[item.view() for item in self.controls])
+        status = element("div",{"aria-live":"polite"},[note.view() for note in self.messages])
+        return element("div",{"class":self.name},[self.picture,actions,status])

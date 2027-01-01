@@ -1,8 +1,8 @@
 """Behavior and validation tests for Pallay's ordinary-Incan semantic model v2."""
 
 from std.testing import assert_eq, assert_false, assert_true
-from core.experience_contract import ExecutionPlacement, ProjectionTarget
-from core.semantic_model_v2 import (
+from pub::pallay.core.experience_contract import ExecutionPlacement, ProjectionTarget
+from pub::pallay.core.semantic_model_v2 import (
     CapabilityBinding,
     CompiledExperienceV2,
     EffectKind,
@@ -25,7 +25,7 @@ from core.semantic_model_v2 import (
     port_requirement,
     target_v2,
 )
-from lab.semantic_model_v2_scenarios import (
+from pub::pallay.lab.semantic_model_v2_scenarios import (
     grant_continuity_contract_v2,
     grant_continuity_plans_v2,
     incql_dashboard_semantic_contract_v2,

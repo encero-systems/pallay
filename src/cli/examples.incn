@@ -1,0 +1,38 @@
+"""Build the two web examples against locked path dependencies."""
+from std.environ import get
+from std.fs import Path
+from std.hash import sha256
+from std.encoding.hex import hexlify
+from rust::std::process import Command
+
+
+def run(at: str, program: str, arguments: list[str], identity: str) -> Result[None,str]:
+    mut child = Command.new(program)
+    child.current_dir(at)
+    child.env("PALLAY_COMPILER_ID", identity)
+    for argument in arguments:
+        child.arg(argument)
+    status = child.status().map_err((error) => f"Could not run {program} in {at}: {error}")?
+    if not status.success():
+        return Err(f"Failed in {at}: {program} " + " ".join(arguments))
+    return Ok(None)
+
+
+pub def build_examples() -> Result[None,str]:
+    """Run at the repository root with the same dev.17 home used to build Pallay."""
+    home = get("INCAN_HOME").map_err((_) => "Set INCAN_HOME to the dev.17 installation")?
+    if not home.startswith("/"):
+        return Err("Use an absolute INCAN_HOME")
+    oven = home+"/bin/oven"
+    compiler = Path(home+"/bin/incan").read_bytes().map_err((e) => e.message())?
+    fingerprint = hexlify(sha256.digest(compiler)).lower()
+    if fingerprint != "c8ae7a7afc163ea575921df81f4b70f6fe0769f7812ecfc77085944079dbc532":
+        return Err("The publication receipt requires the pinned dev.17 compiler")
+    identity = "incan 0.6.0-dev.17 sha256:"+fingerprint
+    run(".",oven,["lock","--check"],identity)?
+    for name in ["course","koheesio"]:
+        folder = "examples/"+name
+        run(folder,oven,["lock","--check"],identity)?
+        run(folder,oven,["build","src/main.incn","target/bin","--locked"],identity)?
+        run(folder,"./target/bin/pallay_"+name,[],identity)?
+    return Ok(None)

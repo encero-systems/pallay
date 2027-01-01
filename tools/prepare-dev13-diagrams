@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Small semantic profile for consumers with their own layout and renderer.
+set -euo pipefail
+src="$(cd "$(dirname "$0")/../examples/diagram-lab/src" && pwd)"
+target="${1:?Supply a new profile directory}"
+mkdir "$target"
+mkdir "$target/src"
+for module in records semantics authoring language; do
+    cp "$src/$module.incn" "$target/src/"
+done
+cat > "$target/loaf.toml" <<'EOF'
+[project]
+name = "pallay_diagrams"
+version = "0.1.0-dev.13"
+requires-incan = "=0.6.0-dev.13"
+EOF
+cat > "$target/src/lib.incn" <<'EOF'
+"""Experimental Diagram Lab records, sketch notation and scoped edits."""
+pub from records import Component, Connection, Diagram, index_of
+pub from authoring import quoted, label_source
+pub from language import parse
+EOF

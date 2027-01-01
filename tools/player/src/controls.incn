@@ -1,0 +1,111 @@
+"""Named projection of native controls. The host listens and applies only declared effects."""
+from bindings import Flow, Port, array, callback, call, n, decimal, options, lit, r
+
+
+pub def find(selector: str) -> Port:
+    return call("document.querySelector",[lit(selector)])
+
+
+pub def listen(mut f: Flow, receiver: str, event: str, action: Port) -> None:
+    f.apply(receiver+".addEventListener",[lit(event),action])
+
+
+pub def attribute(mut f: Flow, receiver: str, key: str, expr: Port) -> None:
+    f.apply(receiver+".setAttribute",[lit(key),expr])
+
+
+pub def chapter(mut f: Flow, key: str, opacity: Port, shown: Port, offset: Port) -> None:
+    f.set_to(key+".style.opacity",opacity)
+    f.set_to(key+".style.translate",lit("0 ")+offset+lit("px"))
+    f.branch(r(key+".inert").eq(shown.no()).no())
+    f.set_to(key+".inert",shown.no())
+    attribute(f,key,"aria-hidden",call("String",[shown.no()]))
+    f.end()
+
+
+pub def consent(mut f: Flow) -> None:
+    # Fictional local demonstration, no persistence or outbound action.
+    f.define("consent",find("#permission"))
+    f.define("exportButton",find("#export"))
+    f.define("receipt",find("#contract output"))
+    f.begin("reflect",[])
+    f.define("allowed",r("consent.checked"))
+    for name in ["#preview","#answer"]:
+        line = find(name)
+        f.assign(line.field("textContent"),line.field("dataset").at(call("String",[r("allowed")])))
+    f.set_to("exportButton.disabled",r("allowed").no())
+    f.set_to("receipt.textContent",lit(""))
+    f.end()
+    f.begin("issue",[])
+    f.guard(r("consent.checked"))
+    f.set_to("receipt.textContent",r("receipt.dataset.true"))
+    f.end()
+    listen(f,"consent","change",r("reflect"))
+    listen(f,"exportButton","click",r("issue"))
+    f.apply("reflect",[])
+
+
+pub def dialogs(mut f: Flow) -> None:
+    f.each("button",call("document.querySelectorAll",[lit("[data-show]")]))
+    f.define("panel",call("document.getElementById",[r("button.dataset.show")]))
+    f.begin("show",[])
+    f.branch(r("active"))
+    f.apply("active.close",[])
+    f.end()
+    f.set_to("active",r("panel"))
+    f.apply("panel.showModal",[])
+    f.end()
+    f.begin("closed",[])
+    f.guard(r("active").eq(r("panel")))
+    f.set_to("active",r("null"))
+    f.set_to("last",r("null"))
+    f.apply("request",[])
+    f.apply("button.focus",[options({"preventScroll":r("true")})])
+    f.end()
+    listen(f,"button","click",r("show"))
+    listen(f,"panel","close",r("closed"))
+    f.end()
+    f.each("panel",call("document.querySelectorAll",[lit("dialog")]))
+    f.define("closeButton",call("panel.querySelector",[lit(".close")]))
+    listen(f,"closeButton","click",callback([],call("panel.close",[])))
+    f.begin("outside",["e"])
+    f.define("bounds",call("panel.getBoundingClientRect",[]))
+    for axis in [["clientX","left","right"],["clientY","top","bottom"]]:
+        pos = r("e."+axis[0])
+        f.branch(pos.test("<",r("bounds."+axis[1])).either(pos.test(">",r("bounds."+axis[2]))))
+        f.apply("panel.close",[])
+        f.end()
+    f.end()
+    listen(f,"panel","click",r("outside"))
+    f.end()
+
+
+pub def hud(mut f: Flow) -> None:
+    f.begin("controls",[])
+    f.define("label",r("paused").when(lit("Play motion"),lit("Pause motion")))
+    f.set_to("pause.title",r("label"))
+    attribute(f,"pause","aria-label",r("label"))
+    icon = r("paused").when(lit("M6 4L20 12L6 20Z"),lit("M6 4h4v16H6zM14 4h4v16h-4z"))
+    f.run(call("pause.querySelector",[lit("path")]).send("setAttribute",[lit("d"),icon]))
+    f.define("unavailable",r("reduce.matches").either(r("renderer").no()))
+    f.set_to("pause.hidden",r("unavailable"))
+    f.set_to("slider.hidden",r("unavailable"))
+    f.set_to("handle.disabled",r("unavailable"))
+    f.set_to("last",r("null"))
+    f.apply("request",[])
+    f.end()
+
+
+pub def projection(mut f: Flow) -> None:
+    f.unpack(["shadow","first","second","back","wide","rise","fall"],call("motion.chapters",[r("cam.lettering"),r("cam.caption"),r("cam.center"),r("progress")]))
+    f.set_to("shade.style.opacity",r("shadow"))
+    chapter(f,"intro",r("cam.lettering"),r("first"),r("rise"))
+    chapter(f,"outro",r("cam.caption"),r("second"),r("fall"))
+    f.apply("stage.classList.toggle",[lit("wide-target"),r("renderer").both(r("wide"))])
+    f.apply("stage.classList.toggle",[lit("screening"),r("playing")])
+    f.set_to("slider.value",r("progress")*n(1000))
+    f.define("percent",r("progress")*n(100)+lit("%"))
+    f.apply("stage.style.setProperty",[lit("--progress"),r("percent")])
+    f.apply("line.style.setProperty",[lit("--distance"),r("percent")])
+    f.set_to("jump.href",r("back").when(lit("#story"),r("destination")))
+    f.set_to("promptNode.textContent",r("back").when(lit("Back to the weave"),lit("Scroll to unweave")))

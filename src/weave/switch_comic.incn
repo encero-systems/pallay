@@ -1,0 +1,67 @@
+"""Canonical finite projection. Reopen only against the compiler's trusted table."""
+from std.primitives.crumb import Budget, TextContext, TextDocument, read_comic_text, print_comic
+from std.primitives.crumb.values import Value, IntegerValue
+from std.primitives.text import decode_utf8
+
+
+def canonical(doc: TextDocument, context: TextContext, mut budget: Budget) -> Result[str,str]:
+    data = print_comic(doc,context,budget).map_err((e) => e.message())?
+    valid, result = decode_utf8(data,false)
+    if not valid:
+        return Err("Invalid projection text")
+    return Ok(result)
+
+
+pub model SwitchRow:
+    pub mask: int
+    pub active: list[str]
+
+
+pub model SwitchTable:
+    """Ordered names use restricted token identifiers. A mask is a complete, local Boolean state."""
+    pub name: str
+    pub keys: list[str]
+    pub names: list[str]
+    pub rows: list[SwitchRow]
+
+    pub def save(self) -> Result[str,str]:
+        mut budget = Budget.create(1048576,50000,16).map_err((e) => e.message())?
+        context = TextContext.core(budget).map_err((e) => e.message())?
+        mut data = "weave.Switches = Record { version: i64, panel: string, controls: string, outcomes: string }\n"
+        data += "weave.Case = Record { mask: i64, active: string }\n"
+        data += 'weave.Switches << [(1,"'+self.name+'","'+" ".join(self.keys)+'","'+" ".join(self.names)+'")]\n'
+        for row in self.rows:
+            data += 'weave.Case << [('+str(row.mask)+',"'+(" ".join(row.active))+'")]\n'
+        doc = read_comic_text(data,context,budget).map_err((e) => e.message())?
+        return canonical(doc,context,budget)
+
+    pub def reopen(self, source: str) -> Result[SwitchTable,str]:
+        """Check schema, identities, order, version and every outcome before recovering typed rows."""
+        mut budget = Budget.create(1048576,50000,16).map_err((e) => e.message())?
+        context = TextContext.core(budget).map_err((e) => e.message())?
+        doc = read_comic_text(source,context,budget).map_err((e) => e.message())?
+        if canonical(doc,context,budget)?!=self.save()? or len(doc.values)!=len(self.rows)+1:
+            return Err("Unexpected switch plan or schema")
+        mut rows: list[SwitchRow] = []
+        for index in range(1,len(doc.values)):
+            match doc.values[index].value:
+                Value.Record(fields) =>
+                    if len(fields)!=2:
+                        return Err("Invalid switch row")
+                    match fields[0].value:
+                        Value.Integer(number) =>
+                            match number:
+                                IntegerValue.Signed(n) =>
+                                    if int(n)!=index-1:
+                                        return Err("Unordered switch mask")
+                                _ => return Err("Invalid mask")
+                        _ => return Err("Expected a switch mask")
+                    match fields[1].value:
+                        Value.Text(words) =>
+                            mut names: list[str] = []
+                            if words!="":
+                                names = words.split(" ")
+                            rows.append(SwitchRow(mask=index-1,active=names))
+                        _ => return Err("Expected active outcome names")
+                _ => return Err("Missing switch row")
+        return Ok(SwitchTable(name=self.name,keys=self.keys,names=self.names,rows=rows))

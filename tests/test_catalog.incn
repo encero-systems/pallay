@@ -221,7 +221,7 @@ def test_plan_refuses_identity_route_and_policy_drift() -> Result[None, str]:
     # -- Act & Assert --
     for defect in ["id", "route", "name", "versions", "license", "schema", "normalization", "digest", "page-size", "duplicate"]:
         mut source = plan(base)
-        mut first = source.entries[0]
+        mut first = source.entries[0].clone()
         if defect == "id":
             first.id = "unscoped"
         elif defect == "route":

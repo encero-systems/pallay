@@ -47,7 +47,7 @@ def token(characters: list[str], start: int) -> Option[HtmlToken]:
     if index < len(characters) and characters[index] == "/":
         closing = true
         index += 1
-    beginning = index
+    beginning = index.clone()
     while index < len(characters) and characters[index] in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789":
         index += 1
     name = "".join(characters[beginning:index])
@@ -130,7 +130,7 @@ def paragraph_boundary(line: str) -> bool:
 
 def inline_code_end(characters: list[str], start: int, width: int) -> Option[int]:
     """Protect only a matched backtick span in the current Markdown paragraph."""
-    mut index = start
+    mut index = start.clone()
     while index < len(characters):
         if characters[index] == "\n":
             mut line_end = index+1
@@ -139,7 +139,7 @@ def inline_code_end(characters: list[str], start: int, width: int) -> Option[int
             if paragraph_boundary("".join(characters[index+1:line_end])):
                 return None
         if characters[index] == "`":
-            mut end = index
+            mut end = index.clone()
             while end < len(characters) and characters[end] == "`":
                 end += 1
             if end-index == width:
@@ -155,7 +155,7 @@ def imported_node(node: DocumentNode, origin: str) -> Result[DocumentNode, str]:
     if "markdown" in node.attributes:
         return Err(origin+": nested Markdown wrappers require an explicit Markdown parent")
     validate_import_element(node,origin,false)?
-    mut result = node
+    mut result = node.clone()
     result.url_base = DocumentUrlBase.RenderedDirectory
     mut children: list[DocumentNode] = []
     for child in node.children:
@@ -179,12 +179,12 @@ pub def structural_block(lines: list[str], start: int, origin: str) -> Result[St
     first = opening_token(characters,origin)?
     opening = "".join(characters[0:first.end])
     validate_import_entities(opening,origin)?
-    mut wrapper_source = opening
+    mut wrapper_source = opening.clone()
     is_void = void_tag(first.name) or first.closed
     if not is_void:
         wrapper_source += "</"+first.name+">"
     wrapper = parse_template(wrapper_source,origin)?
-    mut node = wrapper.children[0]
+    mut node = wrapper.children[0].clone()
     validate_import_element(node,origin,true)?
     mode = node.attributes.get("markdown").unwrap_or("")
     if mode not in ["","1"]:
@@ -195,18 +195,18 @@ pub def structural_block(lines: list[str], start: int, origin: str) -> Result[St
             attributes[key] = node.attributes[key]
     node.attributes = attributes
     node.url_base = DocumentUrlBase.RenderedDirectory
-    mut end = first.end
-    mut closing_start = first.end
+    mut end = first.end.clone()
+    mut closing_start = first.end.clone()
     mut balance = 1
     if is_void:
         balance = 0
-    mut index = first.end
+    mut index = first.end.clone()
     mut line_start = false
     mut fence = ""
     mut markdown_contexts = [mode == "1"]
     while balance > 0 and index < len(characters):
         if line_start and markdown_contexts[-1]:
-            mut line_end = index
+            mut line_end = index.clone()
             while line_end < len(characters) and characters[line_end] != "\n":
                 line_end += 1
             line = "".join(characters[index:line_end]).strip()
@@ -228,7 +228,7 @@ pub def structural_block(lines: list[str], start: int, origin: str) -> Result[St
             index += 2
             continue
         if markdown_contexts[-1] and characters[index] == "`":
-            mut next = index
+            mut next = index.clone()
             while next < len(characters) and characters[next] == "`":
                 next += 1
             match inline_code_end(characters,next,next-index):
@@ -275,7 +275,7 @@ pub def structural_block(lines: list[str], start: int, origin: str) -> Result[St
         index += 1
     if balance != 0:
         return Err(origin+": unclosed structural HTML element: "+first.name)
-    mut line_end = end
+    mut line_end = end.clone()
     while line_end < len(characters) and characters[line_end] != "\n":
         line_end += 1
     if "".join(characters[end:line_end]).strip() != "":

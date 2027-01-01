@@ -1,7 +1,7 @@
 """Geometry, typed-authoring and semantic contracts for the first engine revision."""
 from std.testing import assert_eq, assert_true, assert_false
 from records import Appearance, Component, Connection, Diagram
-from typography import advance, wrap, widest
+from pub::pallay import text_advance, wrap_text, widest_line
 from language import parse
 from layout import arrange
 from geometry import bounds, overlaps, segment_hits
@@ -16,12 +16,12 @@ def test_measurement_uses_font_advances_and_wraps_long_identifiers() -> None:
     narrow = "iiiiiiii"
     wide = "WWWWWWWW"
     # -- Act --
-    lines = wrap("a_very_long_identifier_without_spaces",80)
+    lines = wrap_text("a_very_long_identifier_without_spaces",80)
     # -- Assert --
-    assert_true(advance(wide) > advance(narrow)*2)
+    assert_true(text_advance(wide) > text_advance(narrow)*2)
     assert_true(len(lines) > 1)
-    assert_true(widest(lines) <= 80)
-    assert_true(advance("één café") > 0)
+    assert_true(widest_line(lines) <= 80)
+    assert_true(text_advance("één café") > 0)
 
 
 def test_all_gallery_geometry_preserves_membership_and_visible_relationships() -> None:

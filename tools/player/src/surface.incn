@@ -1,0 +1,109 @@
+"""A textile pass and its matching one-pixel identity pass."""
+from bindings import Flow, Port, array, call, create, n, decimal, options, lit, r
+from device import gl, uniform, scalar, pair, use, geometry, programs, Ribbon
+from fabric import textile, Spiral, silk
+from composition import Scatter
+
+
+def pixel(x: Port, size: Port) -> Port:
+    return call("Math.min",[size-n(1),call("Math.max",[n(0),call("Math.floor",[x*size])])])
+
+
+def picking(mut f: Flow) -> None:
+    f.define("sample",create("Uint8Array",[n(4)]))
+    f.begin("touch",["x","y"])
+    f.branch(r("last").no())
+    f.result(r("null"))
+    f.end()
+    f.define("px",pixel(r("x"),r("canvas.width")))
+    f.define("py",pixel(n(1)-r("y"),r("canvas.height")))
+    f.apply("gl.enable",[gl("SCISSOR_TEST")])
+    f.apply("gl.scissor",[r("px"),r("py"),n(1),n(1)])
+    f.apply("draw",[r("last"),r("true")])
+    f.apply("gl.readPixels",[r("px"),r("py"),n(1),n(1),gl("RGBA"),gl("UNSIGNED_BYTE"),r("sample")])
+    f.apply("gl.disable",[gl("SCISSOR_TEST")])
+    # Restore the visible frame immediately, even when playback is paused.
+    f.apply("draw",[r("last"),r("false")])
+    idx = r("sample").at(n(0))-n(1)
+    along = ((r("sample").at(n(1))*n(256)+r("sample").at(n(2))).over(n(65535))*n(2)-n(1))*r("extent")
+    f.result(idx.test("<",n(0)).when(r("null"),options({"id":idx,"s":along})))
+    f.end()
+
+
+def project(mut f: Flow) -> None:
+    mut inputs = [r("w"),r("h"),r("spacing")]
+    for name in ["pull","orbit","center","roll","sway","mx","my","settle","spread","tilt","dx","dy"]:
+        inputs.append(r("pose."+name))
+    f.unpack(["scale","cx","cy","angle","tx","ty","stride","pitch","dragX","dragY"],call("motion.project",inputs))
+    pair(f,"drag",r("dragX"),r("dragY"))
+    pair(f,"res",r("w"),r("h"))
+    pair(f,"center",r("cx"),r("cy"))
+    pair(f,"look",r("tx"),r("ty"))
+    for name in ["angle","extent","radius","scale","pitch"]:
+        scalar(f,name,r(name))
+    scalar(f,"spacing",r("stride"))
+    for name in ["draw","loosen","orbit","spin","drift","arrival","fray","grip","sweep","glint","ignite","luster","focus","wave","lift","energy"]:
+        scalar(f,name,r("pose."+name))
+    for link in [["surge","lock"],["slack","tension"],["breath","sway"],["seat","settle"],["along","touch.s"]]:
+        scalar(f,link[0],r("pose."+link[1]))
+
+
+pub model Textile:
+    pub pairs: int = 3
+    pub hero: int = 3
+    pub fibers: int = 73
+
+    def draw(self, mut f: Flow) -> None:
+        f.begin("draw",["pose","identify"])
+        f.define("w",r("canvas.width"))
+        f.define("h",r("canvas.height"))
+        use(f,"pipe")
+        f.apply("gl.viewport",[n(0),n(0),r("w"),r("h")])
+        dark = r("identify").when(n(0),decimal(0.012))
+        f.apply("gl.clearColor",[dark,dark,decimal(0.014),n(1)])
+        f.apply("gl.clear",[gl("COLOR_BUFFER_BIT")+gl("DEPTH_BUFFER_BIT")])
+        uniform(f,"pipe","1i","identify",[call("Number",[r("identify")])])
+        project(f)
+        f.repeat("i",n(self.pairs*2))
+        i = r("i")
+        across = i.test("<",n(self.pairs))
+        mid = n((self.pairs-1)//2)
+        pair(f,"axis",across.when(n(1),n(0)),across.when(n(0),n(1)))
+        scalar(f,"lane",across.when(i-mid,n(self.pairs)+mid-i)*r("stride"))
+        scalar(f,"signZ",i.test("%",n(2)).eq(n(0)).when(n(1),n(-1)))
+        scalar(f,"hero",i.eq(n(self.hero)).when(n(1),n(0)))
+        scalar(f,"seed",i)
+        scalar(f,"hit",i.eq(r("pose.touch.id")).when(n(1),n(0)))
+        uniform(f,"pipe","3fv","dye",[r("colors").at(i)])
+        scalar(f,"threads",n(0))
+        f.apply("gl.drawElements",[gl("TRIANGLES"),r("offset"),gl("UNSIGNED_SHORT"),n(0)])
+        scalar(f,"threads",n(1))
+        f.apply("gl.drawElementsInstanced",[gl("TRIANGLES"),r("idx.length")-r("offset"),gl("UNSIGNED_SHORT"),r("offset")*n(2),n(self.fibers)])
+        f.end()
+        f.branch(r("identify").no())
+        f.apply("scatter",[r("w"),r("h"),r("pose")])
+        f.end()
+        f.end()
+
+    pub def compile(self, helix: Spiral, lights: Scatter) -> str:
+        # The six-lane depth schedule and 60 degree pitch are coupled.
+        assert self.pairs==3 and self.hero>=0 and self.hero<self.pairs*2
+        assert self.fibers>0 and self.fibers<=256
+        mut f = Flow()
+        f.begin("surface",["canvas","palette","loom","motion"],"export ")
+        f.unpack(["spacing","extent","radius"],r("loom"))
+        f.require(r("palette.length").eq(n(self.pairs*2)),lit("Unexpected dye count"))
+        programs(f)
+        f.define("pipe",call("link",[lit(textile(helix)),lit(silk())]))
+        geometry(f,Ribbon(segments=160,rows=14),Ribbon(segments=96,rows=1))
+        lights.install(f)
+        f.define("last",r("null"),true)
+        self.draw(f)
+        picking(f)
+        f.begin("paint",["pose"])
+        f.set_to("last",r("pose"))
+        f.apply("draw",[r("pose"),r("false")])
+        f.end()
+        f.result(options({"paint":r("paint"),"touch":r("touch")}))
+        f.end()
+        return f.emit()

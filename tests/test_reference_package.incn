@@ -74,7 +74,7 @@ def test_reference_vocabulary_reports_line_and_unknown_identity() -> None:
 
 def test_generated_resource_links_require_declaration_and_publication() -> Result[None, str]:
     # -- Arrange --
-    root = "target/package-resource-contract"
+    root = "target/fixtures/package-resource-contract"
     Path(root).mkdir(true,true).map_err((error) => error.message())?
     Path(root+"/page.md").write_text("# Reference\n\n[Inspect metadata](/data/api.json)","utf-8","strict",None).map_err((error) => error.message())?
     mut config = DocsConfig(name="Resources",root=root,sources=[DocsSource(path="page.md",route="",section="API")])
@@ -111,7 +111,7 @@ def test_reference_vocabulary_rejects_ambiguous_or_malformed_configuration() -> 
 
 def test_compact_navigation_preserves_page_rendering_without_document_bodies() -> Result[None, str]:
     # -- Arrange --
-    root = "target/package-render-contract"
+    root = "target/fixtures/package-render-contract"
     Path(root).mkdir(true,true).map_err((error) => error.message())?
     Path(root+"/page.md").write_text("# One\n\nAn actual document paragraph.","utf-8","strict",None).map_err((error) => error.message())?
     config = DocsConfig(name="Compact",root=root,sources=[DocsSource(path="page.md",route="",section="Guide")])
